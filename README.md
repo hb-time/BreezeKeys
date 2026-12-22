@@ -1,6 +1,8 @@
-# wifi-hid
+# BreezeKeys（轻风键鼠）
 
 基于 **Shizuku UserService（uid 2000）+ 双 `/dev/uhid`** 的免 Root 安卓 Wi-Fi 无线键鼠系统。
+
+> **命名说明**：产品与仓库名为 **BreezeKeys**。为避免已配对设备和脚本失效，协议与兼容标识仍保留 `wifihid`：`wifihid://`、Android 包名 `com.codingme.wifihid*`、`wifihid-*` 二进制、状态目录/日志名、BLE `wifihid-ctrl`。历史验证文档里的“WiFiHID”是更名前的名称。
 
 ```text
 Host Sender (Rust + tokio) ──TCP/LAN (Wire Protocol v1, HMAC-SHA256 鉴权)──▶ Shizuku UserService (uid 2000)
@@ -65,7 +67,7 @@ Android App (Compose) ──极简 AIDL：start/stop/getStatus──▶ Shizuku 
 | Phase 5 | 异常处理与边缘加固 | 已完成，**真机验收通过**（`/dev/uhid` 自检与权限提示、ROM 启动引导、端口冲突友好报错与重试、接管复测、WifiLock/WakeLock、250 ms 保活心跳使熄屏延迟 86→~11 ms）；详见 `docs/verify-phase5.md` |
 | Phase 6 | 可选端到端会话加密（ChaCha20-Poly1305） | 已完成，**真机验收通过**（RFC 8439 自实现 C/Rust/Python 三方向量一致；鉴权后 `CRYPTO_REQUEST/ACCEPT` 协商；每连接独立密钥 + 严格序号；篡改/错密钥/重放/明文注入均被拒并全零释放；App 开关 `enc=1` 下加密 `test`/`capture` 成功，关闭后 v1 明文兼容）；详见 `docs/verify-phase6.md` |
 | Phase 7 | ESP32-C3 BLE Wi-Fi HID 硬件控制器（BLE 键盘/触控板 → Wi-Fi → 手机 / PC） | **已完成真机验收**（BOW 折叠 BLE 键盘+触控板配对，`UUID 0x1812/0x03c1`；键盘输入写入手机 `EditText == 确实是` 与 PC 文本框；触控板 7 字节报告 → 协议 `MOUSE_REPORT`；PC 端 `wifihid-sender serve` 目标 + 125 Hz 平滑泵解决“卡卡的”；长按 Backspace 自动重复在手机与 PC 均实测通过；PC 与 Android 同时保持 ChaCha20-Poly1305 加密会话，`use 0/1` 瞬时切换；详见 `docs/verify-phase7.md` §7.1/§7.2/§9）。罗技 K480 为 Classic BT，C3 不支持 |
-| Phase 8 | WiFiHID Control Terminal（独立 Android 控制 App + ESP32-C3 GATTS 控制服务） | **已完成真机验收（演示模拟器 + 真实 BLE 双路径）**：`com.codingme.wifihid.control` v0.1.0（HB 视觉/Token、7 大页面、15 个单测、演示模式自动化流程 31 PASS、Release APK 3.9 MB）；ESP32-C3 固件新增 `wifihid-ctrl` GATTS 服务（`esp/src/ctrl/wh_gatts.c/.h`，`firmware.bin` 1,328,992 B，RAM 17.8% / Flash 65.4%），真实 BLE 联调通过：扫描 `wifihid-ctrl-<MAC4>` → 连接 → MTU 247 → `get_state` 真实 S2 仪表盘 → 真实 2.4G 扫描 → `wifi_connect` 配网成功（`192.168.2.244`）→ `host_pair`/`host_connect` 连接 PC 目标（HMAC + ChaCha20-Poly1305）→ `use` 切换（真实 RTT 20 ms）→ 真实 `kbd_scan` 21 台（B.O.W 识别为 HID）；详见 `docs/control-gatt.md`、`docs/verify-phase8.md` §7/§9 |
+| Phase 8 | BreezeKeys Control Terminal（独立 Android 控制 App + ESP32-C3 GATTS 控制服务） | **已完成真机验收（演示模拟器 + 真实 BLE 双路径）**：`com.codingme.wifihid.control` v0.1.0（HB 视觉/Token、7 大页面、15 个单测、演示模式自动化流程 31 PASS、Release APK 3.9 MB）；ESP32-C3 固件新增 `wifihid-ctrl` GATTS 服务（`esp/src/ctrl/wh_gatts.c/.h`，`firmware.bin` 1,328,992 B，RAM 17.8% / Flash 65.4%），真实 BLE 联调通过：扫描 `wifihid-ctrl-<MAC4>` → 连接 → MTU 247 → `get_state` 真实 S2 仪表盘 → 真实 2.4G 扫描 → `wifi_connect` 配网成功（`192.168.2.244`）→ `host_pair`/`host_connect` 连接 PC 目标（HMAC + ChaCha20-Poly1305）→ `use` 切换（真实 RTT 20 ms）→ 真实 `kbd_scan` 21 台（B.O.W 识别为 HID）；详见 `docs/control-gatt.md`、`docs/verify-phase8.md` §7/§9 |
 | Phase 9 | 桌面目标端：Windows / Linux“软件 + 键盘驱动”+ 系统托盘 + 配对二维码 | **已完成（Windows 自动验证 22 PASS + 真实 ESP32-C3 联调；Linux 全量测试 + 真实 `/dev/uinput` 回读）**：**Windows 独立托盘 exe `wifihid-target.exe`**（GUI 子系统双击即用、无控制台窗口；首次自动生成并持久化 `%LOCALAPPDATA%\WiFiHID\pc_target.psk`、日志 `wifihid-target.log`；再次双击不重复启动而是唤出已有实例的二维码窗口；Win32 托盘橙/绿状态点 + tooltip + 右键菜单 + DPI 感知 GDI 二维码窗口，960×1400 截图 ZXing 解码 == 配对 URI，剪贴板复制；`SendInput` 注入）；`wifihid-sender serve` CLI 模式同样带托盘（`--no-tray`/`--qr`）；**Linux** 纯 Rust D-Bus StatusNotifierItem + dbusmenu 托盘（watcher 注册、`NewTitle/NewIcon/NewToolTip/NewStatus/LayoutUpdated`）+ 终端/SVG 二维码（`xdg-open`）+ `/dev/uinput` 虚拟键鼠（真实 evdev 回读键盘 Shift+A、平滑鼠标 160 px、左键点击、typematic 500/33 ms）；配对 URI 的 LAN IP 自动规避 VPN/TUN/WSL 虚拟网卡并在会话接入时用 `local_addr()` 修正；Windows 53 单测；Linux 61 单测 + 2 集成测试全部通过；Linux 另有桌面安装包 `packaging/linux`（`.desktop` 菜单项 + 图标 + 可选自启/桌面快捷方式 + uinput 规则，`uninstall.sh --purge` 清理），`wifihid-target` 在两平台都是日志落盘 + 单实例 + 优雅退出（桌面安装包验证 49 PASS）；详见 `docs/verify-phase9.md` |
 
 > Phase 1–6 已在真机（HUAWEI BKL-AL20 / Android 10 + Windows 11 x64）上完成验收；Phase 7 已按 **ESP32-C3（单核 RISC-V + Wi-Fi + BLE 5.0，无 Classic BT）** 完成 BLE HID 主机固件（`esp\.pio\build\esp32c3\firmware.bin` 1,245,936 B；RAM 15.3%，Flash 61.3%；Phase 8 加入 GATTS 控制服务后为 **1,328,992 B**，RAM 17.8%，Flash 65.4%）并经 COM3（原生 USB Serial/JTAG）烧录到实体板。BOW 键盘+触控板、PC 目标（`serve`）、同时连接 PC+手机与瞬时切换均已实测；BOW 每次配对新地址、需手动 `bt scan → bt open`（自动回连已禁用）。Phase 9 已完成 **Windows / Linux 桌面目标端**（系统托盘 + 配对二维码 + Windows SendInput / Linux uinput 驱动），Android 端沿用现有 App，详见 [`docs/verify-phase9.md`](docs/verify-phase9.md)。首次使用请先阅读 [`docs/rom-setup.md`](docs/rom-setup.md)（各 ROM 的 Shizuku 启动、保活与安装注意）。
@@ -73,7 +75,7 @@ Android App (Compose) ──极简 AIDL：start/stop/getStatus──▶ Shizuku 
 ## 项目结构
 
 ```text
-wifi-hid/
+breezekeys/
 ├─ docs/                    # 架构、协议、ROM 引导、各阶段验证手册与真机记录
 │  ├─ protocol-v1.md        # Wire Protocol v1、会话状态机、超时、安全模型
 │  ├─ rom-setup.md          # HyperOS/ColorOS/OriginOS/EMUI/原生 的启动、保活、无线调试安全引导
@@ -156,7 +158,7 @@ wifi-hid/
 
 ## 安装与构建
 
-命令以仓库根目录为起点。下文出现的 `D:\Project\CodingMe\wifi-hid` 是示例克隆路径，请替换为自己的路径。
+命令以仓库根目录为起点。下文出现的 `D:\Project\CodingMe\breezekeys` 是示例克隆路径，请替换为自己的路径。
 
 | 组件 | 命令 | 产物 |
 |---|---|---|
@@ -167,7 +169,12 @@ wifi-hid/
 | ESP32-C3 固件 | `cd esp; pio run -e esp32c3` | `esp/.pio/build/esp32c3/firmware.bin` |
 | Linux 桌面安装 | `bash packaging/linux/install.sh --no-udev`（或省略 `--no-udev` 让脚本经 sudo 安装 udev 规则） | `~/.local/bin/wifihid-target` + `.desktop` + 图标 |
 
-Android 构建需要 `JAVA_HOME`/`ANDROID_HOME`（脚本会尝试常见位置）；Linux 桌面安装的 `--autostart`/`--shortcut` 选项见 `packaging/linux/install.sh --help`。CI 配置见 `.github/workflows/ci.yml`（Rust 格式/单测/构建、原生 Host 测试、Android 控制端 JVM 测试）。
+Android 构建需要 `JAVA_HOME`/`ANDROID_HOME`（脚本会尝试常见位置）；Linux 桌面安装的 `--autostart`/`--shortcut` 选项见 `packaging/linux/install.sh --help`。
+
+**GitHub Actions**（配置已提交，需添加远端后才会实际运行）：
+
+- `.github/workflows/ci.yml`：Rust 格式检查 + 单测 + release 构建（Windows/Linux）、原生 Host `ctest`、Android 控制端 JVM 测试与两个 APK 构建、ESP32-C3 固件构建。
+- `.github/workflows/release.yml`：推送 `v*` tag（或手动触发）时构建 Windows/Linux 桌面二进制、Android APK、`firmware.bin`，生成 `SHA256SUMS` 并创建 GitHub Release。当前 APK 为 debug 签名/开发构建，正式发布前需配置 release keystore。
 
 > 各阶段的真机验收步骤、截图与实测记录在下方「Phase 快速开始」以及 `docs/verify-phase*.md`。
 
@@ -252,7 +259,7 @@ bt open <index>            # 连接 BLE 键盘（如 B.O.W）
 
 ```powershell
 # 1) 构建（arm64-v8a，Android API 29+）
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1
 
 # 2) 手机解锁并聚焦一个输入框后，运行验证脚本
@@ -266,7 +273,7 @@ cd ..
 
 ```powershell
 # 一条命令完成：构建 + 设备端单测 + 局域网鉴权/打字/鼠标/动态开关/强杀复位/SIGTERM 验证
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase2.ps1 -Serial <device>:5555
 ```
 
@@ -289,7 +296,7 @@ python tools\proto_probe.py --host 192.168.2.125 --port 37650 --psk-file tools\v
 
 ```powershell
 # 1) 构建 debug APK（Gradle wrapper + NDK CMake，生成 libuhidbridge.so 并打包）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 .\build-apk.ps1        # -> app\build\outputs\apk\debug\app-debug.apk
 
 # 2) 设备端准备（一次性）：Shizuku v13.6.0 + 本 App
@@ -303,7 +310,7 @@ adb -s <device>:5555 shell "am start -n com.codingme.wifihid/.MainActivity"
 #    首次在 App 中点“授权 Shizuku”并在 Shizuku 弹窗点“允许”，然后点“启动服务”
 
 # 3) 一条命令自动验证（APK 已安装、Shizuku 已授权时无需人工介入）
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase3.ps1 -Serial <device>:5555 -SkipBuild
 ```
 
@@ -315,18 +322,18 @@ cd D:\Project\CodingMe\wifi-hid
 
 ```powershell
 # 1) 构建与单元测试
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test
 cargo build --release          # -> target\release\wifihid-sender.exe
 
 # 2) 在 App 里点“启动服务”，复制界面上的 URI（或直接用脚本自动读取）
-$exe = "D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-sender.exe"
+$exe = "D:\Project\CodingMe\breezekeys\sender\target\release\wifihid-sender.exe"
 $uri = "wifihid://192.168.2.125:37650/?psk=<64 位 hex>&bus=virtual"
 & $exe --uri $uri test --settle-ms 1600 --pings 5      # 自动：打字 ok + 鼠标正方形 + PING
 & $exe --uri $uri capture --mouse-hz 100 --trace       # 实体键鼠控制手机（Ctrl+C 退出，自动释放按键）
 
 # 3) 一条命令全自动验证（Windows x64；会注入测试键鼠，结束后停止桥接服务）
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase4.ps1 -Serial <device>:5555 -SkipBuild
 ```
 
@@ -342,9 +349,9 @@ cd D:\Project\CodingMe\wifi-hid
 
 ```powershell
 # APK 构建（0.5.0）
-cd D:\Project\CodingMe\wifi-hid\android; .\build-apk.ps1
+cd D:\Project\CodingMe\breezekeys\android; .\build-apk.ps1
 # 全自动加固验证（app 0.5.0 已安装并已授权；会临时占用 37650、执行接管探针与熄屏 15s 延迟测量）
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase5.ps1 -Serial <device>:5555
 ```
 
@@ -362,12 +369,12 @@ Phase 6 在鉴权成功后增加**可选的端到端加密记录层**（ChaCha20
 
 ```powershell
 # APK 构建（0.6.0, USER_SERVICE_VERSION=5）
-cd D:\Project\CodingMe\wifi-hid\android; .\build-apk.ps1
+cd D:\Project\CodingMe\breezekeys\android; .\build-apk.ps1
 # Sender 构建（新增 chacha20poly1305 依赖）
 cd ..\sender; cargo test; cargo build --release
 
 # 手工体验：App 打开加密开关并启动服务，复制带 enc=1 的 URI
-$exe = "D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-sender.exe"
+$exe = "D:\Project\CodingMe\breezekeys\sender\target\release\wifihid-sender.exe"
 & $exe --uri "wifihid://192.168.2.125:37650/?psk=<64位hex>&bus=virtual&enc=1" ping --count 5
 # [sender] authenticated (..., transport=ChaCha20-Poly1305 encrypted records)
 
@@ -375,7 +382,7 @@ $exe = "D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-sender.exe"
 python tools\crypto_probe.py vector
 
 # 一条命令全自动验证（Windows x64；App 0.6.0 已安装并已授权）
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase6.ps1 -Serial <device>:5555
 ```
 
@@ -385,7 +392,7 @@ cd D:\Project\CodingMe\wifi-hid
 
 **硬件前提**：**ESP32-C3 只有 Wi-Fi + Bluetooth LE（BLE 5.0），没有 Classic BT（BR/EDR）**，因此配套键盘必须是 **BLE HID 键盘**（蓝牙 4.0/5.0 的 BLE 键盘；纯 Classic 老键盘不支持）。ESP8266 更是没有蓝牙射频，无法使用。固件基于 ESP-IDF 5.4（`esp_hid` BLE HID Host + Bluedroid），目标环境 `env:esp32c3`，默认板型 `esp32-c3-devkitm-1`（4 MB flash），其它 C3 板可在 `esp/platformio.ini` 改 `board`（如 `esp32-c3-devkitc-02`、`airm2m_core_esp32c3`、`lolin_c3_mini`、`seeed_xiao_esp32c3`）。
 
-- 功能：ESP32-C3 作为 BLE HID Host 配对 BLE 键盘/触控板 → 通过 Wi-Fi 把键盘/鼠标报告转发给已启动 wifi-hid 桥接的 **Android 手机** 或 **Windows PC 目标**（`wifihid-sender serve`）；UDP 37652 广播发现两类目标；串口 `scan/list/pair/use/connect/disconnect/status/bt/key/mouse` 管理最多 8 个目标；**每目标独立持久会话**：`connect <idx>` 可让 PC 与手机同时保持 ChaCha20-Poly1305 加密会话，`use <idx>` 瞬时切换（释放旧目标按键，不重连）。
+- 功能：ESP32-C3 作为 BLE HID Host 配对 BLE 键盘/触控板 → 通过 Wi-Fi 把键盘/鼠标报告转发给已启动 BreezeKeys 桥接的 **Android 手机** 或 **Windows PC 目标**（`wifihid-sender serve`）；UDP 37652 广播发现两类目标；串口 `scan/list/pair/use/connect/disconnect/status/bt/key/mouse` 管理最多 8 个目标；**每目标独立持久会话**：`connect <idx>` 可让 PC 与手机同时保持 ChaCha20-Poly1305 加密会话，`use <idx>` 瞬时切换（释放旧目标按键，不重连）。
 - 触控板：BOW 触控板 `report_id=3, len=7`（`buttons, dx i16, dy i16, wheel, hwheel`）直通 `MOUSE_REPORT`；PC 目标默认开启 125 Hz 指针平滑泵（每 8 ms 走剩余位移约 55%，按键/滚轮立即；`--no-smooth` 可关），掩盖 BLE 触控板 12–50 Hz 低报告率与 Wi-Fi 抖动。
 - PC 目标：`wifihid-sender serve --psk-file <psk> --port 37650 --name PC-Target` 实现 UDP 发现应答 + Wire Protocol v1 服务端 + Windows `SendInput`/`SetCursorPos` 注入（Phase 9 起默认带系统托盘与配对二维码窗口，Linux 端用 `/dev/uinput` 虚拟键鼠 + D-Bus 托盘，见下文 Phase 9 与 `docs/verify-phase9.md`）；需一次性管理员放行防火墙入站（或首次运行弹窗允许）。**长按重复**：PC 端加 500 ms 延迟 / 33 ms 间隔（~30 次/秒）typematic 重复泵（Backspace/方向键可连续删除/移动，10 个 `a` 后按住 Backspace 0.68 s → `aaa`）；手机端由 Android 输入系统原生重复（同样实测 `aaa`）。
 - ESP32-C3 架构适配：单核 RISC-V、BLE-only；`CONFIG_BT_BTC_TASK_STACK_SIZE=8192` / `BTU=6144`（GATTC 服务发现防爆栈）；有界 BLE 扫描 `wh_ble_scan_bounded`；`bt open` 后台任务 + 15 s 看门狗重启；NVS 保存 Wi-Fi/主机/PSK；**一块固件兼容两种串口**（UART0 GPIO20/21 与原生 USB Serial/JTAG GPIO18/19，输出镜像两路、命令两路读取）。BOW 每次重进配对模式会换 BLE 地址，当前需手动 `bt scan → bt open <idx>`（自动回连已禁用）。
@@ -393,7 +400,7 @@ cd D:\Project\CodingMe\wifi-hid
 
 ```powershell
 # 1) 原生核心 + Android 模拟器（wh_core_tests 118 checks / wh_esp_sim）
-cd D:\Project\CodingMe\wifi-hid\native; .\build-android.ps1 -Abi arm64-v8a -BuildType Release
+cd D:\Project\CodingMe\breezekeys\native; .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 # 2) App 0.6.1
 cd ..\android; .\build-apk.ps1
 # 3) Rust Sender（含 PC 目标 serve 与托盘 exe；Windows 53 / Linux 61 tests）
@@ -420,7 +427,7 @@ cd ..
 >
 > **驱动屏幕的 Flash/RAM 预算**（详见 `docs/verify-phase7.md` §9）：app 分区剩余约 **785 KB**，4 MB Flash 还有 **2 MB 未分区**（可扩 app 到 3 MB 或划 `assets` 分区）；SSD1306 单色 OLED 需 ~20–40 KB、240×240/320 SPI 彩屏需 ~60–120 KB + 局部刷新缓冲（约 19–38 KB RAM，避免 115–150 KB 整屏缓冲），**Flash 足够，RAM 需用局部缓冲**。
 
-## Phase 8 快速开始（WiFiHID Control Terminal）
+## Phase 8 快速开始（BreezeKeys Control Terminal）
 
 详见 [`docs/verify-phase8.md`](docs/verify-phase8.md)（界面/状态模型/验证记录）与 [`docs/control-gatt.md`](docs/control-gatt.md)（`wifihid-ctrl` GATT 协议 v1）。
 
@@ -433,7 +440,7 @@ cd ..
 
 ```powershell
 # 1) 控制 App：15 tests + Release APK（R8，≈3.9 MB）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 $env:JAVA_HOME = "<path-to-jdk17>"   # 可选；脚本会自动探测
 .\gradlew.bat :control:testDebugUnitTest :control:assembleRelease --console=plain
 # 安装到手机（EMUI 需在手机上点「风险提示 → 继续安装」；必要时临时禁用 appmarket 再恢复，见 docs/verify-phase8.md §8）
@@ -458,7 +465,7 @@ cd esp
 
 ```powershell
 # 1) 构建（Windows）
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test; cargo build --release
 #    产物：target\release\wifihid-target.exe   ← 推荐，双击即用的托盘 exe（无控制台窗口，955 KB）
 #          target\release\wifihid-sender.exe   ← CLI：ping/type/mouse/hold/capture 与 serve（带控制台）
@@ -480,13 +487,13 @@ cd ..
 
 ```bash
 # Linux（WSL2 Debian 已验证；真实桌面发行版用 packaging/linux/install.sh 一键安装）
-cd wifi-hid/sender && cargo build --release
+cd breezekeys/sender && cargo build --release
 
 # 推荐：安装为桌面程序（双击即用；应用菜单 + 图标，可选自启/桌面快捷方式）
 bash ../packaging/linux/install.sh                  # 普通用户：会用 sudo 装 /dev/uinput 规则、加 input 组
 bash ../packaging/linux/install.sh --no-udev        # 只装用户级文件（不需要 root）
 bash ../packaging/linux/install.sh --autostart --shortcut   # 登录自启 + 桌面启动器
-#   之后从应用菜单点「WiFiHID 目标端」；日志/PSK 在 ~/.local/state/wifihid/；
+#   之后从应用菜单点「BreezeKeys 目标端」；日志/PSK 在 ~/.local/state/wifihid/；
 #   重复启动不会起第二个服务，只会打开已运行实例的配对二维码（SIGTERM/SIGINT 优雅退出）
 bash ../packaging/linux/uninstall.sh                # 卸载（保留 PSK/日志；--purge 连它们一起删）
 #   托盘：需要图形会话的 StatusNotifierWatcher（KDE Plasma 内置；GNOME 装 AppIndicator 扩展）
@@ -497,8 +504,8 @@ bash ../packaging/linux/uninstall.sh                # 卸载（保留 PSK/日志
 ./target/release/wifihid-sender --psk-file pc_target.psk serve --no-tray --qr   # 无桌面/WSL
 
 # WSL root 一键验证：
-wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux.sh          # 61 单测 + linux_tray + linux_uinput + release
-wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux_desktop.sh  # 桌面安装包 49 PASS（假 HOME + 私有 D-Bus）
+wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux.sh          # 61 单测 + linux_tray + linux_uinput + release
+wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux_desktop.sh  # 桌面安装包 49 PASS（假 HOME + 私有 D-Bus）
 ```
 
 > 实测结论（2026-12-23，详见 `docs/verify-phase9.md`）：`wifihid-target.exe` 为 GUI 子系统（PE subsystem=2，双击无控制台窗口）；零参数首次启动自动生成 `pc_target.psk` 且 URI 中 `psk=` 与文件一致，再次启动复用同一 PSK/URI；重复启动退出码 0 并弹出既有实例的二维码窗口（日志启动条目 1→1）；Windows 托盘（200% DPI，WLAN `192.168.2.204`）窗口与图标就绪（`Shell_NotifyIconGetRect` HRESULT 0）、二维码窗口截图（`tools/verify/.runtime/p9_win_qr_window.png`，960×1400）经 ZXing 解码得到 `wifihid://192.168.2.204:37650/?psk=…&bus=virtual&enc=1` 与目标 URI 完全一致、剪贴板一致；真实 ESP32-C3 串口 `use 1` 后自动连接并完成 HMAC 鉴权 → ChaCha20-Poly1305 → `DEV_CONFIG keyboard=on mouse=on`，托盘状态依次变为「已连接…明文·待配置 → ChaCha20 加密·已配置 → 键盘+鼠标 → 等2个会话 → 单会话」；Linux 端 `linux_tray` 集成测试在私有 D-Bus + Mock StatusNotifierWatcher 下验证注册/属性/菜单/信号/QR SVG 矩阵/菜单事件/退出；`linux_uinput` 从真实 `/dev/input/event0` 回读到 `aA`（含 Shift）按键序列与 125 Hz 平滑鼠标 160 px + 左键点击事件；Linux 桌面安装包（`packaging/linux` 的 install/uninstall、`.desktop`、SVG 图标、自启、桌面快捷方式）在假 HOME + 私有 D-Bus 下 **49 PASS / 0 FAIL**：`desktop-file-validate` 无错误，`wifihid-target` 日志写入 `$XDG_STATE_HOME/wifihid/wifihid-target.log`、首次自动生成 PSK 并复用、第二次启动退出码 0 且首实例打开二维码 SVG（日志启动条目始终 1、单进程/单监听）、`SIGTERM`/`SIGINT` 优雅退出、默认卸载保留 PSK/`--purge` 一并删除。配对 URI 含明文 PSK（与现有 App 二维码一致），请勿泄露截图/日志。

@@ -2,7 +2,7 @@
 # Phase 9 Linux desktop packaging verification (WSL/Linux; no root needed for
 # the packaging part because /dev/uinput is skipped with --no-udev):
 #
-#   wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux_desktop.sh
+#   wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux_desktop.sh
 #
 # Covers: install.sh (binary/menu entry/icon/autostart/desktop shortcut),
 # desktop-file-validate, --help/unknown-option, log redirection to
@@ -134,7 +134,7 @@ if [ -f "$APP_FILE" ]; then ok "application entry installed"; else bad "applicat
 if grep -Fxq "Exec=\"$BIN_DST\"" "$APP_FILE"; then ok "Exec is the absolute installed path"; else bad "Exec line unexpected: $(grep -F 'Exec=' "$APP_FILE")"; fi
 if grep -Fxq "TryExec=$BIN_DST" "$APP_FILE"; then ok "TryExec is the absolute installed path"; else bad "TryExec missing/wrong"; fi
 if grep -Fxq "Type=Application" "$APP_FILE" && grep -Fxq "Icon=wifihid-target" "$APP_FILE" \
-    && grep -Fxq "Name=WiFiHID 目标端" "$APP_FILE" && grep -Fxq "Terminal=false" "$APP_FILE" \
+    && grep -Fxq "Name=BreezeKeys 目标端" "$APP_FILE" && grep -Fxq "Terminal=false" "$APP_FILE" \
     && grep -Fxq "Categories=Utility;" "$APP_FILE"; then
     ok "Type/Icon/Name/Terminal/Categories keys present"
 else

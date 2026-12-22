@@ -151,7 +151,7 @@ function Save-QrShot([IntPtr]$hwnd, [string]$path) {
     return [pscustomobject]@{ Ok = $pwOk; W = $w; H = $h; NonBlack = $nonBlack }
 }
 
-$trayTitle = "WiFiHID Tray $Name"
+$trayTitle = "BreezeKeys Tray $Name"
 $stateDir = Join-Path $RuntimeDir "p9_tray_state"
 $log = Join-Path $stateDir "wifihid-target.log"
 $pskFile = Join-Path $stateDir "pc_target.psk"
@@ -191,7 +191,7 @@ try {
     $p2 = Start-Process -FilePath $TrayExe -ArgumentList @("--state-dir", $stateDir, "--name", $Name, "--port", "$Port") -PassThru
     $secondExited = $p2.WaitForExit(4000)
     $secondCode = if ($secondExited) { $p2.ExitCode } else { -999 }
-    $qrVisible = Wait-Until { @(Get-AppWindows | Where-Object { $_.Visible -and $_.Title -like "WiFiHID 配对二维码*" }).Count -gt 0 } 4000
+    $qrVisible = Wait-Until { @(Get-AppWindows | Where-Object { $_.Visible -and $_.Title -like "BreezeKeys 配对二维码*" }).Count -gt 0 } 4000
     $afterStarts = ([regex]::Matches((Read-Log $log), "wifihid-target start")).Count
     Check "SINGLE_INSTANCE_OPENS_QR" ($secondExited -and $secondCode -eq 0 -and $qrVisible -and $afterStarts -eq $beforeStarts) ("second pid={0} exited={1} code={2} qrVisible={3} start_log_entries={4}->{5}" -f $p2.Id, $secondExited, $secondCode, $qrVisible, $beforeStarts, $afterStarts)
 

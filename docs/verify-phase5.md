@@ -73,15 +73,15 @@ docs/
 
 ```powershell
 # 1) Native 库与设备端测试（新增 selfcheck.c）
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 
 # 2) APK（versionName 0.5.0, USER_SERVICE_VERSION 4）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 .\build-apk.ps1
 
 # 3) Sender（新增 --keepalive-ms / --ping-ms）
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test
 cargo build --release
 ```
@@ -192,7 +192,7 @@ adb -s <device>:5555 shell "dumpsys activity services com.codingme.wifihid | gre
 
 ```powershell
 adb -s <device>:5555 shell "input keyevent KEYCODE_SLEEP; sleep 2; dumpsys power | grep -m1 mWakefulness="   # Asleep
-$exe = "D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-sender.exe"
+$exe = "D:\Project\CodingMe\breezekeys\sender\target\release\wifihid-sender.exe"
 & $exe --uri "<界面 URI>" hold --seconds 15 --config 0 --ping-ms 250
 ```
 
@@ -205,7 +205,7 @@ App 点“停止服务” → “已停止”，`ps -ef` 中 `:service` 消失�
 ### 5.8 自动验证脚本
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase5.ps1 -Serial <device>:5555
 ```
 

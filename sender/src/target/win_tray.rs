@@ -15,7 +15,7 @@
 //!    called from the async receiver and only posts `WM_APP_REFRESH`.
 //!  * Test hooks (also usable from scripts): post `WM_APP_OPEN_QR`,
 //!    `WM_APP_COPY_URI` or `WM_APP_QUIT` to a window of class
-//!    `WifiHidTargetWnd` (tray window title: `WiFiHID Tray <name>`).
+//!    `WifiHidTargetWnd` (tray window title: `BreezeKeys Tray <name>`).
 
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
@@ -319,7 +319,7 @@ unsafe fn open_qr_window(state: &mut WindowState) {
     });
     if state.qr.is_none() {
         let msg = wide("无法生成配对二维码（URI 编码失败）");
-        let cap = wide("WiFiHID");
+        let cap = wide("BreezeKeys");
         MessageBoxW(
             state.tray_hwnd,
             msg.as_ptr(),
@@ -328,7 +328,7 @@ unsafe fn open_qr_window(state: &mut WindowState) {
         );
         return;
     }
-    let title = wide(&format!("WiFiHID 配对二维码 — {}", status.name));
+    let title = wide(&format!("BreezeKeys 配对二维码 — {}", status.name));
     if state.qr_hwnd.is_null() {
         let hinstance = GetModuleHandleW(null());
         let class = wide(WINDOW_CLASS);
@@ -482,7 +482,7 @@ unsafe fn paint_qr_window(state: &WindowState, hwnd: HWND) {
         right: w - px(s, 16.0),
         bottom: px(s, 58.0),
     };
-    let title = wide("用 WiFiHID 控制终端扫描二维码配对");
+    let title = wide("用 BreezeKeys 控制终端扫描二维码配对");
     DrawTextW(
         hdc,
         title.as_ptr(),
@@ -720,7 +720,7 @@ unsafe fn run_ui_thread(
     }
 
     let name = shared.snapshot().name;
-    let tray_title = wide(&format!("WiFiHID Tray {name}"));
+    let tray_title = wide(&format!("BreezeKeys Tray {name}"));
     let tray_hwnd = CreateWindowExW(
         0,
         class.as_ptr(),

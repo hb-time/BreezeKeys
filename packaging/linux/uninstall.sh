@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WiFiHID Linux desktop uninstaller.
+# BreezeKeys Linux desktop uninstaller.
 #
 # Removes what packaging/linux/install.sh added for the current user:
 #
@@ -116,4 +116,4 @@ else
     printf '[keep]   %s (PSK + logs; pass --purge to delete)\n' "$STATE_DIR"
 fi
 
-printf '\nDone. WiFiHID target removed from the desktop (running instances are not stopped).\n'
+printf '\nDone. BreezeKeys target removed from the desktop (running instances are not stopped).\n'

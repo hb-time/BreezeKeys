@@ -82,15 +82,15 @@ s2c = ef83ef30baf39c4ff91eb1f5552ad34e3a9b3e549aca910ba9cf48258f09522c
 
 ```powershell
 # Native（uhidcore / libuhidbridge.so / uhid_daemon / uhid_proto_tests）
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 
 # Android App 0.6.0（USER_SERVICE_VERSION=5）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 .\build-apk.ps1
 
 # Rust Sender（新增 chacha20poly1305 依赖）
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test              # 41 项单元测试（含 RFC 8439 测试、KDF 向量、记录加解密/篡改测试）
 cargo build --release
 ```
@@ -174,7 +174,7 @@ logcat：`adb logcat -d -s wifi-hid-native:V | grep 'encrypted transport'` 出�
 ```powershell
 & $exe --uri "<enc=1 URI>" capture --no-mouse --allow-injected --duration 9
 # 另一终端注入 nihao 的扫描码
-& "D:\Project\CodingMe\wifi-hid\tools\verify\win_inject.ps1" -Scan "31,17,23,1E,18"
+& "D:\Project\CodingMe\breezekeys\tools\verify\win_inject.ps1" -Scan "31,17,23,1E,18"
 ```
 
 期望手机搜索框 `EditText == "nihao"`（截图 `phase6_encrypted_capture.png`），capture 汇总 `kbd_reports=10`，首行日志为 `transport=ChaCha20-Poly1305 encrypted records`。
@@ -184,7 +184,7 @@ logcat：`adb logcat -d -s wifi-hid-native:V | grep 'encrypted transport'` 出�
 ### 5.4 自动脚本
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase6.ps1 -Serial <device>:5555
 ```
 

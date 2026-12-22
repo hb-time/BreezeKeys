@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 8 — WiFiHID Control Terminal end-to-end UI flow (demo/mock ESP) on a real device.
+"""Phase 8 — BreezeKeys Control Terminal end-to-end UI flow (demo/mock ESP) on a real device.
 
 Requires: adb device with the control APK installed (com.codingme.wifihid.control),
 uiautomator available, and an English/Latin IME active for `input text`.

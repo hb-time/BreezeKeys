@@ -43,7 +43,7 @@ fn wifi_hid_input_event() -> Option<String> {
             continue;
         }
         if let Ok(content) = std::fs::read_to_string(entry.path().join("device/name")) {
-            if content.trim() == "WiFiHID Virtual Input" {
+            if content.trim() == "BreezeKeys Virtual Input" {
                 return Some(name);
             }
         }
@@ -62,7 +62,7 @@ fn wait_for<F: Fn() -> bool>(timeout_ms: u64, pred: F) -> bool {
     pred()
 }
 
-/// Starts a thread that waits for the `WiFiHID Virtual Input` event node,
+/// Starts a thread that waits for the `BreezeKeys Virtual Input` event node,
 /// reads it in non-blocking mode until `stop` is set and returns the decoded
 /// `(type, code, value)` tuples.
 fn start_capture() -> (

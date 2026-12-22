@@ -140,7 +140,7 @@ fun HbLogo(
     }
 }
 
-/** HB mark + "WiFiHID / CONTROL TERMINAL" lockup used in headers. */
+/** HB mark + "BreezeKeys / CONTROL TERMINAL" lockup used in headers. */
 @Composable
 fun HbWordmark(
     modifier: Modifier = Modifier,
@@ -150,7 +150,7 @@ fun HbWordmark(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Column {
             Text(
-                text = "WiFiHID",
+                text = "BreezeKeys",
                 fontFamily = FredokaFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (compact) 18.sp else 20.sp,

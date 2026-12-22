@@ -1,4 +1,4 @@
-# WiFiHID: allow the desktop target to create its virtual keyboard/mouse
+# BreezeKeys: allow the desktop target to create its virtual keyboard/mouse
 # through /dev/uinput without running as root.
 #
 # Installed by packaging/linux/install.sh to /etc/udev/rules.d/.

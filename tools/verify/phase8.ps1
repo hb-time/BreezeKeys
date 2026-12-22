@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Phase 8 — WiFiHID Control Terminal verification.
+    Phase 8 — BreezeKeys Control Terminal verification.
 
 .DESCRIPTION
     1. JVM unit tests of the pure protocol/URI codec (:control:testDebugUnitTest, 15 tests).

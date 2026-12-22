@@ -85,15 +85,15 @@ esp/
 
 ```powershell
 # 1) 原生核心 + Android 端模拟器/单测（arm64-v8a）
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 
 # 2) App 0.6.1（含发现应答 + MulticastLock + 设备名）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 .\build-apk.ps1
 
 # 3) ESP32-C3 固件（PlatformIO + ESP-IDF 5.4；首次会自动下载 riscv32 工具链）
-cd D:\Project\CodingMe\wifi-hid\esp
+cd D:\Project\CodingMe\breezekeys\esp
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32c3
 # 产物 .pio\build\esp32c3\{firmware.bin, bootloader.bin, partitions.bin}
 ```
@@ -120,7 +120,7 @@ cd D:\Project\CodingMe\wifi-hid\esp
 **烧录与监视**（接上开发板后执行）
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid\esp
+cd D:\Project\CodingMe\breezekeys\esp
 $pio = "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe"
 & $pio device list
 & $pio run -e esp32c3 -t upload --upload-port COMx

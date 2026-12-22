@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WiFiHID Linux desktop installer.
+# BreezeKeys Linux desktop installer.
 #
 # Installs the tray-first target (`wifihid-target`) for the current user:
 #
@@ -64,7 +64,7 @@ BIN_DST="$BIN_DIR/wifihid-target"
 APP_FILE="$APP_DIR/wifihid-target.desktop"
 ICON_FILE="$ICON_DIR/wifihid-target.svg"
 
-printf '== WiFiHID Linux desktop target installer ==\n'
+printf '== BreezeKeys Linux desktop target installer ==\n'
 printf '   binary: %s\n' "$BIN_SRC"
 printf '   prefix: %s\n' "$PREFIX"
 
@@ -181,7 +181,7 @@ if [ "$DO_SHORTCUT" = 1 ]; then
     fi
 fi
 
-printf '\nDone. Launch "WiFiHID 目标端" from the application menu (or run %s).\n' "$BIN_DST"
+printf '\nDone. Launch "BreezeKeys 目标端" from the application menu (or run %s).\n' "$BIN_DST"
 printf 'State dir: %s (pc_target.psk is created on first run and reused later).\n' \
     "${XDG_STATE_HOME:-$HOME/.local/state}/wifihid"
 printf 'Log file:  %s/wifihid-target.log\n' "${XDG_STATE_HOME:-$HOME/.local/state}/wifihid"

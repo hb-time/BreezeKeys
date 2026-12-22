@@ -12,8 +12,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Repository governance: `LICENSE` (MIT placeholder copyright holder), `THIRD_PARTY_NOTICES.md`, `LICENSES/` texts, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`.
-- GitHub Actions CI (Rust formatting/tests/builds, native host tests, Android control unit tests).
+- GitHub Actions CI (Rust formatting/tests/builds on Windows+Linux, native host tests, Android control tests/APKs, ESP32-C3 firmware) and a tag-triggered release workflow with checksums.
 - Portable build/test helpers: environment-driven JDK/SDK/Python/ADB detection; Rust toolchain discovery in the Linux verification scripts.
+
+### Changed
+
+- Project and repository renamed to **BreezeKeys** (`breezekeys`). User-facing labels, tray/QR titles, desktop entries, and the virtual input device name use the new brand; compatibility identifiers (`wifihid://`, Android package IDs, `wifihid-*` binaries, state/log paths, BLE `wifihid-ctrl`) are unchanged.
 
 ### Security
 

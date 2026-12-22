@@ -10,6 +10,8 @@
 >
 > 验证环境：Windows 11 x64（本机 200% DPI，WLAN `192.168.2.204`）/ WSL2 Debian 13（内核 6.6.87.2，Rust 1.98）/ ESP32-C3 实体板（`192.168.2.244`）；2026-12-23。
 
+> 命名：产品现名 **BreezeKeys**；本记录写于更名前，截图/历史日志中的“WiFiHID”为当时名称；技术标识 `wifihid` 未变。
+
 ## 1. 交付物
 
 | 交付物 | 位置 | 说明 |
@@ -17,14 +19,14 @@
 | 共享目标状态 / 托盘抽象 / 二维码 / 图标 | `sender/src/target/{mod,qr,icon}.rs` | `TargetStatus`、`SessionInfo`、`TargetShared`（会话生命周期、watch 关闭信号、LAN 地址修正、托盘 tooltip）、`TargetUi` trait、`start_platform_ui()`；`qrcode` 生成 QR 矩阵（终端半块字符 / SVG / GDI 绘制）、纯代码托盘图标（炭黑圆角底 + 白色键盘 + 橙色/绿色状态点） |
 | Windows 托盘 + 二维码窗口 | `sender/src/target/win_tray.rs` | 纯 `windows-sys` 0.59（无 GUI 框架）：`Shell_NotifyIconW` 托盘、`TrackPopupMenuEx` 右键菜单、GDI 绘制二维码窗口、剪贴板复制、DPI 感知 |
 | Linux 托盘 | `sender/src/target/linux_tray.rs` | 纯 Rust `zbus` 4（`tokio` feature，不依赖 GTK/Qt）：`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`，向 `org.kde.StatusNotifierWatcher` 注册，状态变化发 `NewTitle/NewIcon/NewToolTip/NewStatus/LayoutUpdated` |
-| Linux 虚拟键鼠驱动 | `sender/src/uinput.rs` + `keymap.rs::usage_to_evdev` | `/dev/uinput` 虚拟键盘+鼠标设备（`WiFiHID Virtual Input`），按键差分 EV_KEY、500 ms/33 ms typematic 重复泵、125 Hz（8 ms）指针平滑泵、按键/滚轮即时；Drop 释放全部按键/按钮并 `UI_DEV_DESTROY` |
+| Linux 虚拟键鼠驱动 | `sender/src/uinput.rs` + `keymap.rs::usage_to_evdev` | `/dev/uinput` 虚拟键盘+鼠标设备（`BreezeKeys Virtual Input`），按键差分 EV_KEY、500 ms/33 ms typematic 重复泵、125 Hz（8 ms）指针平滑泵、按键/滚轮即时；Drop 释放全部按键/按钮并 `UI_DEV_DESTROY` |
 | 目标端服务端改造 | `sender/src/receiver.rs`、`src/main.rs` | `serve` 增加 `--no-tray` / `--qr`；`TargetShared` 实时更新；接受连接时用 `stream.local_addr()` 修正配对 LAN IP；会话并发处理（不再阻塞 accept/退出）；Ctrl+C 与托盘「退出」优雅关闭 |
 | 双击托盘可执行文件（Windows / Linux） | `sender/src/bin/wifihid-target.rs`（`[[bin]] wifihid-target`，`src/lib.rs` 共享库） | Windows：`#![windows_subsystem = "windows"]`（PE subsystem=2，无控制台窗口）；Linux：同源码，`dup2` 重定向 stdout/stderr。零参数启动：默认名称 `COMPUTERNAME`/`HOSTNAME`、端口 37650、状态目录 `%LOCALAPPDATA%\WiFiHID` 或 `$XDG_STATE_HOME/wifihid`（默认 `~/.local/state/wifihid`）；首次生成 `<state>/pc_target.psk`，之后复用同一 PSK（URI 稳定）；日志 `<state>/wifihid-target.log`；**单实例**——Windows 命名互斥量 `Local\WiFiHID-Target-Tray-v1` + `PostMessage(WM_APP+3)`，Linux 抽象 UNIX 套接字 `wifihid-target-tray-v1-<uid>` + `open-qr` 请求，重复启动都退出 0 并打开既有实例二维码；致命错误弹窗（Windows `MessageBoxW`，Linux `zenity/kdialog/xmessage`）；`--console`（Linux）改为终端日志；Windows 产物 **955,904 B** |
 | Linux 桌面安装包 | `packaging/linux/{install.sh,uninstall.sh,wifihid-target.desktop.in,wifihid-target.svg,60-uinput-wifihid.rules}` | `install.sh` 安装 `~/.local/bin/wifihid-target`、应用菜单 `.desktop`（绝对 `Exec`/`TryExec`）、hicolor SVG 图标；可选 `--autostart`（`~/.config/autostart`）、`--shortcut`（桌面启动器 + `gio` trusted）；root/sudo 时装 `/etc/udev/rules.d/60-uinput-wifihid.rules` 并把用户加入 `input` 组（`--no-udev` 跳过）。`uninstall.sh` 移除上述文件，默认保留 PSK/日志，`--purge` 一并删除 |
 | 单元 / 集成测试 | `sender/src/**` 内单测、`sender/tests/linux_tray.rs`、`sender/tests/linux_uinput.rs` | Windows 53 个单测（51 库 + 2 CLI）；Linux 61 个单测（59 库 + 2 CLI，库内多出 `uinput` 与 `linux_tray` 平台单测）+ 2 个真实进程集成测试（私有 D-Bus + 真实 `/dev/uinput` → `/dev/input/event*` 回读） |
 | 自动验证脚本 | `tools/verify/phase9_win.ps1`、`tools/verify/DecodeQr.java`、`tools/verify/phase9_linux.sh`、`tools/verify/phase9_linux_desktop.sh` | Windows：22 项 PASS（`wifihid-target.exe` GUI 子系统/`--help` 早期退出/PSK 自动生成与复用/单实例唤出 QR/托盘窗口与图标矩形/二维码窗口截图/ZXing 解码/剪贴板/本地客户端鉴权/托盘状态/退出清理 + CLI `serve` 托盘）；Linux：WSL root 一键跑全部测试 + release 构建；Linux 桌面安装包：49 项 PASS（语法/安装文件/desktop-file-validate/`--help`/日志落盘/PSK/单实例/SIGTERM+SIGINT/PSK 复用/卸载/`--purge`） |
 | 证据截图 | `tools/verify/.runtime/p9_win_qr_window.png` | Windows 托盘「显示配对二维码」真实窗口（`PrintWindow` 960×1400，200% DPI 原生渲染）；ZXing 3.5.3 解码结果与目标 URI 完全一致 |
-| 构建产物（本机） | `sender/target/release/wifihid-target.exe`（**955,904 B**，双击托盘 exe）、`sender/target/release/wifihid-sender.exe`（**1,868,800 B**，CLI + `serve`）；WSL `release/wifihid-sender`（**3,971,856 B**）、`release/wifihid-target`（**3,319,656 B**） | `cargo build --release`（产物在 `.gitignore` 内，按 §3 命令可重建） |
+| 构建产物（本机） | `sender/target/release/wifihid-target.exe`（**955,904 B**，双击托盘 exe）、`sender/target/release/wifihid-sender.exe`（**1,868,800 B**，CLI + `serve`）；WSL `release/wifihid-sender`（**3,971,888 B**）、`release/wifihid-target`（**3,319,656 B**） | `cargo build --release`（产物在 `.gitignore` 内，按 §3 命令可重建） |
 
 新增 Rust 依赖：`qrcode 0.14`（`default-features = false`，纯 Rust 编码）、`if-addrs 0.13`（跨平台枚举本机 IPv4）、`zbus 4`（仅 Linux，`default-features = false, features = ["tokio"]`）、dev-dependency `futures-util 0.3`。
 
@@ -34,8 +36,8 @@
 
 | 状态 | 图标 | Tooltip / Title | Linux 菜单首行 |
 |---|---|---|---|
-| 等待配对（监听中） | 橙色状态点（`#FF8000`） | `WiFiHID <name> · 监听 <ip>:<port> · 等待配对（右键显示二维码）` | `状态：等待配对 · 监听 <ip>:<port>` |
-| 已连接（明文/加密、待配置/键盘/鼠标/键盘+鼠标） | 绿色状态点（`#10B981`） | `WiFiHID <name> · 已连接 <peer> · ChaCha20 加密 · 键盘+鼠标`（多个会话追加 `等N个会话`；未协商加密时显示 `明文（未加密）`） | `状态：已连接 <peer> · ChaCha20 加密 · 键盘+鼠标`（多会话追加 `等N个会话`） |
+| 等待配对（监听中） | 橙色状态点（`#FF8000`） | `BreezeKeys <name> · 监听 <ip>:<port> · 等待配对（右键显示二维码）` | `状态：等待配对 · 监听 <ip>:<port>` |
+| 已连接（明文/加密、待配置/键盘/鼠标/键盘+鼠标） | 绿色状态点（`#10B981`） | `BreezeKeys <name> · 已连接 <peer> · ChaCha20 加密 · 键盘+鼠标`（多个会话追加 `等N个会话`；未协商加密时显示 `明文（未加密）`） | `状态：已连接 <peer> · ChaCha20 加密 · 键盘+鼠标`（多会话追加 `等N个会话`） |
 
 - 状态由 `receiver.rs` 的会话生命周期直接驱动：`session_begin`（TCP 接入）→ `session_update(encrypted)`（`CRYPTO_ACCEPT` 后切到 ChaCha20-Poly1305）→ `session_update(kbd/mouse)`（`DEV_CONFIG`）→ 每 ~2 s 统计 `session_counters`（仅计数，不改变 tooltip 文本，避免无效刷新）→ `session_end`（断开原因写入 `last_event`）。
 - `TargetStatus.sessions` 支持**多会话**（ESP32-C3 + 手机/本地客户端同时在线）；`psk_fingerprint` 只显示 `00010203…1e1f` 掩码。
@@ -45,14 +47,14 @@
 - 二维码载荷固定为：
   `wifihid://<LAN-IP>:<port>/?psk=<64 hex>&bus=virtual&enc=1`
   与 `HostUri` / ESP `host_pair` / 控制 App 扫码/粘贴解析的 URI 完全一致（`target::qr::pairing_uri()`）。
-- **Windows**：托盘双击 / 右键「显示配对二维码」/ `WM_APP+3` 打开 GDI 窗口：橙色顶条 + 标题「用 WiFiHID 控制终端扫描二维码配对」+ 3 模块静区 QR + 自动换行的完整 URI（每行 48 字符）+ 提示；左键点击窗口复制 URI；右键托盘菜单「复制配对 URI」/「退出」。`WM_APP+4` 复制 URI，`WM_APP+5` 退出（供脚本/自动化调用，与菜单/双击/点击走同一处理函数）。
-- **Linux**：SNI 左键 `Activate` / 菜单「显示配对二维码」→ 控制台打印终端半块字符二维码 + 完整 URI，写入 `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg`（无 `XDG_RUNTIME_DIR` 用临时目录）并用 `xdg-open`（回退 `gio open`）打开；中键 `SecondaryActivate` / 菜单「复制配对 URI」→ 控制台打印 URI 并尝试 `wl-copy` / `xclip -selection clipboard` / `xsel --clipboard --input`；菜单「退出 WiFiHID 目标端」→ 关闭目标端。
+- **Windows**：托盘双击 / 右键「显示配对二维码」/ `WM_APP+3` 打开 GDI 窗口：橙色顶条 + 标题「用 BreezeKeys 控制终端扫描二维码配对」+ 3 模块静区 QR + 自动换行的完整 URI（每行 48 字符）+ 提示；左键点击窗口复制 URI；右键托盘菜单「复制配对 URI」/「退出」。`WM_APP+4` 复制 URI，`WM_APP+5` 退出（供脚本/自动化调用，与菜单/双击/点击走同一处理函数）。
+- **Linux**：SNI 左键 `Activate` / 菜单「显示配对二维码」→ 控制台打印终端半块字符二维码 + 完整 URI，写入 `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg`（无 `XDG_RUNTIME_DIR` 用临时目录）并用 `xdg-open`（回退 `gio open`）打开；中键 `SecondaryActivate` / 菜单「复制配对 URI」→ 控制台打印 URI 并尝试 `wl-copy` / `xclip -selection clipboard` / `xsel --clipboard --input`；菜单「退出 BreezeKeys 目标端」→ 关闭目标端。
 - 配对 URI 的 LAN IP 选择：`if-addrs` 枚举本机 IPv4 并按评分选网卡——命中 `vethernet/hyper-v/wsl/vmware/virtualbox/vbox/tun/tap/wireguard/tailscale/zerotier/docker/loopback/bluetooth/npcap` 关键词扣 50 分，`/30`、`/31`、`/32` 点对点链路（典型 VPN/TUN）扣 30 分，链路本地扣 100 分，RFC1918 加 20 分，`192.168/16` 再加 10 分、`10/8` 加 5 分。**并在每次接受 TCP 会话时用 `TcpStream::local_addr()` 的真实可达地址修正 IP 并重建 URI**；Windows 二维码窗口若已打开会自动刷新。
 
 ### 2.3 双击托盘程序 `wifihid-target`（Windows / Linux 推荐入口）
 
 **Windows**：直接双击 `sender\target\release\wifihid-target.exe`（或放桌面快捷方式）即可，无需任何参数。
-**Linux**：`packaging/linux/install.sh` 把同一程序装到 `~/.local/bin/` 并注册应用菜单项（§5.3），从菜单点「WiFiHID 目标端」即可（等价于双击 `.desktop`）。
+**Linux**：`packaging/linux/install.sh` 把同一程序装到 `~/.local/bin/` 并注册应用菜单项（§5.3），从菜单点「BreezeKeys 目标端」即可（等价于双击 `.desktop`）。
 
 ```text
 wifihid-target [--port 37650] [--name <显示名>] [--psk-hex <64hex>]
@@ -67,7 +69,7 @@ wifihid-target [--port 37650] [--name <显示名>] [--psk-hex <64hex>]
 - 名称默认 `COMPUTERNAME`/`HOSTNAME`（清理为字母数字/-/_/. 组成），端口默认 `37650`；`--psk-hex/--psk-file` 可显式指定 PSK（不写 `pc_target.psk`）。
 - **单实例**：Windows 命名互斥量 `Local\WiFiHID-Target-Tray-v1` → `PostMessage(WM_APP_OPEN_QR)`；Linux 抽象 UNIX 套接字 `wifihid-target-tray-v1-<uid>` → 后来的进程写入 `open-qr`，已有实例的监听线程调用 `linux_tray::open_qr`（写 SVG + `xdg-open`）。两平台第二次启动都以退出码 0 结束并打开已运行实例的配对二维码（日志只保留首次启动条目）。
 - 致命启动错误（端口被占用、托盘/D-Bus 失败）：Windows `MessageBoxW`，Linux 有图形会话时 `zenity`/`kdialog`/`xmessage`（无显示则仅写日志），退出码 1。
-- 生命周期：常驻直到托盘退出（Windows 右键「退出」/ `WM_APP+5`；Linux 菜单「退出 WiFiHID 目标端」）或 Linux 的 `SIGTERM`/`SIGINT`（托盘离开 + 接收循环停止 + uinput 设备销毁）；启动即注册托盘图标（橙色点=等待配对，绿色点=已连接）。
+- 生命周期：常驻直到托盘退出（Windows 右键「退出」/ `WM_APP+5`；Linux 菜单「退出 BreezeKeys 目标端」）或 Linux 的 `SIGTERM`/`SIGINT`（托盘离开 + 接收循环停止 + uinput 设备销毁）；启动即注册托盘图标（橙色点=等待配对，绿色点=已连接）。
 
 ### 2.4 `serve` 命令行（`wifihid-sender.exe` 通用入口 / Linux 入口）
 
@@ -80,14 +82,14 @@ wifihid-sender [--psk-hex <64hex> | --psk-file <file>] serve
 - 未给 `--psk-hex/--psk-file` 时生成新的 32 字节随机 PSK 并写入 `--psk-out`（默认当前目录 `pc_target.psk`，与 Phase 7 行为一致）。
 - `--no-tray`：纯控制台目标（仍支持 Wi-Fi/串口/UDP 发现 + TCP 服务）；`--qr`：启动时在控制台打印终端二维码（可与/不与托盘同用）。
 - 退出：Windows 托盘菜单「退出」/ hook / Ctrl+C；Linux 托盘菜单「退出」/ Ctrl+C。退出会停止接收循环并释放已注入的按键（进程退出时 Tokio 丢弃会话任务，Windows `Injector::drop` 发送全键释放，Linux `Injector::drop` 释放键/按钮并销毁 uinput 设备）。
-- 诊断钩子（Windows，仅用于自动化）：`WifiHidTargetWnd` 窗口类的隐藏托盘窗口标题 `WiFiHID Tray <name>`；QR 窗口标题 `WiFiHID 配对二维码 — <name>`。
+- 诊断钩子（Windows，仅用于自动化）：`WifiHidTargetWnd` 窗口类的隐藏托盘窗口标题 `BreezeKeys Tray <name>`；QR 窗口标题 `BreezeKeys 配对二维码 — <name>`。
 - `src/lib.rs` 导出全部模块，`main.rs`（CLI）与 `bin/wifihid-target.rs`（托盘 exe）共用同一套 `receiver::run` / `target::*` 代码。
 
 ## 3. 构建与测试命令
 
 ```powershell
 # Windows（PowerShell，本机 Rust 1.95 stable x86_64-pc-windows-msvc）
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test                      # 53 个单测全部通过（51 库 + 2 CLI；Linux 为 61 个，多 uinput/linux_tray 平台单测）
 cargo build --release           # target\release\wifihid-target.exe（955,904 B）+ wifihid-sender.exe（1,868,800 B）
 .\tools\verify\phase9_win.ps1   # 22 PASS / 0 FAIL（托盘 exe：GUI 子系统/--help 早退/PSK 持久化/单实例唤出 QR/托盘/剪贴板/本地客户端/退出/复用 PSK + CLI serve）
@@ -95,14 +97,14 @@ cargo build --release           # target\release\wifihid-target.exe（955,904 B�
 
 ```bash
 # Linux（WSL2 Debian 13，Rust 1.98；集成测试需 root 以打开 /dev/uinput 与读 /dev/input/event*）
-wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux.sh
+wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux.sh
 # 等价手动步骤：
-cd /mnt/d/Project/CodingMe/wifi-hid/sender
+cd /mnt/d/Project/CodingMe/breezekeys/sender
 export CARGO_HOME=~/.cargo RUSTUP_HOME=~/.rustup CARGO_TARGET_DIR=~/wifihid-target PATH=~/.cargo/bin:$PATH
 cargo test                      # 61 单测（59 库 + 2 CLI）+ linux_tray 1 + linux_uinput 1 全部通过（root）
-cargo build --release           # ~/wifihid-target/release/wifihid-sender（3,971,856 B）+ wifihid-target（3,319,656 B）
+cargo build --release           # ~/wifihid-target/release/wifihid-sender（3,971,888 B）+ wifihid-target（3,319,656 B）
 # 桌面安装包（install.sh/uninstall.sh/.desktop/单实例/日志落盘；--no-udev 不需要 root）：
-wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux_desktop.sh
+wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux_desktop.sh
 ```
 
 非 root 用户直接 `cargo test` 时，两个集成测试会打印 `SKIP ... needs root` 并返回（单测仍全部执行）；这是 WSL 默认用户 `<user>` 无法打开 `/dev/uinput`（`crw------- root root`）的限制，在真实 Linux 桌面按 §5.1 配置 udev 规则后普通用户可正常运行目标端。
@@ -113,13 +115,13 @@ wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phas
 
 ```powershell
 # 推荐：直接双击，或用命令行无窗口启动（默认端口 37650、名称 COMPUTERNAME、状态目录 %LOCALAPPDATA%\WiFiHID）
-D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-target.exe
+D:\Project\CodingMe\breezekeys\sender\target\release\wifihid-target.exe
 # 可选参数：--port 37650 --name PC-Target --psk-hex <64hex> --psk-file <path> --state-dir <dir> --log-file <path> --no-smooth
 # 查看日志：
 notepad "$env:LOCALAPPDATA\WiFiHID\wifihid-target.log"
 
 # 等价 CLI 方式（带控制台，可 --no-tray / --qr）：
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 .\target\release\wifihid-sender.exe --psk-file .\pc_target.psk serve --name PC-Target --port 37650
 .\target\release\wifihid-sender.exe --psk-file .\pc_target.psk serve --no-tray --qr
 ```
@@ -139,7 +141,7 @@ PASS TRAY_ICON_GETRECT hr=0x00000000 rect=2326,1798,2390,1894
 PASS TARGET_LISTENING uri=wifihid://192.168.2.204:37650/?psk=dbec08d8…08cc&bus=virtual&enc=1
 PASS URI_MATCHES_PSK_FILE host part=wifihid://192.168.2.204:37650/
 PASS SINGLE_INSTANCE_OPENS_QR second pid=384472 exited=True code=0 qrVisible=True start_log_entries=1->1
-PASS QR_WINDOW_VISIBLE title=WiFiHID 配对二维码 — PC-Target
+PASS QR_WINDOW_VISIBLE title=BreezeKeys 配对二维码 — PC-Target
 PASS QR_WINDOW_CAPTURE png=…\tools\verify\.runtime\p9_win_qr_window.png size=960x1400 nonblack_samples=20382
 PASS QR_DECODE_MATCHES_URI decoded=wifihid://192.168.2.204:37650/?psk=dbec08d8…08cc&bus=virtual&enc=1
 PASS CLIPBOARD_URI_MATCHES clipboard=wifihid://192.168.2.204:37650/?psk=dbec08d8…08cc&bus=virtual&enc=1
@@ -183,14 +185,14 @@ SUMMARY pass=22 fail=0
 ### 5.1 运行方式与权限
 
 ```bash
-cd wifi-hid/sender
+cd breezekeys/sender
 cargo build --release
 
 # 推荐：安装为桌面程序（应用菜单项 + 图标；root/sudo 时装 /dev/uinput 规则）
 bash ../packaging/linux/install.sh                    # 普通用户：会用 sudo 装 udev 规则/加 input 组
 bash ../packaging/linux/install.sh --no-udev          # 只装用户级文件
 bash ../packaging/linux/install.sh --autostart --shortcut   # 额外：登录自启 + 桌面启动器
-# 之后从应用菜单点「WiFiHID 目标端」（或 ~/.local/bin/wifihid-target）即可；
+# 之后从应用菜单点「BreezeKeys 目标端」（或 ~/.local/bin/wifihid-target）即可；
 # 日志/PSK：~/.local/state/wifihid/{wifihid-target.log,pc_target.psk}；重复启动只会打开已有实例的二维码
 # 卸载：bash ../packaging/linux/uninstall.sh            # 保留 PSK/日志
 #       bash ../packaging/linux/uninstall.sh --purge    # 连 PSK/日志一起删（需重新配对）
@@ -208,8 +210,8 @@ sudo usermod -aG input "$USER"   # 重新登录生效
 ```
 
 - 需要图形会话的 session D-Bus（`DBUS_SESSION_BUS_ADDRESS`）与 StatusNotifierWatcher 宿主：KDE Plasma 原生支持；GNOME 需安装 AppIndicator/KStatusNotifierItem 扩展；Xfce/Cinnamon 等需对应插件。没有 watcher 时程序不崩溃：打印 `WARN: StatusNotifierWatcher unavailable`，对象仍以 `org.kde.StatusNotifierItem-<pid>-1` 导出（可用 `busctl --user introspect` 查看）。
-- 托盘交互：左键（`Activate`）= 显示配对二维码（终端 + SVG + `xdg-open`/`gio open`）；中键（`SecondaryActivate`）= 复制 URI（`wl-copy` → `xclip` → `xsel`，都不可用时在 stderr 提示并已把 URI 打印到 stdout）；菜单 = 状态行（禁用）、「显示配对二维码」、「复制配对 URI」、分隔线、「退出 WiFiHID 目标端」。
-- 虚拟设备 `WiFiHID Virtual Input`（vendor `0x1209`、product `0x0001`、BUS_USB）：EV_KEY（键盘全部 0x04..0x65 usage + 修饰键 + 鼠标 BTN_LEFT/RIGHT/MIDDLE/SIDE/EXTRA）+ EV_REL（REL_X/REL_Y/REL_WHEEL/REL_HWHEEL）+ EV_SYN；不声明 `EV_REP`，长按由 500 ms/33 ms 软件重复泵以 `EV_KEY value=2` 发送；每个会话独立创建、会话结束/进程退出即 `UI_DEV_DESTROY`。
+- 托盘交互：左键（`Activate`）= 显示配对二维码（终端 + SVG + `xdg-open`/`gio open`）；中键（`SecondaryActivate`）= 复制 URI（`wl-copy` → `xclip` → `xsel`，都不可用时在 stderr 提示并已把 URI 打印到 stdout）；菜单 = 状态行（禁用）、「显示配对二维码」、「复制配对 URI」、分隔线、「退出 BreezeKeys 目标端」。
+- 虚拟设备 `BreezeKeys Virtual Input`（vendor `0x1209`、product `0x0001`、BUS_USB）：EV_KEY（键盘全部 0x04..0x65 usage + 修饰键 + 鼠标 BTN_LEFT/RIGHT/MIDDLE/SIDE/EXTRA）+ EV_REL（REL_X/REL_Y/REL_WHEEL/REL_HWHEEL）+ EV_SYN；不声明 `EV_REP`，长按由 500 ms/33 ms 软件重复泵以 `EV_KEY value=2` 发送；每个会话独立创建、会话结束/进程退出即 `UI_DEV_DESTROY`。
 - 已知按键映射细节：USB HID usage `0x32`（Keyboard Non-US `#` and `~`，ISO 键盘）在既有 US evdev 表中无对应项，`usage_to_evdev` 回退为 `KEY_BACKSLASH (43)`（与 `0x31` 共用，属有意别名）；其余 0x04..0x65 与 0xE0..0xE7 全部唯一映射。
 
 ### 5.2 自动化验证结果（WSL2 root，`tools/verify/phase9_linux.sh`，2026-12-23）
@@ -222,7 +224,7 @@ running 2 tests             # wifihid-sender CLI（main.rs）
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
      Running tests/linux_tray.rs
 [test] registered with watcher as org.kde.StatusNotifierItem-37151-1
-[test] waiting state verified: title="WiFiHID WSL-Target · 等待配对" status=Passive pixmaps=3 menu ids=[5, 1, 2, 3, 4]
+[test] waiting state verified: title="BreezeKeys WSL-Target · 等待配对" status=Passive pixmaps=3 menu ids=[5, 1, 2, 3, 4]
 [test] connected status line: 状态：已连接 192.168.2.204:47628 · ChaCha20 加密 · 键盘+鼠标
 [test] uinput device: event0 (key caps words=5)
 [test] disconnect handled: status=Passive, icon restored, signals=[… NewStatus(connected) … NewStatus(waiting for pairing) …]
@@ -236,7 +238,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [test] uinput loopback OK: keyboard (incl. Shift+a→A) and mouse (REL + BTN_LEFT click) verified on real evdev node
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured
 == cargo build --release ==
--rwxr-xr-x 2 root root 3971856 ~/wifihid-target/release/wifihid-sender
+-rwxr-xr-x 2 root root 3971888 ~/wifihid-target/release/wifihid-sender
 -rwxr-xr-x 2 root root 3319656 ~/wifihid-target/release/wifihid-target
 PASS linux target verification (log: …/tools/verify/.runtime/p9_linux_verify.log)
 ```
@@ -248,18 +250,18 @@ PASS linux target verification (log: …/tools/verify/.runtime/p9_linux_verify.l
 | 项目 | 实测结果 |
 |---|---|
 | Watcher 注册 | mock watcher 收到 `org.kde.StatusNotifierItem-<目标进程 pid>-1`（日志 `[tray] StatusNotifierItem registered …`） |
-| 等待状态 SNI 属性 | `Category=ApplicationStatus`、`Id=wifihid-target`、`Status=Passive`、`Menu=/MenuBar`、`ItemIsMenu=false`、`Title="WiFiHID WSL-Target · 等待配对"`、`IconPixmap` 3 档（22/32/48，ARGB32-BE 网络字节序，长度 `w*h*4`）、`ToolTip=(iconName="", 3 pixmaps, title, "…等待配对…:<port>")` |
-| 等待状态菜单 | `/MenuBar` `GetLayout(0,-1,[])` revision=5：子项 id `[5(status),1(显示配对二维码),2(复制配对 URI),3(separator),4(退出 WiFiHID 目标端)]`；status 行 `状态：等待配对 · 监听 <LAN IP>:<port>`；`recursion_depth=0` 不返回子项；`GetGroupProperties([4],["label"])` 正确按属性名过滤 |
+| 等待状态 SNI 属性 | `Category=ApplicationStatus`、`Id=wifihid-target`、`Status=Passive`、`Menu=/MenuBar`、`ItemIsMenu=false`、`Title="BreezeKeys WSL-Target · 等待配对"`、`IconPixmap` 3 档（22/32/48，ARGB32-BE 网络字节序，长度 `w*h*4`）、`ToolTip=(iconName="", 3 pixmaps, title, "…等待配对…:<port>")` |
+| 等待状态菜单 | `/MenuBar` `GetLayout(0,-1,[])` revision=5：子项 id `[5(status),1(显示配对二维码),2(复制配对 URI),3(separator),4(退出 BreezeKeys 目标端)]`；status 行 `状态：等待配对 · 监听 <LAN IP>:<port>`；`recursion_depth=0` 不返回子项；`GetGroupProperties([4],["label"])` 正确按属性名过滤 |
 | 真实客户端 `hold` 接入 | 使用打印出的配对 URI 运行真实 `wifihid-sender --uri <uri> hold --seconds 3 --config 3 --ping-ms 250`；菜单 status 行变为 `状态：已连接 <peer>:<port> · ChaCha20 加密 · 键盘+鼠标`；SNI `Status="Active"`、`Title` 含「已连接」、`ToolTip` 含「已连接」「ChaCha20」 |
 | 图标切换 | 等待图标含橙色 `#FF8000` → ARGB 字节 `FF FF 80 00`；连接图标含绿色 `#10B981` → `FF 10 B9 81`；断开后 `IconPixmap` 完全恢复为等待图标 |
 | 信号 | 连接过程收到 `NewToolTip`、`LayoutUpdated(5..9,0)`、`NewTitle`、`NewIcon`、`NewStatus(connected)`；断开过程收到 `LayoutUpdated(…,0)`、`NewTitle`、`NewIcon`、`NewToolTip`、`NewStatus(waiting for pairing)` |
-| uinput 设备生命周期 | 连接期间 `/sys/class/input/event0/device/name == "WiFiHID Virtual Input"`，`capabilities/key` 5 个 word；`hold` 结束后设备节点消失 |
+| uinput 设备生命周期 | 连接期间 `/sys/class/input/event0/device/name == "BreezeKeys Virtual Input"`，`capabilities/key` 5 个 word；`hold` 结束后设备节点消失 |
 | 二维码（SNI `Activate`） | stdout 打印 `[tray] pairing URI: <uri>` 与终端二维码；写入 `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg`；测试解析 SVG `<path d="M…h…v…z">` 为模块矩阵（45×45，module=8px，quiet=4），与 `qrcode::QrCode::new(uri)` 的矩阵**逐模块相等** |
 | 菜单 Event | `Event(2,"clicked")`（复制 URI）→ stdout 打印 URI，WSL 无剪贴板工具时 stderr 提示 `no clipboard tool`；删除 SVG 后 `Event(1,"clicked")`（显示二维码）→ SVG 重新生成；`Event(4,"clicked")`（退出）→ 日志 `[tray] quit requested from tray menu`，目标进程以退出码 0 结束 |
 
 #### 5.2.2 `tests/linux_uinput.rs`（真实 `/dev/uinput` → `/dev/input/event*` 回读）
 
-以真实 `wifihid-sender serve --no-tray`（默认平滑开）+ 真实 `type`/`mouse` 客户端测试；测试线程在 `/sys/class/input/event*/device/name` 出现 `WiFiHID Virtual Input` 时打开 `/dev/input/eventN` 非阻塞读取 24 字节 `input_event`，直至会话结束：
+以真实 `wifihid-sender serve --no-tray`（默认平滑开）+ 真实 `type`/`mouse` 客户端测试；测试线程在 `/sys/class/input/event*/device/name` 出现 `BreezeKeys Virtual Input` 时打开 `/dev/input/eventN` 非阻塞读取 24 字节 `input_event`，直至会话结束：
 
 | 项目 | 实测事件（type, code, value）与结论 |
 |---|---|
@@ -359,26 +361,26 @@ Windows 目标端日志（`[pc]` + `[tray]` 同文件，UTF-8）：
 ```text
 [pc] target PC-Target · PSK 00010203…1e1f · URI wifihid://192.168.2.204:37650/?psk=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f&bus=virtual&enc=1
 [tray] DPI scale 2.00x, tray icon 32px
-[tray] status: WiFiHID PC-Target · 未监听 · 启动中…
+[tray] status: BreezeKeys PC-Target · 未监听 · 启动中…
 [tray] Windows system tray icon active (right-click for pairing QR / URI)
 [pc] wifihid PC target listening on 0.0.0.0:37650 (Wire Protocol v1, plaintext + ChaCha20-Poly1305)
-[tray] status: WiFiHID PC-Target · 监听 192.168.2.204:37650 · 等待配对（右键显示二维码）
+[tray] status: BreezeKeys PC-Target · 监听 192.168.2.204:37650 · 等待配对（右键显示二维码）
 [pc] client 192.168.2.244:52677 connected
-[tray] status: WiFiHID PC-Target · 已连接 192.168.2.244:52677 · 明文（未加密） · 待配置
+[tray] status: BreezeKeys PC-Target · 已连接 192.168.2.244:52677 · 明文（未加密） · 待配置
 [pc] client 192.168.2.244:52677 authenticated (HMAC-SHA256, 32-byte PSK)
 [pc] client 192.168.2.244:52677 switched to encrypted transport (ChaCha20-Poly1305)
-[tray] status: WiFiHID PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 待配置
+[tray] status: BreezeKeys PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 待配置
 [pc] DEV_CONFIG keyboard=on mouse=on
-[tray] status: WiFiHID PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标
+[tray] status: BreezeKeys PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标
 [tray] pairing URI copied to clipboard
 [pc] client 192.168.2.204:53892 connected
-[tray] status: WiFiHID PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标 等2个会话
+[tray] status: BreezeKeys PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标 等2个会话
 [pc] client 192.168.2.204:53892 authenticated (HMAC-SHA256, 32-byte PSK)
 [pc] client 192.168.2.204:53892 switched to encrypted transport (ChaCha20-Poly1305)
 [pc] DEV_CONFIG keyboard=on mouse=on
 [pc] DEV_CONFIG keyboard=off mouse=off
 [pc] session 192.168.2.204:53892 ended: "connection closed by peer" (pings=6, kbd_reports=1, mouse_reports=1)
-[tray] status: WiFiHID PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标
+[tray] status: BreezeKeys PC-Target · 已连接 192.168.2.244:52677 · ChaCha20 加密 · 键盘+鼠标
 [pc] shutdown requested; stopping target
 ```
 
@@ -445,6 +447,6 @@ ESP 串口侧对应输出：
 - 复现顺序：
   1. `cd sender; cargo test; cargo build --release`
   2. Windows：`.\tools\verify\phase9_win.ps1`（22 PASS）
-  3. Linux（WSL root）：`wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux.sh`
-  4. Linux 桌面安装包：`wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux_desktop.sh`（49 PASS；先完成步骤 3 的 release 构建）
+  3. Linux（WSL root）：`wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux.sh`
+  4. Linux 桌面安装包：`wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux_desktop.sh`（49 PASS；先完成步骤 3 的 release 构建）
   5. 真实硬件：直接双击 `sender\target\release\wifihid-target.exe`（或用 `--state-dir`/`--name` 启动），在 ESP 串口执行 `use 1`（或控制 App 主机页扫描/粘贴二维码 URI 重新配对），查看 `%LOCALAPPDATA%\WiFiHID\wifihid-target.log` 的 `[tray] status:` 与 `Shell_NotifyIconGetRect`。

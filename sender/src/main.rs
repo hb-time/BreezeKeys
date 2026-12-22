@@ -27,7 +27,7 @@ use wifihid_sender::{receiver, target};
 #[command(
     name = "wifihid-sender",
     version,
-    about = "Low-latency Wi-Fi keyboard/mouse sender for wifi-hid (Shizuku UserService + dual /dev/uhid)",
+    about = "BreezeKeys: low-latency Wi-Fi keyboard/mouse sender (wifihid engine, Shizuku UserService + dual /dev/uhid)",
     after_help = "Connection: pass --uri \"wifihid://IP:PORT/?psk=<64 hex>&bus=virtual\" (the text encoded in the\nphone app's QR code), or --host/--port with --psk-hex/--psk-file."
 )]
 struct Cli {

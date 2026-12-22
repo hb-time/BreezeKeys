@@ -380,7 +380,7 @@ fn wifi_hid_input_event() -> Option<String> {
         }
         let name_path = entry.path().join("device/name");
         if let Ok(content) = std::fs::read_to_string(&name_path) {
-            if content.trim() == "WiFiHID Virtual Input" {
+            if content.trim() == "BreezeKeys Virtual Input" {
                 return Some(name);
             }
         }
@@ -567,7 +567,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     };
     assert_eq!(label(1), "显示配对二维码");
     assert_eq!(label(2), "复制配对 URI");
-    assert_eq!(label(4), "退出 WiFiHID 目标端");
+    assert_eq!(label(4), "退出 BreezeKeys 目标端");
     assert_eq!(label(3), "");
     let sep = menu_children.iter().find(|(i, _)| *i == 3).unwrap();
     assert_eq!(prop_text(&sep.1, "type"), "separator");
@@ -698,7 +698,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     let event_node = wifi_hid_input_event();
     assert!(
         event_node.is_some(),
-        "WiFiHID Virtual Input device not found in /sys/class/input"
+        "BreezeKeys Virtual Input device not found in /sys/class/input"
     );
     let caps = std::fs::read_to_string(format!(
         "/sys/class/input/{}/device/capabilities/key",

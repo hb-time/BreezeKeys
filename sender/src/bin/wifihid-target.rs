@@ -84,7 +84,7 @@ type Activation = ();
 fn print_usage() {
     use std::io::Write;
     let text = "\
-wifihid-target — WiFiHID desktop target (tray icon + pairing QR + virtual input)
+wifihid-target — BreezeKeys desktop target (tray icon + pairing QR + virtual input)
 
 Usage: wifihid-target [options]
   --port <u16>        TCP port (default 37650)
@@ -199,7 +199,7 @@ unsafe extern "system" fn enum_open_tray_qr(hwnd: HWND, lparam: LPARAM) -> BOOL 
     if n > 0 && String::from_utf16_lossy(&class[..n as usize]) == "WifiHidTargetWnd" {
         let mut title = [0u16; 256];
         let m = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-        if m > 0 && String::from_utf16_lossy(&title[..m as usize]).starts_with("WiFiHID Tray ") {
+        if m > 0 && String::from_utf16_lossy(&title[..m as usize]).starts_with("BreezeKeys Tray ") {
             PostMessageW(hwnd, target::win_tray::WM_APP_OPEN_QR, 0, 0);
             *(lparam as *mut bool) = true;
             return 0;
@@ -345,7 +345,7 @@ fn linux_error_dialog(message: &str) {
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         return;
     }
-    let title = "WiFiHID 目标端启动失败";
+    let title = "BreezeKeys 目标端启动失败";
     let attempts: [(&str, Vec<String>); 3] = [
         (
             "zenity",
@@ -396,8 +396,8 @@ fn report_fatal(message: &str) {
     }
     #[cfg(windows)]
     unsafe {
-        let text = wide(&format!("WiFiHID 目标端启动失败：\n\n{message}"));
-        let caption = wide("WiFiHID 目标端");
+        let text = wide(&format!("BreezeKeys 目标端启动失败：\n\n{message}"));
+        let caption = wide("BreezeKeys 目标端");
         MessageBoxW(
             std::ptr::null_mut(),
             text.as_ptr(),

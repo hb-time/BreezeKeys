@@ -1,4 +1,4 @@
-name: CI
+name: BreezeKeys CI
 
 on:
   push:
@@ -60,9 +60,9 @@ jobs:
         run: ctest --test-dir native/build --output-on-failure
 
   android:
-    name: Android control unit tests
+    name: Android tests + builds
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -70,11 +70,47 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
-      - name: Install NDK used by :app
-        run: sdkmanager "ndk;27.2.12479018"
+      - name: Install NDK + SDK CMake used by :app
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
       - name: Control module JVM tests
         working-directory: android
         run: ./gradlew :control:testDebugUnitTest --console=plain
+      - name: Bridge app debug build (JNI + APK)
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --console=plain
+      - name: Control app release build
+        working-directory: android
+        run: ./gradlew :control:assembleRelease --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/control/build/outputs/apk/release/control-release.apk
+
+  firmware:
+    name: ESP32-C3 firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            esp/.pio
+          key: ${{ runner.os }}-pio-${{ hashFiles('esp/platformio.ini', 'esp/sdkconfig.defaults', 'esp/partitions.csv') }}
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Build firmware
+        working-directory: esp
+        run: pio run -e esp32c3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32c3-firmware
+          path: esp/.pio/build/esp32c3/firmware.bin

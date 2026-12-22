@@ -20,30 +20,30 @@ object RomGuide {
             "MIUI / HyperOS（小米、红米）",
             "• 开发者选项开启「USB 调试（安全设置）」（允许通过 USB 调试修改权限或模拟点击），否则 Shizuku 无法以 shell 身份运行。\n" +
                 "• 开启「无线调试」后，在 Shizuku 中选择「通过无线调试启动」，按提示输入配对码（Android 11+）。\n" +
-                "• 关闭「监控 ADB 安装应用」或允许「USB 安装」；在应用管理中将 Shizuku 与 wifi-hid 设为「省电策略：无限制」并允许自启动。",
+                "• 关闭「监控 ADB 安装应用」或允许「USB 安装」；在应用管理中将 Shizuku 与 BreezeKeys 设为「省电策略：无限制」并允许自启动。",
         ),
         Section(
             "ColorOS / realme UI（OPPO、一加、realme）",
             "• 开发者选项打开「USB 调试（安全设置）」与「禁止权限监控」（若有）。\n" +
-                "• 无线调试配对后由 Shizuku 启动；在「应用管理 → wifi-hid → 耗电管理」选择「允许完全后台行为」。\n" +
+                "• 无线调试配对后由 Shizuku 启动；在「应用管理 → BreezeKeys → 耗电管理」选择「允许完全后台行为」。\n" +
                 "• 系统「应用安装校验 / 纯净模式」可能拦截第三方 APK：暂时关闭后再安装，或使用 adb push + pm install。",
         ),
         Section(
             "OriginOS / Funtouch OS（vivo、iQOO）",
             "• 开发者选项开启「USB 调试（安全设置）」；部分机型需要登录 vivo 账号并插入 SIM 卡。\n" +
-                "• 电池设置中将 Shizuku 与 wifi-hid 设为「允许高耗电 / 后台高耗电」。\n" +
+                "• 电池设置中将 Shizuku 与 BreezeKeys 设为「允许高耗电 / 后台高耗电」。\n" +
                 "• 无线调试端口在重启后会变化，请在 Shizuku 内重新配对启动。",
         ),
         Section(
             "EMUI / HarmonyOS（华为、荣耀）",
             "• 开发者选项打开「仅充电模式下允许 ADB 调试」（部分版本默认即可）。\n" +
                 "• 用 adb install 安装 APK 会被路由到华为应用市场安全检测（滑块验证）；改用「adb push 到 /data/local/tmp + adb shell pm install -r -t」可直接安装。\n" +
-                "• 在「应用启动管理」中将 Shizuku 与 wifi-hid 设为手动管理并全部允许；锁屏后系统休眠较短，建议接入电源或调长休眠时间。",
+                "• 在「应用启动管理」中将 Shizuku 与 BreezeKeys 设为手动管理并全部允许；锁屏后系统休眠较短，建议接入电源或调长休眠时间。",
         ),
         Section(
             "原生 Android / Pixel / 其它",
             "• 开发者选项 → 无线调试 → 使用配对码配对设备；在 Shizuku 中选择无线调试启动。\n" +
-                "• 关闭对 Shizuku 与 wifi-hid 的电池优化。\n" +
+                "• 关闭对 Shizuku 与 BreezeKeys 的电池优化。\n" +
                 "• 若 ROM 不识别 BUS_VIRTUAL（虚拟 HID 创建失败），在「启动设置」中打开「使用 BUS_USB 回退」。",
         ),
         Section(

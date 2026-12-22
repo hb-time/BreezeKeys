@@ -19,7 +19,7 @@
 ## 2. 新增 / 变更文件
 
 ```text
-wifi-hid/
+breezekeys/
 ├─ android/
 │  ├─ settings.gradle.kts / build.gradle.kts / gradle.properties
 │  ├─ gradle/libs.versions.toml              # AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.12.01 / Shizuku 13.1.5 / ZXing 3.5.3
@@ -70,7 +70,7 @@ wifi-hid/
 | Gradle 8.9（已解压） | `C:\Users\<user>\AppData\Local\Android\gradle-8.9`（工程内使用 wrapper） |
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 .\build-apk.ps1
 # 产物: android\app\build\outputs\apk\debug\app-debug.apk
 ```
@@ -114,7 +114,7 @@ adb -s <device>:5555 shell "pidof shizuku_server; ps -ef | grep shizuku_server |
 ### 4.2 安装 App
 
 ```powershell
-adb -s <device>:5555 push D:\Project\CodingMe\wifi-hid\android\app\build\outputs\apk\debug\app-debug.apk /data/local/tmp/wifihid-debug.apk
+adb -s <device>:5555 push D:\Project\CodingMe\breezekeys\android\app\build\outputs\apk\debug\app-debug.apk /data/local/tmp/wifihid-debug.apk
 adb -s <device>:5555 shell "pm install -r -t /data/local/tmp/wifihid-debug.apk"   # 期望输出 Success
 adb -s <device>:5555 shell "am start -n com.codingme.wifihid/.MainActivity"
 ```
@@ -131,8 +131,8 @@ adb -s <device>:5555 shell "am start -n com.codingme.wifihid/.MainActivity"
 
 ```powershell
 adb -s <device>:5555 shell "uiautomator dump /sdcard/p3_ui.xml; screencap -p /sdcard/p3_app.png"
-adb -s <device>:5555 pull /sdcard/p3_ui.xml D:\Project\CodingMe\wifi-hid\tools\verify\.runtime\p3_ui.xml
-adb -s <device>:5555 pull /sdcard/p3_app.png D:\Project\CodingMe\wifi-hid\tools\verify\.runtime\p3_app.png
+adb -s <device>:5555 pull /sdcard/p3_ui.xml D:\Project\CodingMe\breezekeys\tools\verify\.runtime\p3_ui.xml
+adb -s <device>:5555 pull /sdcard/p3_app.png D:\Project\CodingMe\breezekeys\tools\verify\.runtime\p3_app.png
 ```
 
 `uiautomator` 文本期望（节选）：
@@ -170,8 +170,8 @@ tcp        0      0 0.0.0.0:37650           0.0.0.0:*               LISTEN
 
 ```powershell
 $py = "C:\Users\<user>\AppData\Local\Programs\Python\Python312\python.exe"
-$probe = "D:\Project\CodingMe\wifi-hid\tools\proto_probe.py"
-$psk = "D:\Project\CodingMe\wifi-hid\tools\verify\.runtime\phase3.psk"   # 内容为界面上的 PSK
+$probe = "D:\Project\CodingMe\breezekeys\tools\proto_probe.py"
+$psk = "D:\Project\CodingMe\breezekeys\tools\verify\.runtime\phase3.psk"   # 内容为界面上的 PSK
 & $py $probe --host 192.168.2.125 --port 37650 --psk-file $psk ping --count 5
 ```
 
@@ -229,7 +229,7 @@ adb -s <device>:5555 shell "input keyevent KEYCODE_WAKEUP; sleep 0.8; input swip
 ### 5.7 自动脚本（推荐）
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 
 # 构建 APK + 安装 + 启动 + 全流程验证（Permission 已授权时无需人工介入）
 .\tools\verify\phase3.ps1 -Serial <device>:5555

@@ -49,7 +49,7 @@ adb shell "id; ls -lZ /dev/uhid; getenforce; getprop ro.build.version.release"
 | CMake / Ninja | `C:\Users\<user>\AppData\Local\Android\Sdk\cmake\3.22.1\bin` |
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 ```
 
@@ -164,7 +164,7 @@ adb shell "/data/local/tmp/uhid_smoke_test --hold 30 & pid=$!; sleep 5; kill -TE
 ## 6. 自动脚本验证
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase1.ps1 -Hold 12
 ```
 

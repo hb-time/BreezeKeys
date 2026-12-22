@@ -85,7 +85,7 @@ tools/verify/
 ## 3. 构建与单元测试
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid\sender
+cd D:\Project\CodingMe\breezekeys\sender
 cargo test              # 37 项单元测试
 cargo build --release   # sender\target\release\wifihid-sender.exe
 cargo check --target x86_64-unknown-linux-gnu   # 可选：Linux 后端类型检查（需 rustup target add）
@@ -115,7 +115,7 @@ cargo check --target x86_64-unknown-linux-gnu   # 可选：Linux 后端类型检
 `capture` 运行示例：
 
 ```powershell
-$exe = "D:\Project\CodingMe\wifi-hid\sender\target\release\wifihid-sender.exe"
+$exe = "D:\Project\CodingMe\breezekeys\sender\target\release\wifihid-sender.exe"
 $uri = "wifihid://192.168.2.125:37650/?psk=<从 App 界面复制的 64 位 hex>&bus=virtual"
 
 & $exe --uri $uri test --settle-ms 1600 --pings 5          # 先做一次脚本验证
@@ -173,7 +173,7 @@ $adb -s <device>:5555 shell "uiautomator dump /sdcard/p4.xml"; $adb -s <device>:
 另一终端（或在 capture 运行期间）注入“nihao”的 US 扫描码（或直接使用实体键盘输入）：
 
 ```powershell
-& "D:\Project\CodingMe\wifi-hid\tools\verify\win_inject.ps1" -Scan "31,17,23,1E,18"
+& "D:\Project\CodingMe\breezekeys\tools\verify\win_inject.ps1" -Scan "31,17,23,1E,18"
 ```
 
 期望 `--trace` 输出（Usage 顺序 n=0x11, i=0x0c, h=0x0b, a=0x04, o=0x12）：
@@ -201,7 +201,7 @@ adb -s <device>:5555 shell "rm -f /data/local/tmp/ge.txt; (timeout 14 getevent -
 在 capture 运行期间用实体鼠标移动/点击，或注入（另一终端）：
 
 ```powershell
-$inj = "D:\Project\CodingMe\wifi-hid\tools\verify\win_inject.ps1"
+$inj = "D:\Project\CodingMe\breezekeys\tools\verify\win_inject.ps1"
 & $inj -MouseMove "120,0";  Start-Sleep -Milliseconds 120     # 正方形四边
 & $inj -MouseMove "0,120";  Start-Sleep -Milliseconds 120
 & $inj -MouseMove "-120,0"; Start-Sleep -Milliseconds 120
@@ -281,7 +281,7 @@ Stop-Process -Id $p.Id -Force; & $inj -KeyUp 1E
 ### 5.6 自动脚本
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 .\tools\verify\phase4.ps1 -Serial <device>:5555 -SkipBuild
 ```
 

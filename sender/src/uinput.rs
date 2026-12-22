@@ -82,7 +82,7 @@ pub struct UinputDevice {
 }
 
 pub fn event_device_name() -> &'static str {
-    "WiFiHID Virtual Input"
+    "BreezeKeys Virtual Input"
 }
 
 fn keybit_codes() -> Vec<u16> {

@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "wifi-hid"
+rootProject.name = "breezekeys"
 include(":app")
 include(":control")

@@ -85,7 +85,7 @@ fun ControlScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("wifi-hid 无线键鼠") },
+                title = { Text("BreezeKeys 无线键鼠") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),

@@ -1,9 +1,11 @@
-# Phase 8 — WiFiHID Control Terminal（独立 Android 控制终端）
+# Phase 8 — BreezeKeys Control Terminal（独立 Android 控制终端）
 
 > 目标：在不依赖 Wi-Fi、SoftAP、板载屏幕/编码器的前提下，用一台 Android 手机通过 **BLE GATT** 控制 ESP32-C3：
 > 连接控制设备 → 配网（2.4G）→ 连接 BLE 键盘 → 发现/配对主机 → 即时切换 → 维护。
 > 交付形态：**选项 B —— 独立 Android App（Kotlin + Jetpack Compose Material 3 + MVVM/StateFlow）** + GATT 协议规范。
 > 真机验证：HUAWEI BKL-AL20（Android 10 / API 29，1080×2160，`<device>:5555`），2026-12-22 ~ 12-23。
+
+> 命名：产品现名 **BreezeKeys**；本记录写于更名前，截图/历史日志中的“WiFiHID”为当时名称；技术标识 `wifihid` 未变。
 
 ## 1. 交付物
 
@@ -106,7 +108,7 @@ android/control/
 
 ```powershell
 # 1) JVM 单测 + Release APK（R8，约 3.9 MB）
-cd D:\Project\CodingMe\wifi-hid\android
+cd D:\Project\CodingMe\breezekeys\android
 $env:JAVA_HOME = "C:\Users\<user>\AppData\Local\Android\jdk17"
 .\gradlew.bat :control:testDebugUnitTest :control:assembleRelease --console=plain
 # 产物：control\build\outputs\apk\release\control-release.apk

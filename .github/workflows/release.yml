@@ -1,0 +1,137 @@
+name: BreezeKeys Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop binaries (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.95.0
+        uses: dtolnay/rust-toolchain@1.95.0
+      - name: Build release binaries
+        working-directory: sender
+        run: cargo build --release
+      - name: Stage (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          cp sender/target/release/wifihid-target dist/breezekeys-target-linux-x86_64
+          cp sender/target/release/wifihid-sender dist/breezekeys-sender-linux-x86_64
+      - name: Stage (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item sender/target/release/wifihid-target.exe dist/breezekeys-target-windows-x86_64.exe
+          Copy-Item sender/target/release/wifihid-sender.exe dist/breezekeys-sender-windows-x86_64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: dist/*
+
+  android:
+    name: Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install NDK + SDK CMake
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+      - name: Build bridge APK (debug) and control APK (release)
+        working-directory: android
+        run: |
+          ./gradlew :app:assembleDebug :control:assembleRelease --console=plain
+      - name: Stage APKs
+        working-directory: android
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/breezekeys-app-debug.apk
+          cp control/build/outputs/apk/release/control-release.apk dist/breezekeys-control-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: android/dist/*
+
+  firmware:
+    name: ESP32-C3 firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            esp/.pio
+          key: ${{ runner.os }}-pio-${{ hashFiles('esp/platformio.ini', 'esp/sdkconfig.defaults', 'esp/partitions.csv') }}
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Build firmware
+        working-directory: esp
+        run: pio run -e esp32c3
+      - name: Stage firmware
+        run: |
+          mkdir -p esp/dist
+          cp esp/.pio/build/esp32c3/firmware.bin esp/dist/breezekeys-firmware-esp32c3.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32c3-firmware
+          path: esp/dist/*
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [desktop, android, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            BreezeKeys development build.
+
+            Contents:
+            - `breezekeys-target-*` / `breezekeys-sender-*`: Rust desktop target and CLI (unsigned release binaries).
+            - `breezekeys-app-debug.apk`: Android bridge app (debug build).
+            - `breezekeys-control-release.apk`: Android control terminal (release build, currently signed with the debug key).
+            - `breezekeys-firmware-esp32c3.bin`: ESP32-C3 firmware.
+            - `SHA256SUMS`: verify downloads before installing/flashing.
+
+            These are development artifacts, not production-signed releases.

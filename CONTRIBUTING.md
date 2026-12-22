@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for taking the time to improve WiFiHID. This project spans Android,
+Thanks for taking the time to improve BreezeKeys. This project spans Android,
 Rust, C11/NDK, ESP-IDF firmware, and Linux desktop packaging, so keep changes
 scoped to one surface where possible and include the evidence that proves them.
 

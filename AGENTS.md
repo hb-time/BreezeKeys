@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository.
 
 ## What this is
 
-WiFiHID is a LAN keyboard/mouse system with four surfaces:
+BreezeKeys (repository `breezekeys`; wire/protocol identifiers remain `wifihid`) is a LAN keyboard/mouse system with four surfaces:
 
 1. **Android bridge app** (`android/app`, Kotlin + Compose + Shizuku UserService)
    that owns two independent `/dev/uhid` devices through a C11 JNI library.

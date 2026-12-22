@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=WiFiHID 目标端
-Name[en]=WiFiHID Target
+Name=BreezeKeys 目标端
+Name[en]=BreezeKeys Target
 GenericName=Wireless Keyboard/Mouse Target
 GenericName[en]=Wireless Keyboard/Mouse Target
 Comment=手机/ESP32 通过 Wi-Fi 控制本机键盘鼠标（系统托盘 + 配对二维码）

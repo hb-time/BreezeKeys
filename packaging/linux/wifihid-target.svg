@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="WiFiHID Target">
-  <title>WiFiHID Target</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="BreezeKeys Target">
+  <title>BreezeKeys Target</title>
   <rect x="8" y="8" width="240" height="240" rx="52" fill="#1f2937"/>
   <g stroke="#38bdf8" stroke-width="9" fill="none" stroke-linecap="round">
     <path d="M82 66a66 66 0 0 1 92 0"/>

@@ -408,7 +408,7 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(16.dp))
         Text(
-            "WiFiHID Control Terminal 0.1.0 · 独立 BLE GATT Client\n控制链路不依赖 Wi-Fi；Just Works 配对仅建议在可信环境使用。",
+            "BreezeKeys Control Terminal 0.1.0 · 独立 BLE GATT Client\n控制链路不依赖 Wi-Fi；Just Works 配对仅建议在可信环境使用。",
             style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
         )
         Spacer(Modifier.height(32.dp))

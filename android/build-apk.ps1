@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the wifi-hid Android APK with the portable JDK 17 + Android SDK on this PC.
+    Builds the BreezeKeys Android APK with the portable JDK 17 + Android SDK on this PC.
 
 .DESCRIPTION
     Sets JAVA_HOME / ANDROID_HOME for this process only and invokes the Gradle

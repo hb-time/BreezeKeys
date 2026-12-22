@@ -4,7 +4,7 @@
 
 use anyhow::{anyhow, Result};
 
-/// Pairing URI understood by the WiFiHID control terminal and host senders:
+/// Pairing URI understood by the BreezeKeys control terminal and host senders:
 ///
 ///   wifihid://<ipv4>:<port>/?psk=<64 hex>&bus=virtual&enc=1
 pub fn pairing_uri(ip: &str, port: u16, psk: &[u8; 32], bus: &str, enc: bool) -> String {

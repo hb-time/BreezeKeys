@@ -36,7 +36,7 @@
 ## 3. 构建命令（Windows）
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid\native
+cd D:\Project\CodingMe\breezekeys\native
 .\build-android.ps1 -Abi arm64-v8a -BuildType Release
 ```
 
@@ -94,9 +94,9 @@ adb -s <device>:5555 shell "ip -4 addr show wlan0 | grep 'inet '"
 
 ```powershell
 $py   = "C:\Users\<user>\AppData\Local\Programs\Python\Python312\python.exe"
-$psk  = "D:\Project\CodingMe\wifi-hid\tools\verify\.runtime\phase2.psk"
+$psk  = "D:\Project\CodingMe\breezekeys\tools\verify\.runtime\phase2.psk"
 $host = "192.168.2.125"    # 手机 wlan0 IPv4
-$probe = "D:\Project\CodingMe\wifi-hid\tools\proto_probe.py"
+$probe = "D:\Project\CodingMe\breezekeys\tools\proto_probe.py"
 
 # 鉴权 + RTT
 & $py $probe --host $host --port 37650 --psk-file $psk ping --count 6
@@ -249,7 +249,7 @@ adb -s <device>:5555 shell "tail -n 16 /data/local/tmp/uhid_daemon.log; dumpsys 
 ### 4.4 自动脚本（推荐）
 
 ```powershell
-cd D:\Project\CodingMe\wifi-hid
+cd D:\Project\CodingMe\breezekeys
 
 # 完整验证（会重新构建、推送、生成新 PSK、启动/停止设备端守护进程）
 .\tools\verify\phase2.ps1 -Serial <device>:5555

@@ -1,4 +1,4 @@
-# WiFiHID Control GATT 协议 v1（`wifihid-ctrl`）
+# BreezeKeys Control GATT 协议 v1（`wifihid-ctrl`）
 
 > 适用：Android 控制终端 `com.codingme.wifihid.control` ↔ ESP32-C3 固件 GATTS 控制服务。
 > 本协议为 **Phase 8** 定义；控制 App 已按本协议实现真实 BLE GATT Client 与协议级模拟器（`MockEspTransport`），

@@ -2,7 +2,7 @@
 # Phase 9 Linux desktop target verification (run inside WSL/Linux, as root so
 # the integration tests can open /dev/uinput and read /dev/input/event*):
 #
-#   wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/wifi-hid/tools/verify/phase9_linux.sh
+#   wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux.sh
 #
 # Env overrides: CARGO_HOME, RUSTUP_HOME, CARGO_TARGET_DIR, WIFI_HID_VERIFY_LOG.
 # Covers: 61 unit tests (59 lib + 2 CLI), tests/linux_tray.rs (private dbus-daemon + mock

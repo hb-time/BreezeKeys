@@ -89,7 +89,7 @@ impl TargetStatus {
             };
             truncate_chars(
                 &format!(
-                    "WiFiHID {} · 已连接 {} · {enc} · {io}{more}",
+                    "BreezeKeys {} · 已连接 {} · {enc} · {io}{more}",
                     self.name, s.peer
                 ),
                 126,
@@ -97,13 +97,13 @@ impl TargetStatus {
         } else if self.listening {
             truncate_chars(
                 &format!(
-                    "WiFiHID {} · 监听 {addr} · 等待配对（右键显示二维码）",
+                    "BreezeKeys {} · 监听 {addr} · 等待配对（右键显示二维码）",
                     self.name
                 ),
                 126,
             )
         } else {
-            truncate_chars(&format!("WiFiHID {} · 未监听 · 启动中…", self.name), 126)
+            truncate_chars(&format!("BreezeKeys {} · 未监听 · 启动中…", self.name), 126)
         }
     }
 }

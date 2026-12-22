@@ -70,7 +70,7 @@ fn icon_pixmaps(connected: bool) -> Vec<(i32, i32, Vec<u8>)> {
 
 fn title_of(status: &TargetStatus) -> String {
     format!(
-        "WiFiHID {} · {}",
+        "BreezeKeys {} · {}",
         status.name,
         if status.connected() {
             "已连接"
@@ -259,7 +259,7 @@ fn menu_props(item_id: i32, status: &TargetStatus) -> MenuProps {
             props.insert("visible".into(), oval(true));
         }
         MENU_ITEM_QUIT => {
-            props.insert("label".into(), oval("退出 WiFiHID 目标端".to_string()));
+            props.insert("label".into(), oval("退出 BreezeKeys 目标端".to_string()));
             props.insert("enabled".into(), oval(true));
             props.insert("visible".into(), oval(true));
         }
