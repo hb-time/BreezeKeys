@@ -46,7 +46,8 @@ Direct dependencies declared in `sender/Cargo.toml`:
 
 | Crate | License (upstream) |
 |---|---|
-| `anyhow`, `chacha20poly1305`, `clap`, `hmac`, `sha2`, `getrandom`, `if-addrs`, `qrcode`, `windows-sys`, `libc`, `futures-util` | MIT OR Apache-2.0 |
+| `anyhow`, `chacha20poly1305`, `clap`, `hmac`, `sha2`, `getrandom`, `qrcode`, `windows-sys`, `libc`, `futures-util` | MIT OR Apache-2.0 |
+| `if-addrs` | MIT OR BSD-3-Clause (`LICENSES/BSD-3-Clause.txt`) |
 | `tokio` | MIT |
 | `zbus` | MIT |
 
