@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=WiFiHID 目标端
+Name[en]=WiFiHID Target
+GenericName=Wireless Keyboard/Mouse Target
+GenericName[en]=Wireless Keyboard/Mouse Target
+Comment=手机/ESP32 通过 Wi-Fi 控制本机键盘鼠标（系统托盘 + 配对二维码）
+Comment[en]=Control this PC's keyboard and mouse over Wi-Fi (tray icon + pairing QR)
+Exec=@EXEC@
+TryExec=@TRYEXEC@
+Icon=wifihid-target
+Terminal=false
+Categories=Utility;
+Keywords=keyboard;mouse;remote;wifi;hid;pairing;
+StartupNotify=false
+StartupWMClass=wifihid-target
+X-GNOME-Autostart-enabled=true

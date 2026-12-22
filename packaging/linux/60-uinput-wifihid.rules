@@ -1,0 +1,7 @@
+# WiFiHID: allow the desktop target to create its virtual keyboard/mouse
+# through /dev/uinput without running as root.
+#
+# Installed by packaging/linux/install.sh to /etc/udev/rules.d/.
+# After installing, the user must be in the `input` group and re-login:
+#   sudo usermod -aG input "$USER"
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input"

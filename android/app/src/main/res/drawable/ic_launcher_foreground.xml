@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Keyboard body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M26,38h56a4,4 0 0 1 4,4v24a4,4 0 0 1 -4,4H26a4,4 0 0 1 -4,-4V42a4,4 0 0 1 4,-4z" />
+    <!-- Key cut-outs (background colour) -->
+    <path
+        android:fillColor="#2E6C5B"
+        android:pathData="M29,43h7v6h-7zM39,43h7v6h-7zM49,43h7v6h-7zM59,43h7v6h-7zM69,43h7v6h-7zM34,52h7v6h-7zM44,52h7v6h-7zM54,52h7v6h-7zM64,52h7v6h-7zM38,61h32v4H38z" />
+</vector>

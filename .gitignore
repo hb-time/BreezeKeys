@@ -1,0 +1,47 @@
+# Build outputs
+native/build/
+native/out/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/control/build/
+android/control/.cxx/
+android/local.properties
+android/*/local.properties
+sender/target/
+esp/.pio/
+esp/managed_components/
+esp/sdkconfig.esp32dev
+esp/sdkconfig.esp32c3
+esp/sdkconfig
+
+# Generated app / firmware artifacts
+*.apk
+*.aab
+*.img
+
+# Local toolchain / secrets
+*.psk
+psk.txt
+tools/verify/.runtime/
+*.keystore
+*.jks
+.env
+.env.*
+!.env.example
+
+# Python caches (tools are stdlib-only)
+__pycache__/
+*.py[cod]
+.venv/
+
+# Logs and editor/OS noise
+*.log
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db

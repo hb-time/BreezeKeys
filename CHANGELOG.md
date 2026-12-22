@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to this repository are recorded here. The project ships
+several separately versioned components (Android apps, Rust host, ESP32-C3
+firmware) and has no unified release tag yet; entries are grouped by date and
+component version where one exists.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Repository governance: `LICENSE` (MIT placeholder copyright holder), `THIRD_PARTY_NOTICES.md`, `LICENSES/` texts, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`.
+- GitHub Actions CI (Rust formatting/tests/builds, native host tests, Android control unit tests).
+- Portable build/test helpers: environment-driven JDK/SDK/Python/ADB detection; Rust toolchain discovery in the Linux verification scripts.
+
+### Security
+
+- Redacted lab credentials from sources and docs: PSK fixtures replaced with a non-secret test vector, Wi-Fi SSID/password replaced with dummy values, MAC/device serial/user paths generalized. Runtime PSKs are generated per run.
+- `.gitignore` now excludes generated APKs/firmware images, Python caches, logs, `.env` files, and local verification state.
+
+## 2026-12-23 — Phase 9 desktop target (`sender` 0.4.0)
+
+### Added
+
+- Windows tray executable `wifihid-target.exe`: GUI subsystem, single instance,
+  auto-generated/persisted PSK, log file, Win32 tray with status dot, DPI-aware
+  GDI pairing-QR window, clipboard copy, `SendInput` injection.
+- Linux parity: `dup2` log redirection, abstract UNIX-socket single instance
+  with `open-qr`, `SIGTERM`/`SIGINT` graceful shutdown, `zenity`/`kdialog`/
+  `xmessage` error dialogs, `--console`.
+- Linux desktop packaging under `packaging/linux/`: installer/uninstaller,
+  `.desktop` entry, SVG icon, `/dev/uinput` udev rule, autostart and desktop
+  shortcut options.
+- Verification: `tools/verify/phase9_win.ps1` (22 checks),
+  `tools/verify/phase9_linux.sh` (61 unit + 2 integration tests),
+  `tools/verify/phase9_linux_desktop.sh` (49 packaging checks).
+
+### Fixed
+
+- Session logging no longer interleaves half lines in the tray executable.
+- Tray exit is not blocked by long-lived sessions (per-connection tasks).
+- Pairing URI LAN IP avoids VPN/TUN/WSL adapters and is corrected on first
+  accepted connection.
+
+## 2026-12-22/23 — Phase 8 control terminal (`control` 0.1.0, firmware 0.8.0)
+
+### Added
+
+- Standalone Compose control app (`com.codingme.wifihid.control`) with
+  BLE GATT client, seven screens, demo simulator, and 15 JVM tests.
+- ESP32-C3 `wifihid-ctrl` GATT service (`esp/src/ctrl/wh_gatts.c/.h`) with
+  fragmentation, notifications, and control commands; verified against the
+  app on real hardware.
+
+## 2026-12-22 — Phase 7 ESP32-C3 BLE HID host
+
+### Added
+
+- ESP32-C3 firmware that pairs BLE keyboards/trackpads and forwards reports
+  over Wi-Fi to the Android bridge or the Rust desktop target.
+- UDP 37652 discovery, up to eight persisted targets, instant `use` switching,
+  BLE scan/open console commands, dual UART/USB-Serial-JTAG console support.
+- PC target pointer smoothing (125 Hz) and 500 ms/33 ms typematic repeat.
+
+## 2026-12-19…22 — Phases 1–6
+
+### Added
+
+- Phase 1: native `uhid_smoke_test` with two independent `/dev/uhid` devices.
+- Phase 2: `uhidcore` TCP daemon with HMAC-SHA256 auth, heartbeat, and release
+  ordering (all-zero reports → `UHID_DESTROY` → `close`).
+- Phase 3: Compose app + Shizuku UserService; PSK/URI passed once over AIDL,
+  input data stays native.
+- Phase 4: Rust `wifihid-sender` (URI/PSK auth, ping/type/mouse/test/hold,
+  Windows capture, 100 Hz mouse coalescing).
+- Phase 5: `/dev/uhid` self-check UX, ROM/startup guidance, port-conflict
+  handling, WifiLock/WakeLock and 250 ms keepalive.
+- Phase 6: optional ChaCha20-Poly1305 record layer with per-connection keys,
+  strict sequence checks, and plaintext-v1 compatibility.
+
+See `docs/verify-phase1.md` … `docs/verify-phase6.md` for the measured
+acceptance records.

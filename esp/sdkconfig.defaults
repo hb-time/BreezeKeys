@@ -1,0 +1,44 @@
+# wifi-hid ESP32-C3 controller defaults (ESP-IDF 5.4, PlatformIO env:esp32c3)
+#
+# ESP32-C3 = single-core RISC-V + Wi-Fi + Bluetooth LE 5.0 (NO Bluetooth Classic).
+# The keyboard must be a BLE HID keyboard (Bluetooth 4.0/5.0 BLE).
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BT_BLE_ENABLED=y
+CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
+CONFIG_BT_GATTC_ENABLE=y
+CONFIG_BT_GATTC_NOTIF_REG_MAX=16
+CONFIG_BT_BLE_SMP_ENABLE=y
+# Bluedroid BTC/BTU stacks: GATTC + HID service discovery overflows the 3072-byte
+# default BTC stack on C3 (stack protection fault in BTC_TASK).
+CONFIG_BT_BTC_TASK_STACK_SIZE=8192
+CONFIG_BT_BTU_TASK_STACK_SIZE=6144
+# Phase 8: dual role - GATTC (central) for the BLE HID keyboard and GATTS
+# (peripheral) for the `wifihid-ctrl` GATT control service used by the Android
+# control terminal. The C3 controller supports both roles concurrently
+# (CONFIG_BT_CTRL_BLE_MAX_ACT=6).
+CONFIG_BT_GATTS_ENABLE=y
+
+# Station-only Wi-Fi; the bridge itself is the BLE peripheral (keyboard -> C3).
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+
+# Size-optimized image keeps SRAM/flash comfortable on the 400 KB SRAM C3.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Serial console: UART0 (GPIO20/21, for USB-UART bridge boards) is primary and
+# output is mirrored to the native USB Serial/JTAG (GPIO18/19) as secondary;
+# the firmware polls both for commands, so one image works with either cable.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# Larger single-app partition (BLE + Wi-Fi + lwIP).
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+
+# Serial console + main loop headroom.
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_LWIP_MAX_SOCKETS=10

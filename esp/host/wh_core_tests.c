@@ -1,0 +1,681 @@
+/*
+ * Host unit tests for the portable ESP controller core (Wi-Fi HID controller).
+ * Built for Android arm64 and executed on the phone via adb (same approach as
+ * uhid_proto_tests).
+ */
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "wh_client.h"
+#include "wh_crypto.h"
+#include "wh_disc.h"
+#include "wh_kbd.h"
+#include "wh_proto.h"
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+#define CHECK(cond, what)                                                     \
+    do {                                                                      \
+        g_checks++;                                                           \
+        if (!(cond)) {                                                        \
+            g_failures++;                                                     \
+            printf("FAIL line %d: %s\n", __LINE__, what);                     \
+        }                                                                     \
+    } while (0)
+
+static void check_hex(const char *label, const uint8_t *got, size_t len,
+                      const char *expected_hex)
+{
+    char hex[129];
+    char expect[129];
+
+    wh_hex_encode(got, len, hex);
+    snprintf(expect, sizeof(expect), "%s", expected_hex);
+    g_checks++;
+    if (strcmp(hex, expect) != 0) {
+        g_failures++;
+        printf("FAIL %s: got %s expected %s\n", label, hex, expect);
+    }
+}
+
+static void test_crypto(void)
+{
+    uint8_t psk[32], nonce[32], c2s[32], s2c[32], key[32], cn[12], ct[32], tag[16], pt[32];
+    const uint8_t msg[5] = {1, 2, 3, 4, 5};
+
+    for (int i = 0; i < 32; i++) {
+        psk[i] = (uint8_t)i;
+        nonce[i] = (uint8_t)i;
+    }
+    wh_derive_session_keys(psk, nonce, c2s, s2c);
+    check_hex("KDF c2s", c2s, 32,
+              "58c0c25e54dc89006c42af719f42a1c75322cd6c2483caaf541f55a8d0ba9096");
+    check_hex("KDF s2c", s2c, 32,
+              "ef83ef30baf39c4ff91eb1f5552ad34e3a9b3e549aca910ba9cf48258f09522c");
+
+    memset(key, 0x42, sizeof(key));
+    memset(cn, 0, sizeof(cn));
+    cn[0] = 7;
+    wh_aead_encrypt(key, cn, msg, 5, msg, 5, ct, tag);
+    CHECK(wh_aead_decrypt(key, cn, msg, 5, ct, 5, pt, tag) == 0, "AEAD roundtrip");
+    CHECK(memcmp(pt, msg, 5) == 0, "AEAD plaintext");
+    tag[0] ^= 1;
+    CHECK(wh_aead_decrypt(key, cn, msg, 5, ct, 5, pt, tag) != 0, "AEAD tamper rejected");
+    tag[0] ^= 1;
+    pt[0] = 0;
+    CHECK(wh_aead_decrypt(key, cn, msg, 5, ct, 0, pt, tag) != 0, "AEAD wrong AAD length rejected");
+}
+
+static void test_proto(void)
+{
+    uint8_t frame[WH_MAX_FRAME];
+    uint8_t payload[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    wh_parser p;
+    wh_frame f;
+    size_t n;
+
+    n = wh_build_frame(WH_MSG_PING, payload, 8, frame, sizeof(frame));
+    CHECK(n == 14, "PING frame length 14");
+    CHECK(frame[0] == 0x57 && frame[1] == 0x4B && frame[2] == 0x01 && frame[3] == 0xFE,
+          "PING header bytes");
+    CHECK(frame[4] == 8 && frame[5] == 0, "PING payload length LE");
+    CHECK(wh_build_frame(WH_MSG_PING, payload, 7, frame, sizeof(frame)) == 0,
+          "wrong payload length rejected");
+    CHECK(wh_build_frame(WH_MSG_ENCRYPTED, payload, 8, frame, sizeof(frame)) == 0,
+          "0x7F cannot be built as plaintext frame");
+    CHECK(wh_build_frame(WH_MSG_KBD_REPORT, payload, 8, frame, sizeof(frame)) == 14,
+          "KBD_REPORT frame");
+
+    wh_build_frame(WH_MSG_KBD_LED, payload, 1, frame, sizeof(frame));
+    wh_parser_init(&p);
+    CHECK(wh_parser_next(&p, &f) == 0, "empty parser needs data");
+    CHECK(wh_parser_feed(&p, frame, 3) == 3, "partial feed 1");
+    CHECK(wh_parser_next(&p, &f) == 0, "partial frame incomplete");
+    CHECK(wh_parser_feed(&p, frame + 3, 4) == 4, "partial feed 2");
+    CHECK(wh_parser_next(&p, &f) == 1, "frame complete");
+    CHECK(f.type == WH_MSG_KBD_LED && f.length == 1 && f.payload[0] == 1, "LED frame decoded");
+    CHECK(wh_parser_next(&p, &f) == 0, "parser drained");
+
+    frame[0] = 0x00;
+    wh_parser_init(&p);
+    (void)wh_parser_feed(&p, frame, 7);
+    CHECK(wh_parser_next(&p, &f) < 0, "bad magic rejected");
+    frame[0] = 0x57;
+    frame[2] = 0x81;
+    wh_parser_init(&p);
+    (void)wh_parser_feed(&p, frame, 7);
+    CHECK(wh_parser_next(&p, &f) < 0, "0x81 version rejected as plaintext frame");
+    frame[2] = 0x01;
+    frame[4] = 2;
+    wh_parser_init(&p);
+    (void)wh_parser_feed(&p, frame, 7);
+    CHECK(wh_parser_next(&p, &f) < 0, "length mismatch rejected");
+}
+
+static void test_discovery(void)
+{
+    wh_disc_host d;
+    const char *reply = "WHID-DISC/1 name=HUAWEI_BKL-AL20 port=37650 bus=virtual proto=1 enc=1\n";
+    const char *reply_usb = "WHID-DISC/1 name=esp-port port=40000 bus=usb proto=1 enc=0";
+
+    CHECK(wh_disc_parse_reply(reply, strlen(reply), "192.168.2.125", &d) == 0,
+          "parse phone reply");
+    CHECK(strcmp(d.ip, "192.168.2.125") == 0, "discovery ip");
+    CHECK(strcmp(d.name, "HUAWEI_BKL-AL20") == 0, "discovery name");
+    CHECK(d.port == 37650 && d.bus == 0 && d.enc == 1, "discovery fields");
+    CHECK(wh_disc_parse_reply(reply_usb, strlen(reply_usb), "10.0.0.2", &d) == 0,
+          "parse usb reply");
+    CHECK(d.port == 40000 && d.bus == 1 && d.enc == 0, "usb/enc fields");
+    CHECK(wh_disc_parse_reply("WHID-DISC/1 name=x port=37650", 28, "10.0.0.2", &d) != 0,
+          "missing proto rejected");
+    CHECK(wh_disc_parse_reply("WHID-DISC/1 name=x proto=2 port=37650", 37, "10.0.0.2", &d) != 0,
+          "wrong proto rejected");
+    CHECK(wh_disc_parse_reply("WHID-DISC/1 name=x port=0 proto=1", 33, "10.0.0.2", &d) != 0,
+          "port 0 rejected");
+    CHECK(wh_disc_parse_reply("OTHER/1 name=x port=1 proto=1", 29, "10.0.0.2", &d) != 0,
+          "wrong prefix rejected");
+    CHECK(wh_disc_parse_reply("WHID-DISC/1 name=x port=99999 proto=1", 37, "10.0.0.2", &d) != 0,
+          "port > 65535 rejected");
+
+    {
+        char name[16];
+
+        wh_disc_sanitize_name("HUAWEI BKL-AL20!", name, sizeof(name));
+        CHECK(strcmp(name, "HUAWEI-BKL-AL20") == 0, "name sanitize");
+        wh_disc_sanitize_name("   ", name, sizeof(name));
+        CHECK(strcmp(name, "host") == 0, "name fallback");
+    }
+}
+
+static void test_hosts(void)
+{
+    wh_hosts h;
+    wh_disc_host d1 = {"192.168.2.125", "PhoneA", 37650, 0, 1};
+    wh_disc_host d2 = {"192.168.2.126", "PhoneB", 37650, 1, 1};
+    const char *psk1 = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    const char *psk2 = "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100";
+    int a, b, c;
+
+    wh_hosts_init(&h);
+    CHECK(h.active == -1 && wh_hosts_count(&h) == 0, "hosts init");
+    a = wh_hosts_upsert(&h, &d1);
+    b = wh_hosts_upsert(&h, &d2);
+    CHECK(a == 0 && b == 1 && wh_hosts_count(&h) == 2, "upsert two hosts");
+    CHECK(wh_hosts_pair(&h, a, psk1) == 0, "pair host A");
+    CHECK(h.hosts[a].psk_set && h.hosts[a].psk[0] == 0x00 && h.hosts[a].psk[31] == 0x1f,
+          "pair stores PSK");
+    CHECK(wh_hosts_pair(&h, a, "abcd") != 0, "short PSK rejected");
+    CHECK(wh_hosts_pair(&h, a, "zz0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f") != 0,
+          "non-hex PSK rejected");
+    CHECK(wh_hosts_use(&h, b) != 0, "unpaired host cannot be active");
+    CHECK(wh_hosts_use(&h, a) == 0 && h.active == a, "use paired host A");
+
+    /* Discovery refresh keeps PSK and updates metadata. */
+    d1.name[0] = '\0';
+    snprintf(d1.name, sizeof(d1.name), "PhoneA-Renamed");
+    c = wh_hosts_upsert(&h, &d1);
+    CHECK(c == a && wh_hosts_count(&h) == 2, "refresh dedupe by ip+port");
+    CHECK(strcmp(h.hosts[a].name, "PhoneA-Renamed") == 0 && h.hosts[a].psk_set,
+          "refresh keeps pairing");
+
+    CHECK(wh_hosts_pair(&h, b, psk2) == 0 && wh_hosts_use(&h, b) == 0 && h.active == b,
+          "switch active host to B");
+    wh_hosts_remove(&h, b);
+    CHECK(h.active == -1 && !h.hosts[b].used, "remove active clears active");
+
+    {
+        wh_disc_host extra = {"10.0.0.1", "x", 1234, 0, 0};
+
+        for (int i = 0; i < WH_MAX_HOSTS; i++) {
+            extra.port = (uint16_t)(2000 + i);
+            (void)wh_hosts_upsert(&h, &extra);
+        }
+        CHECK(wh_hosts_count(&h) == WH_MAX_HOSTS, "table fills to max");
+        CHECK(wh_hosts_upsert(&h, &extra) == -1, "overflow returns -1");
+    }
+    wh_hosts_wipe(&h);
+    CHECK(h.active == -1 && wh_hosts_count(&h) == 0, "wipe clears table");
+}
+
+static void test_kbd(void)
+{
+    uint8_t in8[8] = {0x02, 0x11, 0x04, 0x05, 0, 0, 0, 0};
+    uint8_t in9[9] = {0x01, 0x02, 0x99, 0x04, 0x05, 0, 0, 0, 0};
+    uint8_t out[8], zero[8];
+    uint8_t mod = 0;
+
+    wh_kbd_zero(zero);
+    CHECK(wh_kbd_from_hid_input(0, in8, 8, out) == 0, "8-byte keyboard report");
+    CHECK(out[0] == 0x02 && out[1] == 0 && out[2] == 0x04 && out[3] == 0x05,
+          "8-byte report normalized");
+    CHECK(wh_kbd_from_hid_input(1, in9, 9, out) == 0, "9-byte report with ID");
+    CHECK(out[0] == 0x02 && out[1] == 0 && out[2] == 0x04 && out[3] == 0x05,
+          "9-byte report strips ID and reserved");
+    CHECK(wh_kbd_from_hid_input(0, in8, 3, out) != 0, "short report rejected");
+    CHECK(wh_kbd_from_hid_input(0, in8, 20, out) != 0, "NKRO report rejected");
+    {
+        uint8_t m7[7] = {0x01, 0x14, 0x00, 0xFA, 0xFF, 0x02, 0xFE};
+        uint8_t m[7];
+
+        CHECK(wh_mouse_from_hid_input(m7, 7, m) == 0, "7-byte touchpad report");
+        CHECK(m[0] == 0x01 && m[1] == 0x14 && m[2] == 0x00 && m[3] == 0xFA &&
+              m[4] == 0xFF && m[5] == 0x02 && m[6] == 0xFE,
+              "7-byte report passes through with masked buttons");
+    }
+    {
+        uint8_t m4[4] = {0x02, 0x05, 0xFB, 0xFF};
+        uint8_t m[7];
+
+        CHECK(wh_mouse_from_hid_input(m4, 4, m) == 0, "4-byte boot mouse report");
+        CHECK(m[0] == 0x02 && m[1] == 0x05 && m[2] == 0x00 && m[3] == 0xFB &&
+              m[4] == 0xFF && m[5] == 0xFF && m[6] == 0x00,
+              "4-byte mouse report converted (dx=5 dy=-5 wheel=-1)");
+        CHECK(wh_mouse_from_hid_input(m4, 2, m) != 0, "short mouse report rejected");
+    }
+    CHECK(wh_kbd_equal(zero, out) == 0, "non-zero report differs from zero");
+    CHECK(wh_kbd_is_zero(zero), "zero report");
+    CHECK(wh_kbd_ascii_usage('a', &mod) == 0x04 && mod == 0, "ascii a");
+    CHECK(wh_kbd_ascii_usage('z', &mod) == 0x1D && mod == 0, "ascii z");
+    CHECK(wh_kbd_ascii_usage('A', &mod) == 0x04 && mod == 0x02, "ascii A");
+    CHECK(wh_kbd_ascii_usage('1', &mod) == 0x1E && mod == 0, "ascii 1");
+    CHECK(wh_kbd_ascii_usage('0', &mod) == 0x27 && mod == 0, "ascii 0");
+    CHECK(wh_kbd_ascii_usage('!', &mod) == 0x1E && mod == 0x02, "ascii !");
+    CHECK(wh_kbd_ascii_usage(' ', &mod) == 0x2C && mod == 0, "ascii space");
+    CHECK(wh_kbd_ascii_usage('\n', &mod) == 0x28 && mod == 0, "ascii enter");
+    CHECK(wh_kbd_ascii_usage('?', &mod) == 0x38 && mod == 0x02, "ascii ?");
+    CHECK(wh_kbd_ascii_usage('\x01', &mod) == 0, "unsupported ascii");
+}
+
+/* ------------------------------------------------------------------------- */
+/* Mock server for wh_client session tests                                   */
+/* ------------------------------------------------------------------------- */
+
+#define MOCK_OK 0
+#define MOCK_BAD_PSK 1
+#define MOCK_TAMPER_PONG 2
+#define MOCK_SKIP_SEQ 3
+
+typedef struct {
+    int listen_fd;
+    uint8_t psk[32];
+    bool encrypt;
+    int mode;
+    int result; /* 0 = server saw clean close, -1 = protocol problem */
+    int kbd_reports;
+    int configs;
+} mock_server_arg;
+
+static int srv_read_frame(int fd, wh_parser *p, wh_frame *f)
+{
+    for (;;) {
+        int rc = wh_parser_next(p, f);
+
+        if (rc == 1) {
+            return 0;
+        }
+        if (rc < 0) {
+            return -1;
+        }
+        struct pollfd pfd = {fd, POLLIN, 0};
+        int pr = poll(&pfd, 1, 3000);
+        if (pr <= 0) {
+            return -1;
+        }
+        uint8_t tmp[64];
+        ssize_t n = recv(fd, tmp, sizeof(tmp), 0);
+        if (n <= 0) {
+            return -1;
+        }
+        (void)wh_parser_feed(p, tmp, (size_t)n);
+    }
+}
+
+static int srv_write_all(int fd, const uint8_t *buf, size_t len)
+{
+    size_t off = 0;
+
+    while (off < len) {
+        ssize_t n = send(fd, buf + off, len - off, 0);
+        if (n <= 0) {
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static int srv_send_plain(int fd, uint8_t type, const uint8_t *payload, size_t len)
+{
+    uint8_t frame[WH_MAX_FRAME];
+    size_t n = wh_build_frame(type, payload, len, frame, sizeof(frame));
+
+    return n == 0 ? -1 : srv_write_all(fd, frame, n);
+}
+
+static int srv_seal(int fd, const uint8_t key[32], uint64_t seq, const uint8_t *frame,
+                    size_t frame_len, bool tamper)
+{
+    uint8_t record[WH_ENC_MAX_RECORD];
+    uint8_t nonce[12];
+    uint16_t length = (uint16_t)(8u + frame_len + WH_ENC_TAG_LEN);
+    size_t total = 6u + length;
+    uint8_t tag[WH_ENC_TAG_LEN];
+
+    record[0] = WH_MAGIC_0;
+    record[1] = WH_MAGIC_1;
+    record[2] = WH_VERSION_ENCRYPTED;
+    record[3] = WH_MSG_ENCRYPTED;
+    record[4] = (uint8_t)(length & 0xFF);
+    record[5] = (uint8_t)(length >> 8);
+    for (int i = 0; i < 8; i++) {
+        record[6 + i] = (uint8_t)(seq >> (8 * i));
+    }
+    memset(nonce, 0, 4);
+    memcpy(nonce + 4, record + 6, 8);
+    wh_aead_encrypt(key, nonce, record, WH_ENC_HEADER_LEN, frame, frame_len,
+                    record + WH_ENC_HEADER_LEN, tag);
+    if (tamper) {
+        record[WH_ENC_HEADER_LEN] ^= 0x01;
+    }
+    memcpy(record + total - WH_ENC_TAG_LEN, tag, WH_ENC_TAG_LEN);
+    return srv_write_all(fd, record, total);
+}
+
+static int srv_read_record(int fd, const uint8_t key[32], uint8_t *raw, size_t *raw_len,
+                           uint64_t *seq, wh_frame *out)
+{
+    for (;;) {
+        if (*raw_len >= WH_ENC_HEADER_LEN) {
+            uint16_t length = (uint16_t)(raw[4] | (raw[5] << 8));
+            size_t total = 6u + length;
+
+            if (raw[0] != WH_MAGIC_0 || raw[1] != WH_MAGIC_1 ||
+                raw[2] != WH_VERSION_ENCRYPTED || raw[3] != WH_MSG_ENCRYPTED) {
+                return -1;
+            }
+            if (*raw_len >= total) {
+                uint8_t nonce[12];
+                uint8_t inner[WH_MAX_FRAME];
+                wh_parser tp;
+                size_t ct_len = total - WH_ENC_HEADER_LEN - WH_ENC_TAG_LEN;
+                uint64_t got_seq = 0;
+
+                for (int i = 7; i >= 0; i--) {
+                    got_seq = (got_seq << 8) | raw[6 + i];
+                }
+                if (got_seq != *seq) {
+                    return -1;
+                }
+                memset(nonce, 0, 4);
+                memcpy(nonce + 4, raw + 6, 8);
+                if (wh_aead_decrypt(key, nonce, raw, WH_ENC_HEADER_LEN,
+                                    raw + WH_ENC_HEADER_LEN, ct_len, inner,
+                                    raw + total - WH_ENC_TAG_LEN) != 0) {
+                    return -1;
+                }
+                wh_parser_init(&tp);
+                (void)wh_parser_feed(&tp, inner, ct_len);
+                if (wh_parser_next(&tp, out) != 1 || tp.len != 0) {
+                    return -1;
+                }
+                if (*raw_len > total) {
+                    memmove(raw, raw + total, *raw_len - total);
+                }
+                *raw_len -= total;
+                (*seq)++;
+                return 0;
+            }
+        }
+        struct pollfd pfd = {fd, POLLIN, 0};
+        int pr = poll(&pfd, 1, 3000);
+        if (pr <= 0) {
+            return -1;
+        }
+        if (*raw_len >= WH_ENC_MAX_RECORD * 2) {
+            return -1;
+        }
+        ssize_t n = recv(fd, raw + *raw_len, WH_ENC_MAX_RECORD * 2 - *raw_len, 0);
+        if (n <= 0) {
+            return -1;
+        }
+        *raw_len += (size_t)n;
+    }
+}
+
+static void *mock_server_main(void *argp)
+{
+    mock_server_arg *a = argp;
+    int cfd;
+    wh_parser parser;
+    wh_frame f;
+    uint8_t nonce[32];
+    uint8_t mac[32];
+    uint8_t reply = 0;
+    uint8_t c2s[32], s2c[32];
+    uint64_t tx_seq = 0, rx_seq = 0;
+    uint8_t raw[WH_ENC_MAX_RECORD * 2];
+    size_t raw_len = 0;
+    int led_sent = 0;
+
+    a->result = -1;
+    cfd = accept(a->listen_fd, NULL, NULL);
+    if (cfd < 0) {
+        return NULL;
+    }
+    for (int i = 0; i < 32; i++) {
+        nonce[i] = (uint8_t)(0xA0 + i);
+    }
+    if (srv_send_plain(cfd, WH_MSG_AUTH_CHALLENGE, nonce, 32) != 0) {
+        goto done;
+    }
+    wh_parser_init(&parser);
+    if (srv_read_frame(cfd, &parser, &f) != 0 || f.type != WH_MSG_AUTH_RESPONSE ||
+        f.length != 32) {
+        goto done;
+    }
+    wh_hmac(a->psk, 32, nonce, 32, mac);
+    if (!wh_ct_equal(mac, f.payload, 32)) {
+        reply = WH_AUTH_FAIL;
+        (void)srv_send_plain(cfd, WH_MSG_AUTH_RESULT, &reply, 1);
+        a->result = a->mode == MOCK_BAD_PSK ? 0 : -1;
+        goto done;
+    }
+    reply = WH_AUTH_OK;
+    if (srv_send_plain(cfd, WH_MSG_AUTH_RESULT, &reply, 1) != 0) {
+        goto done;
+    }
+    if (a->encrypt) {
+        if (srv_read_frame(cfd, &parser, &f) != 0 || f.type != WH_MSG_CRYPTO_REQUEST ||
+            f.length != 1 || f.payload[0] != WH_CRYPTO_MODE_CHACHA20_POLY1305) {
+            goto done;
+        }
+        reply = WH_CRYPTO_MODE_CHACHA20_POLY1305;
+        if (srv_send_plain(cfd, WH_MSG_CRYPTO_ACCEPT, &reply, 1) != 0) {
+            goto done;
+        }
+        wh_derive_session_keys(a->psk, nonce, c2s, s2c);
+    }
+
+    /* Read client frames until the client closes the connection. */
+    for (;;) {
+        int rc;
+
+        if (a->encrypt) {
+            if (srv_read_record(cfd, c2s, raw, &raw_len, &rx_seq, &f) != 0) {
+                a->result = 0; /* clean close or client done */
+                break;
+            }
+        } else {
+            if (srv_read_frame(cfd, &parser, &f) != 0) {
+                a->result = 0;
+                break;
+            }
+        }
+        if (f.type == WH_MSG_DEV_CONFIG) {
+            a->configs++;
+        } else if (f.type == WH_MSG_KBD_REPORT) {
+            uint8_t led = 0x02;
+            uint8_t frame[WH_MAX_FRAME];
+            size_t flen;
+
+            a->kbd_reports++;
+            if (a->encrypt && !led_sent) {
+                led_sent = 1;
+                flen = wh_build_frame(WH_MSG_KBD_LED, &led, 1, frame, sizeof(frame));
+                rc = srv_seal(cfd, s2c, tx_seq++, frame, flen, false);
+                if (rc != 0) {
+                    goto done;
+                }
+            }
+        } else if (f.type == WH_MSG_PING && f.length == 8) {
+            uint8_t frame[WH_MAX_FRAME];
+            size_t flen = wh_build_frame(WH_MSG_PONG, f.payload, 8, frame, sizeof(frame));
+
+            if (flen == 0) {
+                goto done;
+            }
+            if (a->encrypt) {
+                if (a->mode == MOCK_TAMPER_PONG) {
+                    rc = srv_seal(cfd, s2c, tx_seq++, frame, flen, true);
+                } else if (a->mode == MOCK_SKIP_SEQ) {
+                    tx_seq += 5;
+                    rc = srv_seal(cfd, s2c, tx_seq++, frame, flen, false);
+                } else {
+                    rc = srv_seal(cfd, s2c, tx_seq++, frame, flen, false);
+                }
+                if (rc != 0) {
+                    goto done;
+                }
+            } else if (srv_write_all(cfd, frame, flen) != 0) {
+                goto done;
+            }
+        }
+    }
+
+done:
+    close(cfd);
+    return NULL;
+}
+
+static int start_listener(uint16_t *port_out)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    int one = 1;
+
+    if (fd < 0) {
+        return -1;
+    }
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 4) != 0) {
+        close(fd);
+        return -1;
+    }
+    if (getsockname(fd, (struct sockaddr *)&addr, &len) != 0) {
+        close(fd);
+        return -1;
+    }
+    *port_out = ntohs(addr.sin_port);
+    return fd;
+}
+
+static void run_session_case(bool encrypt, int mode, const char *label)
+{
+    uint16_t port = 0;
+    int lfd = start_listener(&port);
+    mock_server_arg a;
+    pthread_t th;
+    wh_session s;
+    char err[192];
+    uint8_t psk[32];
+    uint8_t other[32];
+    uint8_t kbd[8] = {0, 0, 0x04, 0, 0, 0, 0, 0};
+    bool expect_ok = (mode == MOCK_OK);
+    int rc;
+
+    CHECK(lfd >= 0, "mock listener");
+    if (lfd < 0) {
+        return;
+    }
+    memset(&a, 0, sizeof(a));
+    a.listen_fd = lfd;
+    a.encrypt = encrypt;
+    a.mode = mode;
+    for (int i = 0; i < 32; i++) {
+        psk[i] = (uint8_t)(0x10 + i);
+        other[i] = (uint8_t)(0x50 + i);
+    }
+    memcpy(a.psk, psk, 32);
+    pthread_create(&th, NULL, mock_server_main, &a);
+
+    err[0] = '\0';
+    rc = wh_session_connect(&s, "127.0.0.1", port,
+                            mode == MOCK_BAD_PSK ? other : psk, encrypt, err, sizeof(err));
+    if (mode == MOCK_BAD_PSK) {
+        CHECK(rc != 0 && strstr(err, "authentication failed") != NULL, label);
+        pthread_join(th, NULL);
+        close(lfd);
+        return;
+    }
+    CHECK(rc == 0, label);
+    if (rc != 0) {
+        printf("  connect error: %s\n", err);
+        pthread_join(th, NULL);
+        close(lfd);
+        return;
+    }
+    CHECK(wh_session_send_config(&s, WH_CONFIG_KBD, err, sizeof(err)) == 0, "send DEV_CONFIG");
+    CHECK(wh_session_send_kbd(&s, kbd, err, sizeof(err)) == 0, "send KBD_REPORT press");
+    wh_kbd_zero(kbd);
+    CHECK(wh_session_send_kbd(&s, kbd, err, sizeof(err)) == 0, "send KBD_REPORT release");
+    uint64_t ts = wh_port_now_ms();
+    CHECK(wh_session_send_ping(&s, ts, err, sizeof(err)) == 0, "send PING");
+
+    int got_pong = 0, got_led = 0, poll_failed = 0;
+    uint64_t deadline = wh_port_now_ms() + 1500;
+
+    while (wh_port_now_ms() < deadline) {
+        err[0] = '\0';
+        rc = wh_session_poll(&s, 70, err, sizeof(err));
+        if (rc < 0) {
+            poll_failed = 1;
+            break;
+        }
+        if (s.has_pong_event) {
+            got_pong++;
+            CHECK(s.last_pong_ts == ts, "PONG echoes PING timestamp");
+        }
+        if (s.has_led_event) {
+            got_led++;
+            CHECK(s.last_led == 0x02, "LED event payload");
+        }
+        if (got_pong && (!encrypt || got_led || !expect_ok)) {
+            break;
+        }
+    }
+    if (mode == MOCK_TAMPER_PONG) {
+        CHECK(poll_failed && strstr(err, "authentication failed") != NULL,
+              "tampered encrypted PONG rejected");
+    } else if (mode == MOCK_SKIP_SEQ) {
+        CHECK(poll_failed && strstr(err, "sequence mismatch") != NULL,
+              "record sequence gap rejected");
+    } else {
+        CHECK(!poll_failed && got_pong == 1, "PONG received");
+        if (encrypt) {
+            CHECK(got_led == 1, "encrypted LED event received");
+            CHECK(s.frames_tx == 4, "four encrypted frames sent");
+        } else {
+            CHECK(got_led == 0, "no LED event in plaintext mode");
+            CHECK(s.frames_tx == 4, "four plaintext frames sent");
+        }
+    }
+    wh_session_close(&s);
+    pthread_join(th, NULL);
+    CHECK(a.configs == 1 && a.kbd_reports == 2, "server received config + 2 keyboard reports");
+    close(lfd);
+}
+
+static void test_client_sessions(void)
+{
+    run_session_case(false, MOCK_OK, "plaintext session handshake + typing");
+    run_session_case(true, MOCK_OK, "encrypted session handshake + typing");
+    run_session_case(false, MOCK_BAD_PSK, "plaintext wrong PSK rejected");
+    run_session_case(true, MOCK_BAD_PSK, "encrypted wrong PSK rejected");
+    run_session_case(true, MOCK_TAMPER_PONG, "encrypted tampered record rejected");
+    run_session_case(true, MOCK_SKIP_SEQ, "encrypted sequence gap rejected");
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("[wh_core_tests] portable ESP controller core tests\n");
+    test_crypto();
+    test_proto();
+    test_discovery();
+    test_hosts();
+    test_kbd();
+    test_client_sessions();
+    printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
+    if (g_failures == 0) {
+        printf("[wh_core_tests] PASS: %d checks\n", g_checks);
+        return 0;
+    }
+    printf("[wh_core_tests] FAIL\n");
+    return 1;
+}
