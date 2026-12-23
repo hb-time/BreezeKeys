@@ -5,7 +5,7 @@
 #
 #   ~/.local/bin/wifihid-target                                   (executable)
 #   ~/.local/share/applications/wifihid-target.desktop            (app menu entry)
-#   ~/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg (icon)
+#   ~/.local/share/icons/hicolor/512x512/apps/wifihid-target.png (icon)
 #   /etc/udev/rules.d/60-uinput-wifihid.rules                     (root, /dev/uinput)
 #
 # Optionally (see flags below) adds an autostart entry and a desktop shortcut.
@@ -58,11 +58,11 @@ build it first:  cd \"$ROOT/sender\" && cargo build --release"
 TARGET_USER="${SUDO_USER:-${USER:-$(id -un)}}"
 BIN_DIR="$PREFIX/bin"
 APP_DIR="$PREFIX/share/applications"
-ICON_DIR="$PREFIX/share/icons/hicolor/scalable/apps"
+ICON_DIR="$PREFIX/share/icons/hicolor/512x512/apps"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 BIN_DST="$BIN_DIR/wifihid-target"
 APP_FILE="$APP_DIR/wifihid-target.desktop"
-ICON_FILE="$ICON_DIR/wifihid-target.svg"
+ICON_FILE="$ICON_DIR/wifihid-target.png"
 
 printf '== BreezeKeys Linux desktop target installer ==\n'
 printf '   binary: %s\n' "$BIN_SRC"
@@ -75,7 +75,7 @@ printf '[install] %s\n' "$BIN_DST"
 
 # 2. Icon ------------------------------------------------------------------
 install -d -m 755 "$ICON_DIR"
-install -m 644 "$SELF_DIR/wifihid-target.svg" "$ICON_FILE"
+install -m 644 "$SELF_DIR/wifihid-target.png" "$ICON_FILE"
 printf '[install] %s\n' "$ICON_FILE"
 
 # 3. Application-menu entry -------------------------------------------------

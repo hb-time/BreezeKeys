@@ -5,7 +5,7 @@
 #
 #   ~/.local/bin/wifihid-target
 #   ~/.local/share/applications/wifihid-target.desktop
-#   ~/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg
+#   ~/.local/share/icons/hicolor/512x512/apps/wifihid-target.png
 #   ~/.config/autostart/wifihid-target.desktop        (if it exists)
 #   ~/Desktop/wifihid-target.desktop                  (if it exists)
 #   /etc/udev/rules.d/60-uinput-wifihid.rules         (root/sudo, unless --keep-udev)
@@ -48,7 +48,7 @@ done
 TARGET_USER="${SUDO_USER:-${USER:-$(id -un)}}"
 BIN_DIR="$PREFIX/bin"
 APP_DIR="$PREFIX/share/applications"
-ICON_DIR="$PREFIX/share/icons/hicolor/scalable/apps"
+ICON_DIR="$PREFIX/share/icons/hicolor/512x512/apps"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/wifihid"
 
@@ -63,7 +63,7 @@ remove_file() {
 
 remove_file "$BIN_DIR/wifihid-target"
 remove_file "$APP_DIR/wifihid-target.desktop"
-remove_file "$ICON_DIR/wifihid-target.svg"
+remove_file "$ICON_DIR/wifihid-target.png"
 remove_file "$AUTOSTART_DIR/wifihid-target.desktop"
 
 desktop_dir=""

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="design/logo/breezekeys-mark.svg" width="120" alt="BreezeKeys">
+<img src="design/logo/breezekeys-mark.png" width="120" alt="BreezeKeys">
 
 <h1 id="breezekeys">BreezeKeys</h1>
 
@@ -128,7 +128,7 @@ cargo build --release
 
 产物：`target/release/wifihid-sender[.exe]`、`wifihid-target[.exe]`。
 
-Linux 桌面安装（生成 `~/.local/bin/wifihid-target`、`.desktop`、SVG 图标；默认经 sudo 安装 `/dev/uinput` 规则）：
+Linux 桌面安装（生成 `~/.local/bin/wifihid-target`、`.desktop`、PNG 图标；默认经 sudo 安装 `/dev/uinput` 规则）：
 
 ```bash
 cd sender && cargo build --release && cd ..
@@ -253,10 +253,15 @@ wifihid://<host>:<port>/?psk=<64hex>&bus=<virtual|usb>[&enc=1][&name=<name>]
 | 资产 | 位置 |
 |---|---|
 | 设计令牌（HB v1.0.0：品牌橙 `#FF8000`、强调橙 `#FF9F2A`、炭黑 `#1E1E24`、UI/暗色/语义色、LED 状态） | [`design/tokens.json`](design/tokens.json)、[`design/README.md`](design/README.md) |
-| 主 Logo / 图标（SVG + PNG）与 1280×640 社交预览 | [`design/logo/`](design/logo)、[`design/social-preview.png`](design/social-preview.png) |
-| Android 自适应前景 + 单色主题图标（两 App 共用） | [`design/android/`](design/android) |
-| Linux 桌面图标 | [`packaging/linux/wifihid-target.svg`](packaging/linux/wifihid-target.svg) |
+| 图标源图（上传原图）+ 1024/512 PNG 导出 + 1280×640 社交预览 | [`design/logo/`](design/logo)、[`design/social-preview.png`](design/social-preview.png) |
+| Android 自适应前景 PNG + 单色主题图标（两 App 共用） | [`design/android/`](design/android) |
+| Linux 桌面图标（512×512 PNG） | [`packaging/linux/wifihid-target.png`](packaging/linux/wifihid-target.png) |
 | 托盘图标渲染器 | [`sender/src/target/icon.rs`](sender/src/target/icon.rs) |
+
+```powershell
+# 更换 design/logo/breezekeys-original.jpg 后重新导出全部图标
+powershell -NoProfile -ExecutionPolicy Bypass -File design/tools/make_icons.ps1
+```
 
 ```bash
 # 修改色值/图标后运行（CI 同样执行）
@@ -291,7 +296,7 @@ BreezeKeys/
 │  └─ control/             # 独立控制终端（BLE GATT Client，Compose）
 ├─ esp/                    # ESP32-C3 固件（ESP-IDF 5.4 / PlatformIO）+ 可移植核心
 ├─ native/                 # C11 uhidcore、JNI、uhid_daemon、Host 测试
-├─ packaging/linux/        # install.sh / uninstall.sh / .desktop / SVG / udev 规则
+├─ packaging/linux/        # install.sh / uninstall.sh / .desktop / PNG 图标 / udev 规则
 ├─ tools/                  # 协议/加密探针、串口助手、阶段验证、本地打包
 ├─ .github/workflows/      # ci.yml + release.yml
 ├─ LICENSES/               # Apache-2.0 / BSD-3 / CC0 / Unlicense / 字体 OFL

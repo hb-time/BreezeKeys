@@ -42,7 +42,7 @@
 - `JetBrains Mono`（可变字体 400/500）：IP:端口、MAC、BLE 地址、PSK 掩码、GATT 日志。
 - 三个西文字体以 `res/font/*_variable.ttf` 打包（共约 0.5 MB）。
 
-**品牌标志**：`ui/components/HbLogo.kt` 以 Compose Canvas 绘制「深炭黑极简几何树懒单手拉着琥珀蜜橙气球 + 气球内圆润纯白 HB 字标」，透明背景；顶栏 / 扫描空态（`HbEmptyLogo` 带 `#FFF3E6` 光晕）/ 设置页头部复用。启动图标 `res/drawable/ic_launcher_foreground.xml` 为同一图形的矢量版（后续资产整理后改为 `design/logo` 品牌图标与背景 `#FF8000`，见 `design/README.md`）。无 3D、无渐变、无弥散投影；`#FF8000` 仅用于按钮/色块/徽章，不在大面积橙色上排小号正文。
+**品牌标志**：`ui/components/HbLogo.kt` 以 Compose Canvas 绘制「深炭黑极简几何树懒单手拉着琥珀蜜橙气球 + 气球内圆润纯白 HB 字标」，透明背景；顶栏 / 扫描空态（`HbEmptyLogo` 带 `#FFF3E6` 光晕）/ 设置页头部复用。启动图标使用 `res/drawable-xxxhdpi/ic_launcher_foreground.png` 与 `res/drawable/ic_launcher_monochrome.xml`，源文件见 `design/logo`（后续资产整理后改为 `design/logo` 品牌图标与背景 `#FF8000`，见 `design/README.md`）。无 3D、无渐变、无弥散投影；`#FF8000` 仅用于按钮/色块/徽章，不在大面积橙色上排小号正文。
 
 **通用组件**（`ui/components/`）：`HbCard`、`PrimaryButton`（按压/按下色、loading）、`SecondaryButton`、`MiniButton`、`IconActionButton`、`IconBadge`、`PillBadge`（圆点/图标）、`PulseDot`（呼吸点）、`SignalBars`（RSSI 4 格）、`SkeletonList`（骨架屏）、`BleStatusCapsule`、`TopBarBrand`、`ScreenHeader`、`SectionLabel`、`EmptyState`、`ConfirmDialog`、`ToastHost`、`BleReconnectBanner`、`InfoRow`、`QrScannerSheet`。
 

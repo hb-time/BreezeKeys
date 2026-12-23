@@ -67,16 +67,26 @@ for key in ("pageBg", "surface", "border"):
     value = hex6(color["darkMode"][key])
     check(f"app Theme.kt has darkMode.{key} #{value}", value in app_theme.upper())
 
-linux_svg = read("packaging/linux/wifihid-target.svg").upper()
-for value in ("FF8000", "FF9F2A", "1E1E24", "FFFFFF"):
-    check(f"Linux icon uses #{value}", value in linux_svg)
+linux_png = (ROOT / "packaging/linux/wifihid-target.png").read_bytes()
+check(
+    "Linux icon is a PNG and matches the 512px mark",
+    linux_png[:8] == b"\x89PNG\r\n\x1a\n"
+    and linux_png == (ROOT / "design/logo/breezekeys-mark.png").read_bytes(),
+)
 
-canonical_fg = read("design/android/ic_launcher_foreground.xml")
+canonical_fg = (ROOT / "design/android/ic_launcher_foreground.png").read_bytes()
+check(
+    "design/android adaptive foreground is a PNG",
+    canonical_fg[:8] == b"\x89PNG\r\n\x1a\n",
+)
 for res in (
-    "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
-    "android/control/src/main/res/drawable/ic_launcher_foreground.xml",
+    "android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+    "android/control/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
 ):
-    check(f"{res} matches design/android canonical", read(res) == canonical_fg)
+    check(
+        f"{res} matches design/android canonical",
+        (ROOT / res).read_bytes() == canonical_fg,
+    )
 
 canonical_mono = read("design/android/ic_launcher_monochrome.xml")
 for res in (
@@ -116,10 +126,12 @@ for font, family in {
     check(f"font {family} present", path.is_file())
 
 for rel in (
-    "design/logo/breezekeys-logo.svg",
-    "design/logo/breezekeys-mark.svg",
+    "design/logo/breezekeys-original.jpg",
     "design/logo/breezekeys-logo.png",
     "design/logo/breezekeys-mark.png",
+    "design/android/ic_launcher_foreground.png",
+    "design/android/ic_launcher_monochrome.xml",
+    "packaging/linux/wifihid-target.png",
     "design/social-preview.png",
 ):
     check(f"asset {rel} present", (ROOT / rel).is_file())

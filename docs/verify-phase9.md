@@ -22,7 +22,7 @@
 | Linux 虚拟键鼠驱动 | `sender/src/uinput.rs` + `keymap.rs::usage_to_evdev` | `/dev/uinput` 虚拟键盘+鼠标设备（`BreezeKeys Virtual Input`），按键差分 EV_KEY、500 ms/33 ms typematic 重复泵、125 Hz（8 ms）指针平滑泵、按键/滚轮即时；Drop 释放全部按键/按钮并 `UI_DEV_DESTROY` |
 | 目标端服务端改造 | `sender/src/receiver.rs`、`src/main.rs` | `serve` 增加 `--no-tray` / `--qr`；`TargetShared` 实时更新；接受连接时用 `stream.local_addr()` 修正配对 LAN IP；会话并发处理（不再阻塞 accept/退出）；Ctrl+C 与托盘「退出」优雅关闭 |
 | 双击托盘可执行文件（Windows / Linux） | `sender/src/bin/wifihid-target.rs`（`[[bin]] wifihid-target`，`src/lib.rs` 共享库） | Windows：`#![windows_subsystem = "windows"]`（PE subsystem=2，无控制台窗口）；Linux：同源码，`dup2` 重定向 stdout/stderr。零参数启动：默认名称 `COMPUTERNAME`/`HOSTNAME`、端口 37650、状态目录 `%LOCALAPPDATA%\WiFiHID` 或 `$XDG_STATE_HOME/wifihid`（默认 `~/.local/state/wifihid`）；首次生成 `<state>/pc_target.psk`，之后复用同一 PSK（URI 稳定）；日志 `<state>/wifihid-target.log`；**单实例**——Windows 命名互斥量 `Local\WiFiHID-Target-Tray-v1` + `PostMessage(WM_APP+3)`，Linux 抽象 UNIX 套接字 `wifihid-target-tray-v1-<uid>` + `open-qr` 请求，重复启动都退出 0 并打开既有实例二维码；致命错误弹窗（Windows `MessageBoxW`，Linux `zenity/kdialog/xmessage`）；`--console`（Linux）改为终端日志；Windows 产物 **955,904 B** |
-| Linux 桌面安装包 | `packaging/linux/{install.sh,uninstall.sh,wifihid-target.desktop.in,wifihid-target.svg,60-uinput-wifihid.rules}` | `install.sh` 安装 `~/.local/bin/wifihid-target`、应用菜单 `.desktop`（绝对 `Exec`/`TryExec`）、hicolor SVG 图标；可选 `--autostart`（`~/.config/autostart`）、`--shortcut`（桌面启动器 + `gio` trusted）；root/sudo 时装 `/etc/udev/rules.d/60-uinput-wifihid.rules` 并把用户加入 `input` 组（`--no-udev` 跳过）。`uninstall.sh` 移除上述文件，默认保留 PSK/日志，`--purge` 一并删除 |
+| Linux 桌面安装包 | `packaging/linux/{install.sh,uninstall.sh,wifihid-target.desktop.in,wifihid-target.png,60-uinput-wifihid.rules}` | `install.sh` 安装 `~/.local/bin/wifihid-target`、应用菜单 `.desktop`（绝对 `Exec`/`TryExec`）、hicolor 512×512 PNG 图标；可选 `--autostart`（`~/.config/autostart`）、`--shortcut`（桌面启动器 + `gio` trusted）；root/sudo 时装 `/etc/udev/rules.d/60-uinput-wifihid.rules` 并把用户加入 `input` 组（`--no-udev` 跳过）。`uninstall.sh` 移除上述文件，默认保留 PSK/日志，`--purge` 一并删除 |
 | 单元 / 集成测试 | `sender/src/**` 内单测、`sender/tests/linux_tray.rs`、`sender/tests/linux_uinput.rs` | Windows 53 个单测（51 库 + 2 CLI）；Linux 61 个单测（59 库 + 2 CLI，库内多出 `uinput` 与 `linux_tray` 平台单测）+ 2 个真实进程集成测试（私有 D-Bus + 真实 `/dev/uinput` → `/dev/input/event*` 回读） |
 | 自动验证脚本 | `tools/verify/phase9_win.ps1`、`tools/verify/DecodeQr.java`、`tools/verify/phase9_linux.sh`、`tools/verify/phase9_linux_desktop.sh` | Windows：22 项 PASS（`wifihid-target.exe` GUI 子系统/`--help` 早期退出/PSK 自动生成与复用/单实例唤出 QR/托盘窗口与图标矩形/二维码窗口截图/ZXing 解码/剪贴板/本地客户端鉴权/托盘状态/退出清理 + CLI `serve` 托盘）；Linux：WSL root 一键跑全部测试 + release 构建；Linux 桌面安装包：49 项 PASS（语法/安装文件/desktop-file-validate/`--help`/日志落盘/PSK/单实例/SIGTERM+SIGINT/PSK 复用/卸载/`--purge`） |
 | 证据截图 | `tools/verify/.runtime/p9_win_qr_window.png` | Windows 托盘「显示配对二维码」真实窗口（`PrintWindow` 960×1400，200% DPI 原生渲染）；ZXing 3.5.3 解码结果与目标 URI 完全一致 |
@@ -277,7 +277,7 @@ Linux 与 Windows 现在都能「双击即用」：`wifihid-target` 在 Linux �
 |---|---|
 | `~/.local/bin/wifihid-target` | release 二进制（`install -m 755`，与 `cargo build --release` 产物字节相同） |
 | `~/.local/share/applications/wifihid-target.desktop` | 应用菜单项：`Type=Application`、`Exec="/home/<user>/.local/bin/wifihid-target"`、`TryExec=<绝对路径>`、`Icon=wifihid-target`、`Terminal=false`、`StartupWMClass=wifihid-target`、`Categories=Utility;`、中英 `Name/Comment` |
-| `~/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg` | 256×256 BreezeKeys 品牌图标（橙色底、树懒 + 白色 HB 气球、Wi-Fi 弧线与键盘；源文件见 design/logo）；`gtk-update-icon-cache` / `update-desktop-database` 尽力刷新缓存 |
+| `~/.local/share/icons/hicolor/512x512/apps/wifihid-target.png` | 512×512 BreezeKeys 图标（上传原图导出；源文件见 design/logo）；`gtk-update-icon-cache` / `update-desktop-database` 尽力刷新缓存 |
 | `~/.config/autostart/wifihid-target.desktop` | 仅 `--autostart`：登录后自动启动（与菜单项同内容，`X-GNOME-Autostart-enabled=true`） |
 | `~/Desktop/wifihid-target.desktop` | 仅 `--shortcut`：桌面启动器（755 + `gio set metadata::trusted true`，GNOME 需 trusted 才允许点击） |
 | `/etc/udev/rules.d/60-uinput-wifihid.rules` | 默认（root/sudo 时）：`MODE="0660", GROUP="input"`，随后 `usermod -aG input <user>` 并提示重新登录；`--no-udev` 跳过，非 root 且无 sudo 时打印手动命令 |
@@ -288,7 +288,7 @@ Linux 与 Windows 现在都能「双击即用」：`wifihid-target` 在 Linux �
 ```text
 == install.sh ==
 [install] …/home/.local/bin/wifihid-target
-[install] …/home/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg
+[install] …/home/.local/share/icons/hicolor/512x512/apps/wifihid-target.png
 [install] …/home/.local/share/applications/wifihid-target.desktop
 [check] desktop-file-validate: OK
 [install] …/home/.config/autostart/wifihid-target.desktop
@@ -299,7 +299,7 @@ PASS installed binary is byte-identical to release build
 PASS Exec is the absolute installed path
 PASS TryExec is the absolute installed path
 PASS Type/Icon/Name/Terminal/Categories keys present
-PASS SVG icon installed
+PASS PNG icon installed
 PASS --autostart entry installed (same content as menu entry)
 PASS --shortcut desktop launcher installed (trusted/executable)
 PASS desktop-file-validate: no errors
@@ -335,7 +335,7 @@ PASS second run appended to the same log file
 == installed tree ==
 ./.local/bin/wifihid-target
 ./.local/share/applications/wifihid-target.desktop
-./.local/share/icons/hicolor/scalable/apps/wifihid-target.svg
+./.local/share/icons/hicolor/512x512/apps/wifihid-target.png
 ./.local/state/wifihid/{pc_target.psk,wifihid-target.log}
 ./.config/autostart/wifihid-target.desktop
 ./Desktop/wifihid-target.desktop

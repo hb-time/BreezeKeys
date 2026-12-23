@@ -78,7 +78,7 @@ PSK_FILE="$STATE_DIR/pc_target.psk"
 BUSFILE="$WORK/dbus.addr"
 BIN_DST="$HOMEDIR/.local/bin/wifihid-target"
 APP_FILE="$HOMEDIR/.local/share/applications/wifihid-target.desktop"
-ICON="$HOMEDIR/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg"
+ICON="$HOMEDIR/.local/share/icons/hicolor/512x512/apps/wifihid-target.png"
 AUTOSTART_FILE="$HOMEDIR/.config/autostart/wifihid-target.desktop"
 SHORTCUT_FILE="$HOMEDIR/Desktop/wifihid-target.desktop"
 export HOME="$HOMEDIR"
@@ -140,7 +140,7 @@ if grep -Fxq "Type=Application" "$APP_FILE" && grep -Fxq "Icon=wifihid-target" "
 else
     bad "desktop entry keys incomplete"
 fi
-if [ -f "$ICON" ] && head -c 200 "$ICON" | grep -Fq '<svg'; then ok "SVG icon installed"; else bad "icon missing/invalid"; fi
+if [ -f "$ICON" ] && [ "$(head -c 8 "$ICON" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; then ok "PNG icon installed"; else bad "icon missing/invalid"; fi
 if [ -f "$AUTOSTART_FILE" ] && cmp -s "$APP_FILE" "$AUTOSTART_FILE"; then
     ok "--autostart entry installed (same content as menu entry)"
 else

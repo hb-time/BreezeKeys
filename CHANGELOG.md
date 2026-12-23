@@ -2,8 +2,8 @@
 
 All notable changes to this repository are recorded here. The project ships
 several separately versioned components (Android apps, Rust host, ESP32-C3
-firmware) and has no unified release tag yet; entries are grouped by date and
-component version where one exists.
+firmware) and release candidates are published as GitHub prereleases; entries
+are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
@@ -28,7 +28,7 @@ remaining in the release gate are still pending.
 
 ### Added
 
-- Design assets from the provided HB tokens + sloth/HB-balloon artwork: `design/tokens.json` (verbatim), `design/README.md` brand guide, vector/PNG logo and mark, shared Android adaptive launcher foreground + monochrome themed-icon layer, refreshed notification glyph, Linux desktop icon, and `design/tools/check_tokens.py` CI sync check.
+- Design assets from the provided HB tokens + sloth/HB-balloon artwork: `design/tokens.json` (verbatim), `design/README.md` brand guide, the uploaded artwork as the canonical raster source (`design/logo/breezekeys-original.jpg`) with 1024/512 PNG exports, shared Android adaptive launcher foreground + monochrome themed-icon layer, refreshed notification glyph, Linux desktop icon, and `design/tools/check_tokens.py` CI sync check.
 - Android bridge app theme now uses the HB/BreezeKeys palette (light + dark) instead of the old green scheme; both launchers use the orange tile (`#FF8000`).
 - Tray icon renderer uses the HB orange tile with white keyboard, charcoal keys and orange/green status dot.
 - Repository governance: `LICENSE` (MIT placeholder copyright holder), `THIRD_PARTY_NOTICES.md`, `LICENSES/` texts, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`.
@@ -38,6 +38,7 @@ remaining in the release gate are still pending.
 ### Changed
 
 - Project and repository renamed to **BreezeKeys** (`breezekeys`). User-facing labels, tray/QR titles, desktop entries, and the virtual input device name use the new brand; compatibility identifiers (`wifihid://`, Android package IDs, `wifihid-*` binaries, state/log paths, BLE `wifihid-ctrl`) are unchanged.
+- Icons now use the uploaded HB artwork directly: Android launchers get a 432 px padded adaptive foreground (80% artwork on `#FF8000`), Linux/README/social preview use 512/1024 px PNG exports, the old vector logo/foreground SVGs are removed, and `design/tools/make_icons.ps1` regenerates all raster derivatives.
 
 ### Security
 
