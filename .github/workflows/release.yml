@@ -4,6 +4,16 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g. v0.1.0). Leave empty to only build Actions artifacts.'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark the GitHub Release as a prerelease'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -102,7 +112,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: [desktop, android, firmware]
     runs-on: ubuntu-latest
     permissions:
@@ -121,6 +131,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          prerelease: ${{ inputs.prerelease || false }}
           files: dist/**
           fail_on_unmatched_files: true
           generate_release_notes: true
