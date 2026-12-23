@@ -40,6 +40,8 @@ Android App (Compose) ──极简 AIDL：start/stop/getStatus──▶ Shizuku 
 | ESP32-C3 固件 | 0.8.0 | `esp/` → `env:esp32c3`，`firmware.bin` |
 | 原生桥接库 | C11 / `uhidcore` | `native/` → `libuhidbridge.so`、`uhid_daemon`、测试工具 |
 
+目前没有统一的项目版本/tag；各组件独立发版。首选的发布流程见 [`docs/release.md`](docs/release.md)。
+
 ## 环境要求
 
 - **Android**：Android 10+（API 29+），安装 Shizuku 13.x 并授权；桥接 App 需要 Shizuku UserService。
@@ -138,6 +140,8 @@ breezekeys/
    ├─ crypto_probe.py       # 独立加密探针（纯标准库 ChaCha20-Poly1305 / KDF / 记录层）
    ├─ esp_serial.py         # ESP32-C3 串口助手（DTR/RTS=False，批量命令）
    ├─ esp_bt_pair.py        # BLE 扫描+按名称/地址 open（同一串口会话，支持 --pre）
+   ├─ release/
+   │  └─ bundle.py          # 本地组装发布包（dist/<version> + SHA256SUMS，不发布）
    └─ verify/
       ├─ phase1.ps1         # Phase 1 自动验证脚本
       ├─ phase2.ps1         # Phase 2 自动验证脚本
@@ -175,6 +179,8 @@ Android 构建需要 `JAVA_HOME`/`ANDROID_HOME`（脚本会尝试常见位置）
 
 - `.github/workflows/ci.yml`：Rust 格式检查 + 单测 + release 构建（Windows/Linux）、原生 Host `ctest`、Android 控制端 JVM 测试与两个 APK 构建、ESP32-C3 固件构建。
 - `.github/workflows/release.yml`：推送 `v*` tag，或手动触发并填写 `tag` 输入时，构建 Windows/Linux 桌面二进制、Android APK、`firmware.bin`，生成 `SHA256SUMS` 并创建 GitHub Release；手动触发但不填 tag 时只构建 Actions artifacts，不发布。当前 APK 为 debug 签名/开发构建，正式发布前需配置 release keystore。
+
+本地可先按 [`docs/release.md`](docs/release.md) 用 `python tools/release/bundle.py --version <label>` 组装同样的发布包到 `dist/` 并校验 `SHA256SUMS`。
 
 > 各阶段的真机验收步骤、截图与实测记录在下方「Phase 快速开始」以及 `docs/verify-phase*.md`。
 
@@ -540,6 +546,7 @@ wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/ph
 | [`docs/control-gatt.md`](docs/control-gatt.md) | `wifihid-ctrl` GATT 控制协议 v1 |
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |
+| [`docs/release.md`](docs/release.md) | 版本策略、CI/Release 产物、签名状态、本地打包与发布检查清单 |
 | [`AGENTS.md`](AGENTS.md) | 代码代理须知：不变量、构建/测试、提交规则 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 开发流程、风格与安全要求 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 变更记录 |

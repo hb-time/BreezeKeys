@@ -21,6 +21,7 @@ esp/sdkconfig
 *.apk
 *.aab
 *.img
+dist/
 
 # Local toolchain / secrets
 *.psk
