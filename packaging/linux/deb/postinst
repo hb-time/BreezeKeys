@@ -1,0 +1,73 @@
+#!/bin/sh
+# BreezeKeys desktop target — post-install script.
+#
+# Root-only steps are done here so `apt install ./breezekeys-target_*.deb`
+# leaves the tray app working without manual follow-up:
+#   * load the uinput kernel module (usually built in, harmless otherwise);
+#   * reload/trigger udev so /etc/udev/rules.d/60-uinput-wifihid.rules applies
+#     (/dev/uinput becomes 0660 + group `input` instead of root-only);
+#   * add the user who ran apt/sudo (SUDO_USER, or PKEXEC_UID for graphical
+#     installers) to the `input` group;
+#   * refresh the desktop/icon caches so the launcher appears immediately.
+#
+# Non-root runs (e.g. verifying the deb with `dpkg-deb -e` under a normal user)
+# only print the hint and exit 0.
+set -e
+
+TARGET_USER="${SUDO_USER:-}"
+if [ -z "$TARGET_USER" ] && [ -n "${PKEXEC_UID:-}" ] && command -v getent >/dev/null 2>&1; then
+    TARGET_USER="$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1)"
+fi
+case "$TARGET_USER" in
+    "" | root) TARGET_USER="" ;;
+esac
+
+refresh_caches() {
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+}
+
+hint() {
+    cat <<EOF
+[breezekeys-target] /dev/uinput is not writable for normal users yet.
+  /etc/udev/rules.d/60-uinput-wifihid.rules sets group 'input' + mode 0660.
+  Add the user and log in again:
+    sudo usermod -aG input \$USER      # then re-login (or: newgrp input)
+  Without that the target refuses to start and says why in
+    ~/.local/state/wifihid/wifihid-target.log
+EOF
+}
+
+case "$1" in
+    configure)
+        if [ "$(id -u)" = 0 ]; then
+            if command -v modprobe >/dev/null 2>&1; then
+                modprobe uinput >/dev/null 2>&1 || true
+            fi
+            if command -v udevadm >/dev/null 2>&1; then
+                udevadm control --reload-rules >/dev/null 2>&1 || true
+                udevadm trigger >/dev/null 2>&1 || true
+            fi
+            if [ -n "$TARGET_USER" ] && id "$TARGET_USER" >/dev/null 2>&1; then
+                if ! id -nG "$TARGET_USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+                    usermod -aG input "$TARGET_USER" >/dev/null 2>&1 || true
+                    echo "[breezekeys-target] added $TARGET_USER to the 'input' group."
+                    echo "[breezekeys-target] log out and back in (or run 'newgrp input') before starting the target."
+                fi
+            elif [ -z "$TARGET_USER" ]; then
+                hint
+            fi
+        fi
+        refresh_caches
+        if [ "$(id -u)" = 0 ] && [ ! -w /dev/uinput ]; then
+            hint
+        fi
+        ;;
+    abort-upgrade | abort-remove | abort-deconfigure) ;;
+esac
+
+exit 0

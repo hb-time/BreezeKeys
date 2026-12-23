@@ -1,0 +1,62 @@
+BreezeKeys 目标端（breezekeys-target）— Debian 包说明
+=====================================================
+
+安装
+----
+    sudo apt install ./breezekeys-target_<version>_<arch>.deb
+
+安装后的文件：
+
+    /usr/bin/wifihid-target
+    /usr/share/applications/breezekeys-target.desktop     应用菜单启动器
+    /usr/share/icons/hicolor/512x512/apps/wifihid-target.png
+    /etc/udev/rules.d/60-uinput-wifihid.rules             /dev/uinput 访问规则
+    /usr/share/doc/breezekeys-target/                     LICENSE / copyright / 本文件
+
+`postinst` 会重新加载 udev、加载 `uinput` 模块，并把执行 `sudo apt` 的用户加入
+`input` 组。**加入组后需要重新登录**（或在新终端里 `newgrp input`）才会生效。
+
+启动
+----
+应用菜单里点「BreezeKeys 目标端」（或直接运行 `wifihid-target`）。启动后：
+
+  * 状态栏出现托盘图标：橙色点 = 正在监听/等待配对，绿色点 = 已连接；
+  * 左键托盘图标（或右键菜单「显示配对二维码」）= 打开配对二维码；
+  * 右键菜单：显示配对二维码 / 复制配对 URI / 退出，与 Windows 目标端一致；
+  * 中键托盘图标 = 复制配对 URI。
+
+想开机自启（可选，默认不启用，与 Windows 目标端一致）：
+
+    mkdir -p ~/.config/autostart
+    cp /usr/share/applications/breezekeys-target.desktop ~/.config/autostart/
+
+配对状态与日志
+--------------
+    ~/.local/state/wifihid/pc_target.psk      首次运行生成，之后复用（重新配对需删除）
+    ~/.local/state/wifihid/wifihid-target.log 托盘/服务端日志（无终端启动时也写这里）
+    /run/user/<uid>/wifihid-pairing-qr-<pid>.svg  最近一次打开的二维码
+
+同一个用户重复启动不会起第二个服务端：第二个进程会让已有实例弹出二维码后退出。
+
+`/dev/uinput` 权限
+----------------
+目标端启动时会先探测 `/dev/uinput` 是否可写（只探测、不创建设备）。不可写时直接
+退出并在日志/对话框里给出修复命令，而不是“配对成功后立刻断开”（控制器端那种情况
+只会报 `connection closed by host during handshake`）。
+
+手动修复（例如安装时没有 sudo/TTY；规则本身已由本包安装）：
+
+    sudo udevadm control --reload-rules && sudo udevadm trigger
+    sudo usermod -aG input "$USER"      # 重新登录后生效
+
+没有权限时也可以用诊断模式验证协议链路（只统计、不注入任何按键/鼠标）：
+
+    wifihid-target --console --no-inject
+    # 另开终端，用仓库 tools/proto_probe.py（或 Release 里的 breezekeys-sender）连接
+
+卸载
+----
+    sudo apt remove breezekeys-target     # 保留 PSK/日志与 input 组关系
+    sudo apt purge  breezekeys-target     # 同时删除 /etc 下的 udev 规则
+
+配对状态（`~/.local/state/wifihid`）属于用户数据，apt 不会删除；需要时手动清理。

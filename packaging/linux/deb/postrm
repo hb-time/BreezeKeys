@@ -1,0 +1,27 @@
+#!/bin/sh
+# BreezeKeys desktop target — post-removal script.
+#
+# The udev rule is a dpkg conffile and is removed on purge; reload the rules so
+# the old mode/group does not linger in udev's in-memory database. Desktop and
+# icon caches are refreshed so the launcher disappears immediately.
+set -e
+
+caches() {
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+}
+
+case "$1" in
+    remove | purge)
+        caches
+        if [ "$1" = purge ] && [ "$(id -u)" = 0 ] && command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload-rules >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+exit 0
