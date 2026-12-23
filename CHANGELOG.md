@@ -7,6 +7,18 @@ are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.2] - 2026-12-23
+
+Icon release candidate: uses the uploaded HB artwork directly as the icon source.
+
+### Changed
+
+- Canonical icon source is design/logo/breezekeys-original.jpg; generated 1024/512 PNG exports, 432px padded Android adaptive foreground, 512px Linux desktop icon, and refreshed social preview.
+- Removed the vector-redrawn logo/foreground SVGs; Android adaptive icons now use drawable-xxxhdpi/ic_launcher_foreground.png + the monochrome themed-icon layer.
+- Added design/tools/make_icons.ps1; -rc tags are now marked as GitHub prereleases automatically.
+
+Assets: <https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.2>.
+
 ## [0.9.0-rc.1] - 2026-12-23
 
 First public release candidate (GitHub prerelease), built and published by the
