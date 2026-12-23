@@ -42,10 +42,10 @@
 | `wifi_scan` | — | — | `wifi_scan_started` → N×`wifi_scan_item` → `wifi_scan_done`（2.4G，按信号强→弱或由 App 排序） |
 | `wifi_connect` | `ssid` (str), `password` (str, 开放网络为空串) | — | `wifi_status`：`connecting` → `obtaining_ip` → `connected`（含 `ip`/`rssi`）或 `failed`（`reason`/`message`）；成功后 `state` |
 | `wifi_forget` | — | — | 清除 NVS Wi-Fi 凭据并断开当前网络主机；`state`（`wifi.provisioned=false`） |
-| `kbd_scan` | — | — | `kbd_scan_started` → N×`kbd_scan_item` → `kbd_scan_done`（同时输出 HID 与非 HID 候选，供界面标注） |
+| `kbd_scan` | — | — | `kbd_scan_started` → N×`kbd_scan_item` → `kbd_scan_done`（同时输出 HID 与非 HID 候选，供界面标注）；若后台恢复扫描正在进行则排队，窗口结束后立即执行，不返回 busy |
 | `kbd_connect` | `address` (str, `"C5:6C:8A:1F:20:9A"`), `name` (可选) | — | `kbd_status`：`connecting` → `connected`（`name`/`address`/`rssi`/`battery`）或 `failed`（`reason`: `timeout` / `not_hid` / `error`）；`state` |
-| `kbd_disconnect` | — | — | `kbd_status {phase:"disconnected"}` + `state` |
-| `kbd_forget` | — | — | 清 NVS 键盘记录 + `kbd_status {phase:"disconnected"}` + `state` |
+| `kbd_disconnect` | — | — | 断开并取消自动恢复意图（NVS `bt_auto=false`）+ `kbd_status {phase:"disconnected"}` + `state` |
+| `kbd_forget` | — | — | 清 NVS 键盘记录与自动恢复意图 + `kbd_status {phase:"disconnected"}` + `state` |
 | `host_scan` | — | — | `host_scan_started` → N×`host_scan_item`（UDP 37652 去重）→ `host_scan_done` |
 | `host_pair` | `host`, `port`, `psk`(64 hex), `name`(可选), `bus`(`virtual`/`usb`), `enc`(bool) | `{index, name, host, port}` | 已存在同 host:port 则更新 PSK、清除 `auth_failed`；表满（8 台）返回 `table_full`；`state` |
 | `host_connect` | `index` (0–7) | — | `host_status`：`connecting` → `connected`（`rtt_ms`）或 `auth_failed`；`state` |
@@ -92,11 +92,14 @@
 ```json
 {
   "device": {
-    "name": "wifihid-ctrl", "fw": "0.8.0-ctrl", "mac": "02:00:00:00:00:00",
+    "name": "wifihid-ctrl", "fw": "0.9.0-ctrl", "mac": "02:00:00:00:00:00",
     "ip": "192.168.2.244", "free_flash": 785680, "free_heap": 148512, "uptime": 3725
   },
   "wifi": {"provisioned": true, "connected": true, "ssid": "LabNet-2.4", "ip": "192.168.2.244", "rssi": -55, "phase": "connected"},
-  "keyboard": {"connected": true, "name": "B.O.W", "address": "C5:6C:8A:1F:20:9A", "rssi": -45, "battery": 86, "phase": "connected"},
+  "keyboard": {"connected": true, "name": "B.O.W", "address": "C5:6C:8A:1F:20:9A", "rssi": -45, "battery": 86, "phase": "connected",
+               "auto_reconnect": true,
+               "reconnect": {"state": "connected", "target": "C5:6C:8A:1F:20:9A", "attempts": 0, "backoff_ms": 0,
+                             "next_scan_in_ms": 0, "recovered": 2, "last_recovery_ms": 4200, "last_drop_reason": 19}},
   "active_host": 0,
   "hosts": [
     {"index": 0, "name": "BKL-AL20", "host": "192.168.2.125", "port": 37650, "bus": "virtual", "enc": true,
@@ -110,6 +113,11 @@
 字段约定：
 - `wifi.phase`：`unprovisioned` / `connecting` / `obtaining_ip` / `connected` / `failed`；`wifi.provisioned` 表示 NVS 中已有有效凭据（S2/S3 判定依据）。
 - `keyboard.phase`：`disconnected` / `connecting` / `connected` / `failed`。
+- `keyboard.auto_reconnect` 与 `keyboard.reconnect`：固件后台自动恢复状态，App 可忽略；
+  `state` 为 `idle` / `waiting` / `scanning` / `connecting` / `connected`，`last_drop_reason`
+  为 HCI/ATT 断连原因码（`0x13` 键盘主动休眠断开、`0x08` supervision timeout 等）。
+  `kbd_status` 额外可能出现 `phase:"reconnecting"`（后台扫描中），旧版 App 会忽略该未知
+  phase，四个既有 phase 语义不变。
 - `hosts[]`：仅已配对主机（槽位 `index` 0–7，删除后槽位可复用）；`active` 仅在 `connected` 且当前接收输入时为 true；`enc=false` 表示明文会话；`rtt_ms` 来自最近 PING/PONG，离线可为 `null`。
 - 未配对的发现结果不进 `hosts`，只在 `host_scan_item` 中推送；App 本地与已配对主机合并去重展示。
 
@@ -165,7 +173,7 @@ App                                         ESP32-C3
 2. **Bluedroid `esp_ble_gatts_send_indicate` 的瞬时拥塞（ESP_FAIL）**：`L2CA_CheckIsCongest` 在 GATT 操作后可能短时间内返回 congested。TX 任务对每片 Notify 最多重试 2 s（10 ms 间隔），仍失败才丢弃整帧并打印 `sendable=`；不以 `ESP_GATTS_CONGEST_EVT` 作为唯一门控（该标志只在有数据排队时被重新评估）。TX 队列满时 `wh_gatts_send_frame` 最多等待 1.5 s，避免 `kbd_scan_done` 等关键事件被丢弃。
 3. **快照差异推送去抖**：`ctrl_check_state()` 每 100 ms 构造“结构化快照”（不含 `uptime`、`free_heap` 与逐主机 `rtt_ms`）与上次发送内容比较；仅结构变化时推送完整 `state`。RTT 抖动不触发状态风暴，只有距上次状态 ≥ 4 s 且某在线主机 RTT 变化 ≥ 10 ms 时才补发一次快照。真实主机 RTT 由此稳定刷新且扫描/连接事件不会被 800 B 快照淹没。
 4. **Wi-Fi 状态机**：`WIFI_EVENT_STA_CONNECTED` 置 `WIFI_ASSOC_BIT` → `wifi_status obtaining_ip`；`GOT_IP` → `connected`；`STA_DISCONNECTED` 记录 reason：`201/210/211/212` → `ap_not_found`，`15/202/204/14` → `wrong_password`，12 s 未获取 IP → `timeout`；`wifi_connect` 先保存 NVS 再 `wifi_apply`；`wifi_forget` 擦除 NVS 凭据、断开 STA 并释放全部主机会话。`provisioned` 取自 NVS 凭据。
-5. **BLE 键盘分类**：IDF 5.4 的 `esp_hid_usage_from_appearance()` 恒返回 `GENERIC`，固件改用 BLE `appearance` 的 HID 类别（`0x03C0–0x03CF`，键盘 `0x03C1`、鼠标 `0x03C2` …）或 usage 为键盘/鼠标判定 `is_hid`；`bt_scan_slot_t` 增加 `rssi` / `is_hid`。`kbd_scan` 复用现有 `bt_start_scan`（独立任务 + 有界扫描），主循环在扫描结束后批量推送 `kbd_scan_item` 与 `kbd_scan_done`。`kbd_connect` 复用 `save_bt_target` + `bt_open_async`；非 HID 候选回 `kbd_status failed (not_hid)`；10 s 未连上回 `kbd_status failed (timeout)`；既有 15 s `bt_open` 看门狗保持不变（对端不回 GATTC open 时重启设备，Phase 7 既有保护）。
+5. **BLE 键盘分类**：IDF 5.4 的 `esp_hid_usage_from_appearance()` 恒返回 `GENERIC`，固件改用 BLE `appearance` 的 HID 类别（`0x03C0–0x03CF`，键盘 `0x03C1`、鼠标 `0x03C2` …）或 usage 为键盘/鼠标判定 `is_hid`；`bt_scan_slot_t` 增加 `rssi` / `is_hid`。`kbd_scan` 复用现有 `bt_start_scan`（独立任务 + 有界扫描），主循环在扫描结束后批量推送 `kbd_scan_item` 与 `kbd_scan_done`。`kbd_connect` 先用 bond 表解析 identity，再 `bt_connect_target`（`wh_link_arm` + `wh_link_begin_connect` + `bt_open_async`）；非 HID 候选回 `kbd_status failed (not_hid)`；10 s 未连上回 `kbd_status failed (timeout)`。原 15 s `bt_open` 重启看门狗已移除：挂起的 open 由 `wh_link` 的 45 s 超时放弃，迟到结果凭票据忽略；键盘休眠/断连后的后台恢复完全由 `wh_link` 状态机驱动（见 `docs/esp-ble-reconnect.md`）。
 6. **主机操作**：`host_pair` 用 `wh_hosts_upsert` + `wh_hosts_pair`（按 host:port 更新已有槽位、保留其它主机），`host_connect` 复用 `session_connect_host` 并通过新增的 `g_last_host_connect_err` 区分 `authentication failed` → `host_status auth_failed` 与其它错误 → `host_status error`；`use` 仅在目标已连接时成功（否则 `offline` / `auth_failed`），先 `release_active_inputs()` 再 `wh_hosts_use` + `save_hosts`；`host_delete` 调 `wh_hosts_remove`；`device_reboot` / `factory_reset` 先回 `result ok` 并等待约 200 ms 让 Notify 发出，再 `esp_restart()` / `nvs_flash_erase()` + 重启。
 7. **并发**：GATTS 回调（BTC 任务）只做拷贝/入队/响应；`ctrl_task`（栈 6144）只处理帧解析与 Wi-Fi/BLE 扫描（不触碰 `g_hosts`/`g_conns`）；`host_scan` 结果经 `s_ctrl_disc_q` 交给主循环 `wh_hosts_upsert` + 发事件；TX 任务栈 3072；发送的帧以堆分配 `gatts_tx_msg_t` 经队列传递（每帧 ≤ 2048 B）。
 

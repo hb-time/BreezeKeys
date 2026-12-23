@@ -212,7 +212,22 @@ wifi <2.4G SSID> <PASSWORD>   # 配网（仅 2.4 GHz；ESP32-C3 不支持 Classi
 pair 1 <PC 或手机 PSK>        # 保存主机 1
 use 1                         # 切换到主机 1；use 0 切回手机
 bt scan 4                     # 扫描 BLE 键盘
-bt open <index>               # 连接 BLE 键盘（如 B.O.W）
+bt open <index>               # 连接 BLE 键盘（如 B.O.W），并保存身份用于自动恢复
+bt auto on|off                # 查看 / 开关后台自动恢复
+bt disconnect                 # 断开并取消自动恢复意图（重启后仍保持关闭）
+bt forget                     # 忘记已保存键盘与自动恢复意图
+```
+
+**BLE 键盘休眠自动恢复**：`bt open` 成功后固件把 bonded identity（地址、地址类型、
+传输方式、名称、自动恢复开关）写入 NVS。键盘休眠、离开范围、ESP 重启后，固件按单一状态机
+`WAITING → SCANNING → CONNECTING → CONNECTED` 在后台以 3 s 扫描 + 2→15 s 退避寻找该身份，
+连接成功后清零计数。用户主动断开/忘记后不再自动连接；Wi-Fi → 目标主机链路独立恢复；
+BLE 断连时向目标发送全零报告释放卡键。设计与验收见
+[`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md)。
+
+```bash
+# 记录 3 分钟串口日志并汇总扫描间隔 / 匹配 / 恢复耗时 / 是否重启
+python tools/esp_reconnect_test.py --port COM3 --seconds 180 --log reconnect.log
 ```
 
 ### 4. 控制终端
@@ -309,8 +324,10 @@ BreezeKeys/
 |---|---|
 | [`docs/protocol-v1.md`](docs/protocol-v1.md) | Wire Protocol v1、会话状态机、超时、安全模型 |
 | [`docs/control-gatt.md`](docs/control-gatt.md) | `wifihid-ctrl` GATT 控制协议 v1 |
+| [`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md) | BLE 键盘休眠自动恢复：根因、状态机、日志与验收清单 |
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |
+| [`docs/verify-ble-reconnect.md`](docs/verify-ble-reconnect.md) | BLE 自动恢复的实测记录（225 项主机断言、真机日志、仍待人工按键的场景） |
 | [`docs/release.md`](docs/release.md) | 版本策略、CI/Release 产物、签名状态与发布检查清单 |
 | [`design/README.md`](design/README.md) | 品牌色表、Logo 用法、资产再生成步骤 |
 | [`AGENTS.md`](AGENTS.md) | 代码代理须知：不变量、构建/测试、提交规则 |

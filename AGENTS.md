@@ -33,6 +33,10 @@ those documents.
 - Authentication is HMAC-SHA256 with a 32-byte PSK; optional transport
   encryption is ChaCha20-Poly1305 with per-connection keys and strict sequence
   numbers (record header as AAD).
+- BLE keyboard (re)connection is **one** state machine in
+  `esp/src/core/wh_link.c`; `wh_esp_main.c` only performs the scans/opens it
+  asks for. Never add a second reconnect loop and never `esp_restart()` from a
+  connect/open timeout (a sleeping keyboard must not cause a reboot loop).
 - Desktop pointer input is coalesced/smoothed at 125 Hz; keyboard typematic
   repeat is 500 ms delay / 33 ms interval.
 - Windows tray/QR code is plain Win32 + GDI (no GUI framework); Linux tray is

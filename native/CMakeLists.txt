@@ -85,6 +85,7 @@ if(WIFI_HID_BUILD_TOOLS)
         ${WH_CORE_DIR}/wh_proto.c
         ${WH_CORE_DIR}/wh_disc.c
         ${WH_CORE_DIR}/wh_kbd.c
+        ${WH_CORE_DIR}/wh_link.c
         ${WH_CORE_DIR}/wh_client.c
     )
     target_include_directories(whcore PUBLIC ${WH_CORE_DIR})

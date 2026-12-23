@@ -5,6 +5,7 @@ idf_component_register(
         "core/wh_crypto.c"
         "core/wh_disc.c"
         "core/wh_kbd.c"
+        "core/wh_link.c"
         "core/wh_proto.c"
         "bt/esp_hid_gap.c"
         "ctrl/wh_gatts.c"

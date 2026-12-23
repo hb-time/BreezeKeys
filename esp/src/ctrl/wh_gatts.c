@@ -420,7 +420,9 @@ esp_err_t wh_gatts_init(const char *dev_name)
         ESP_LOGE(TAG, "out of memory");
         return ESP_ERR_NO_MEM;
     }
-    ok = xTaskCreate(gatts_tx_task, "wh_gatts_tx", 3072, NULL, 5, NULL);
+    /* 5120 B: large (~1 KB) state snapshots + Bluedroid's notify path exceed the
+     * old 3072 B stack (observed "Stack protection fault" in wh_gatts_tx). */
+    ok = xTaskCreate(gatts_tx_task, "wh_gatts_tx", 5120, NULL, 5, NULL);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "failed to create TX task");
         return ESP_ERR_NO_MEM;

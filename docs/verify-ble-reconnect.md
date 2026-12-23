@@ -1,0 +1,281 @@
+# BLE 键盘自动恢复：验证记录（ESP32-C3 0.9.0）
+
+设计与状态机见 [`esp-ble-reconnect.md`](esp-ble-reconnect.md)。本文只记录**实际执行过的
+命令与结果**，并明确区分“已真机验证”与“仍需要人工按键才能完成”的部分。
+
+## 1. 环境
+
+| 项 | 值 |
+| --- | --- |
+| 板卡 | ESP32-C3-DevKitM-1（原生 USB Serial/JTAG，`COM3`，`USB VID:PID=303A:1001`，4 MB flash，chip rev v0.4） |
+| 固件 | `env:esp32c3`，ESP-IDF 5.4，`CONFIG_WH_FW_VERSION="0.9.0"` |
+| 键盘 | B.O.W BLE HID 键盘/触控板（已在 ESP NVS 中配对，public + bonded；下文的 MAC 均已脱敏） |
+| 控制端 | HUAWEI BKL-AL20（Android 10 / EMUI 10，`farmer-3:5555`），`com.codingme.wifihid.control` |
+| 目标主机 | PC-Target `192.168.2.204:37650`（ChaCha20-Poly1305） |
+| 日期 | 2026-12-23 |
+
+## 2. 构建与单元测试
+
+### 2.1 固件
+
+```text
+$ cd esp && pio run -e esp32c3
+RAM:   [==        ]  18.1% (used 59224 bytes from 327680 bytes)
+Flash: [=======   ]  65.9% (used 1338274 bytes from 2031616 bytes)
+========================= [SUCCESS] Took 9.87 seconds =========================
+```
+
+烧录（COM3；首次尝试偶发 `The chip stopped responding`，复位后重试成功，Phase 7 记录的
+原生 USB-JTAG 行为）：
+
+```text
+$ pio run -e esp32c3 -t upload --upload-port COM3
+Wrote 1338274 bytes ... Hash of data verified.
+========================= [SUCCESS] Took 23.01 seconds =========================
+```
+
+### 2.2 主机单元测试（`wh_link` + 既有 core）
+
+```text
+$ cmake -S native -B /tmp/bk-core-build -DWIFI_HID_BUILD_TOOLS=ON -DCMAKE_BUILD_TYPE=Release
+$ cmake --build /tmp/bk-core-build -j 4
+$ /tmp/bk-core-build/wh_core_tests
+[wh_core_tests] portable ESP controller core tests
+[wh_core_tests] checks=225 failures=0
+[wh_core_tests] PASS: 225 checks
+
+$ ctest --test-dir /tmp/bk-core-build --output-on-failure
+1/2 Test #1: uhid_proto_tests ... Passed
+2/2 Test #2: wh_core_tests .... Passed
+100% tests passed, 0 tests failed out of 2
+```
+
+新增 7 组 `wh_link` 场景：立即扫描/退避边界、退避封顶（20 次 miss 仍每周期只扫描一次）、
+open 失败与迟到票据、45 s 超时、断连/用户取消/重新 arm、身份替换与扫描看门狗、手动连接
+票据。计数均为 225 次断言，0 失败。
+
+## 3. 真机：后台恢复扫描（键盘休眠/不在范围内）
+
+记录 180 s（`tools/esp_reconnect_test.py --port COM3 --seconds 180`）：
+
+```text
+=== auto-recovery acceptance summary ===
+window: 180.0 s, console lines: 655
+MCU boots observed: 1 (boot at start)
+recovery scans: 12
+scan gaps (s): 5.52, 7.50, 11.66, 18.52, 18.54, 18.54, 18.50, 18.60, 18.45, 18.55, 18.56
+identity matches: 0
+link drops: 0
+failed connect attempts: 0
+auto recoveries: 0
+Guru Meditation: 0
+```
+
+解释：
+
+- 每个周期 = 3 s 扫描 + 退避。前三次 5.5/7.5/11.7 s 反映 2/4/8 s 指数退避；
+  之后稳定在约 18.5 s（3 s 扫描 + 15 s 封顶退避），即 **约 16% 的 BLE 扫描占空比**，
+  连接成功后为 0%。
+- 只有启动时的一次复位，没有重启循环，也没有 `esp_restart()`。
+- 键盘当时处于休眠/未广播（`identity match=no`），固件保持低频等待，符合设计。
+
+`status` 现场输出（同一固件，计数字段随运行时间变化）：
+
+```text
+[status] bluetooth: ready (BLE), keyboard=disconnected
+[status] ble link: state=waiting auto=on target=dd:77:54:xx:xx:01 type=0 transport=1
+         attempts=0 backoff=15000 ms next_scan=... recovered=0 bonds=10
+[status] ble identity: target is bonded -> identity dd:77:54:xx:xx:01 type=0 (RPA-resolution safe)
+[status] ble recovery scan overhead: N window(s), N*3000 ms radio while idle
+```
+
+## 4. 真机：ESP 重启后自动恢复意图
+
+每次串口/上电复位的启动日志都会出现：
+
+```text
+[bt] auto-recovery armed after boot for dd:77:54:xx:xx:01 name="B.O.W" (no app needed)
+[bt] recovery scan #1 (3 s window, backoff=0 ms, ...)
+```
+
+即重启后**不需要 App**，固件立即读取 NVS 身份并开始后台扫描。旧版行为是打印
+“run bt scan then bt open”，两者对比见 `docs/esp-ble-reconnect.md` §1。
+
+## 4.1 真机：断链后自动恢复完成（无需控制 App）
+
+2026-12-23 20:52（固件 0.9.0，`tools/esp_reconnect_test.py --seconds 60`，日志中的键盘
+MAC 已脱敏）。ESP 复位导致键盘断链，控制 App 未发送任何 `kbd_connect`：
+
+```text
+  0.68 [bt] auto-recovery armed after boot for dd:77:54:xx:xx:03 name="B.O.W" (no app needed)
+ 19.71 [bt] recovery scan done: 16 device(s), identity match=yes
+ 19.71 [bt] recovery scan result: 16 device(s), identity match=yes
+ 19.71 [bt] recovery: matching identity found -> connect attempt 1
+ 25.38 [bt] keyboard connected: B.O.W
+ 25.38 [bt] link identity stored: dd:77:54:xx:xx:03 type=0 transport=1 bond=yes auto=on
+ 25.38 [bt] auto-recovery complete in 24698 ms (1 attempt(s), 3 scan window(s), boot/arm recovery)
+ 25.49 [ctrl] keyboard connected: B.O.W
+```
+
+同时刻的汇总：
+
+```text
+window: 60.0 s
+MCU boots observed: 1
+crashes/panics observed: 0
+recovery scans: 3
+identity matches: 2
+failed connect attempts: 0
+auto recoveries: 1 ['25.38 s / 24698 ms']
+```
+
+解读：
+
+- **重启 → 自动恢复输入耗时 24.7 s**（启动 0.7 s 内 arm；19.7 s 首次扫描命中；
+  5.7 s 完成 GATT 连接/配对）。这段耗时主要是等待键盘在 ESP 复位后重新广播 + 3 s
+  扫描窗口节奏，不是固定延迟。
+- 全程没有 `[ctrl] kbd_connect`，即 **App 未参与**；固件自己扫描、按地址身份匹配、
+  发起连接并把 identity 写回 NVS。
+- 同一路径适用于键盘休眠/离开范围触发的 `ESP_HIDH_CLOSE_EVENT`（1 s 宽限后开始扫描），
+  只是本轮触发源是 ESP 复位而非键盘睡眠。
+
+## 5. 真机：控制 App 兼容性
+
+### 5.1 既有扫描/连接/断开流程
+
+- App 键盘页“开始扫描”产生 `kbd_scan` → 固件 5 s 扫描 → App 收到 23 个候选（含
+  `B.O.W DD:77:54:XX:XX:01`），日志 `[bt] scan done: 23 device(s)` + `[ctrl] kbd_scan done`。
+- 点击候选“连接”后：`[bt] identity: scan=..., bond=yes, using ...` → `[bt] kbd_connect
+  ... (auto-recovery armed)`。非 HID 候选仍显示“不支持”。
+- 四个既有 `keyboard.phase` 语义未变；后台扫描时额外发送 `kbd_status phase:"reconnecting"`，
+  旧 App 忽略未知 phase。
+- 连接成功后 App 显示 `已连接 · B.O.W`、`断开`/`忘记`/`重新配对`，并提示
+  “B.O.W 每次重新进入 BLE 配对模式后地址都会变化”，与固件的改名提示一致。
+
+### 5.2 后台恢复扫描期间点“扫描”不报错（新）
+
+连续点击扫描，命中后台窗口时：
+
+```text
+60.52 [ctrl] kbd_scan queued behind the auto-recovery window
+62.55 [bt] recovery scan done: 20 device(s), identity match=no
+62.55 [bt] queued user kbd_scan started after the recovery window
+68.12 [bt] scan done: 21 device(s); use "bt open <idx>"
+68.12 [ctrl] kbd_scan done: 21 device(s)
+```
+
+App 未出现 `busy` 错误，也未触发 12 s 命令超时；用户扫描在恢复窗口结束后立即执行。
+
+## 6. 真机：用户主动断开取消自动恢复（且跨重启保持）
+
+```text
+$ python tools/esp_serial.py --port COM3 --cmd "bt disconnect" --cmd "status" --cmd "reboot"
+[bt] disconnected; auto-recovery cancelled (bt auto on to re-arm)
+[status] ble link: state=idle auto=off ... next_scan=0 ms
+# 重启后：
+[bt] auto-recovery off (user disconnected/forgot it); use "bt auto on" or "bt scan" + "bt open <idx>"
+```
+
+再次执行 `bt auto on` 后恢复 `state=waiting auto=on` 并继续扫描，说明意图持久化与
+“用户主动操作优先”都生效。
+
+## 7. 验收中发现并修复的控制链路崩溃
+
+首轮 5 分钟空闲监控（手机 App 已连接）出现周期约 63 s 的崩溃：
+
+```text
+Guru Meditation Error: Core 0 panic'ed (Stack protection fault).
+Detected in task "wh_gatts_tx" at 0x403801de
+Stack pointer: 0x3fc9ef20
+```
+
+同时串口每秒出现多条 `wh-gatts: frame len=1027/1028 sent in ... retries=155`。
+根因：新增的 `reconnect.next_scan_in_ms` 每 100 ms 变化，使 `ctrl_check_state()` 的结构化
+快照持续“变化”，向手机推送 1 KB `state` 帧，最终打穿 3072 B 的 TX 任务栈。
+
+修复（见 `docs/esp-ble-reconnect.md` §6.0）：
+
+- `next_scan_in_ms` 仅在真实快照中出现，比较快照固定为 0；
+- `wh_gatts_tx` 栈 3072 → 5120 B。
+
+修复后复测 180 s + 90 s：`boots=1`、`crashes=0`、无 `Guru Meditation`，帧数量恢复正常：
+
+```text
+window: 180.0 s, console lines: 655
+MCU boots observed: 1
+recovery scans: 12
+...
+```
+
+## 8. 验收状态：已验证 / 仍需人工按键
+
+### 8.1 已在本轮真机验证
+
+| 场景 | 证据 |
+| --- | --- |
+| ESP 复位/上电后自动恢复（无需 App） | §4.1：24.7 s 内扫描命中并连接，全程无 `kbd_connect` |
+| 键盘休眠/离开范围后的后台扫描节奏 | §3：3 s 窗口，2→15 s 退避，稳定 18.5 s 周期；10 分钟 33 次扫描无重启/崩溃 |
+| 断链后释放卡键（代码路径） | `ESP_HIDH_CLOSE_EVENT` 置标志，主循环调用 `release_active_inputs()` 发全零键/鼠标报告（既有逻辑，见 §4 代码） |
+| 用户主动断开取消自动恢复，且跨重启保持 | §6：`bt disconnect` → `auto=off` → `reboot` 后仍关闭 |
+| 控制 App 扫描/连接/断开兼容；恢复窗口内点扫描排队 | §5：`kbd_scan queued...` → `queued user kbd_scan started` → `kbd_scan_done`，无 busy/超时 |
+| 同名不同地址不自动连接，提示重新配对 | §8.2（B.O.W 地址变化日志） |
+| 控制链路稳定性（无 `wh_gatts_tx` 崩溃） | §7 + 180/600 s 监控 `crashes=0` |
+
+### 8.2 仍需一次物理按键/触摸
+
+以下场景的固件路径与 §4.1 相同（同一个 `wh_link` 状态机），但触发源必须由键盘产生；本轮
+没有在键盘睡眠后手动按键，因此**不宣称**这些场景已真机通过：
+
+| # | 场景 | 判定标准 |
+| --- | --- | --- |
+| 1 | 键盘休眠（同一地址）→ 按键/触摸唤醒 | 串口 `link drop handled` → `identity match=yes` → `auto-recovery complete in N ms`，无需 App |
+| 2 | 按住键时断连 | 目标立即收到全零报告，无粘键；重连后不重放旧报告 |
+| 3 | 多轮快速断连 | 10 轮后 `attempts/backoff` 正常，无死锁/重启 |
+| 4 | 首次按键是否送达 | 记录唤醒到恢复输入的耗时；明确“唤醒键本身可能丢失” |
+
+> 首次按键说明：BLE 键盘睡眠时不再广播，ESP 无法捕获“唤醒它的那一次按键”。恢复成功后
+> 通常从下一键开始可用；固件用 1 s 宽限 + 3 s 扫描窗口尽量缩短这段空窗。
+
+### 观察到的 B.O.W 地址行为（2026-12-23）
+
+空闲监控（600 s）在 uptime 456 s 记录到键盘唤醒：
+
+```text
+456.84 [bt] scan[13] BLE dd:77:54:xx:xx:02 name="B.O.W" rssi=-62
+456.84 [bt] recovery scan done: 16 device(s), identity match=no
+456.84 [bt] recovery: no usable identity in this window; waiting (state=waiting, backoff=15000 ms)
+460.44 [bt] identity: scan=dd:77:54:xx:xx:02 type=0, bond=no, using dd:77:54:xx:xx:02 type=0
+460.44 [ctrl] kbd_connect DD:77:54:XX:XX:02 "B.O.W" (auto-recovery armed)
+465.77 [bt] keyboard connected: B.O.W
+465.77 [bt] link identity stored: dd:77:54:xx:xx:02 type=0 transport=1 bond=yes auto=on
+```
+
+此时 NVS 里保存的身份是上一次配对的 `dd:77:54:xx:xx:01`（bonded）。键盘以**新的 public
+地址** `dd:77:54:xx:xx:02` 出现且没有 bond，因此身份匹配正确地拒绝自动连接（不按名称
+“B.O.W”或 RSSI 猜测陌生设备）；随后由控制 App 手动 `kbd_connect` 完成重新配对，并把新
+身份写入 NVS（下次开机日志：`auto-recovery armed after boot for dd:77:54:xx:xx:02`）。
+
+固件会对这种“同名但地址不同”的情况输出一行提示，仍然不会自动连接：
+
+```text
+[bt] recovery: named candidate "B.O.W" at dd:77:54:xx:xx:02 but the stored identity differs;
+     manual re-pair required (no auto-connect)
+```
+
+结论：
+
+- **同一会话内的休眠 → 唤醒**（地址不变）由固件自动恢复，这是本次修复的目标场景；
+- **B.O.W 断电/重新配对会更换 public 地址**，此时只能重新配对（App `kbd_scan` +
+  `kbd_connect`，或串口 `bt scan` + `bt open`）。这是设备固件行为，不是 ESP 能可靠推断的
+  身份；按需求，禁止仅凭名称/RSSI 自动连接。
+
+复现命令：
+
+```bash
+python tools/esp_reconnect_test.py --port COM3 --seconds 180 --log reconnect.log
+```
+
+在键盘上切换到 ESP 信道并按任意键，日志应出现 `identity match=yes` 与
+`auto-recovery complete`。若键盘每次配对都会更换地址（BOW 早期配对记录的现象），
+`status` 会显示 `ble identity: ... no bond entry`，此时需要先 `bt scan` + `bt open`
+重新配对一次，之后恢复才会命中。

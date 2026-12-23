@@ -20,6 +20,7 @@
 #include "wh_crypto.h"
 #include "wh_disc.h"
 #include "wh_kbd.h"
+#include "wh_link.h"
 #include "wh_proto.h"
 
 static int g_checks = 0;
@@ -661,6 +662,258 @@ static void test_client_sessions(void)
     run_session_case(true, MOCK_SKIP_SEQ, "encrypted sequence gap rejected");
 }
 
+/*
+ * Host tests for the BLE keyboard link supervisor (wh_link.c).
+ *
+ * These mirror the firmware's real transitions with a fake clock: no radio is
+ * touched, so every backoff/timeout boundary is checked deterministically.
+ */
+static wh_link_target_t make_target(uint8_t last_byte)
+{
+    wh_link_target_t t;
+
+    memset(&t, 0, sizeof(t));
+    t.valid = true;
+    t.bda[5] = last_byte;
+    t.addr_type = 0;
+    t.transport = 2; /* BLE */
+    snprintf(t.name, sizeof(t.name), "test-keyboard");
+    return t;
+}
+
+static void test_link_basic_recovery(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x11);
+    uint32_t seq = 0;
+    uint64_t now = 0;
+
+    wh_link_init(&l);
+    CHECK(!wh_link_auto_enabled(&l), "fresh link has no auto intent");
+    wh_link_arm(&l, &t, now);
+    CHECK(wh_link_auto_enabled(&l), "arm enables auto intent");
+    CHECK(l.state == WH_LINK_WAITING, "arm enters WAITING");
+
+    CHECK(wh_link_tick(&l, now) == WH_LINK_ACT_SCAN, "immediate first recovery scan");
+    CHECK(l.state == WH_LINK_SCANNING, "tick enters SCANNING");
+    wh_link_on_scan_begin(&l, now + 10);
+    CHECK(!wh_link_on_scan_result(&l, now + 2000, false, &seq), "miss issues no ticket");
+    CHECK(l.state == WH_LINK_WAITING, "miss returns to WAITING");
+    CHECK(l.fails == 1, "miss counted");
+    CHECK(l.backoff_ms == 2000, "first backoff is 2 s");
+    CHECK(wh_link_tick(&l, now + 3999) == WH_LINK_ACT_NONE, "no scan before the deadline");
+    CHECK(wh_link_tick(&l, now + 4000) == WH_LINK_ACT_SCAN, "scan at the deadline");
+
+    CHECK(wh_link_on_scan_result(&l, now + 6000, true, &seq), "match issues a ticket");
+    CHECK(l.state == WH_LINK_CONNECTING, "match enters CONNECTING");
+    CHECK(seq == 1, "first ticket is 1");
+    CHECK(wh_link_tick(&l, now + 6001) == WH_LINK_ACT_NONE, "no scan while connecting");
+
+    wh_link_on_connect_begin(&l, now + 6005, seq, true);
+    wh_link_on_connect_result(&l, now + 6500, seq, true);
+    CHECK(l.state == WH_LINK_CONNECTED, "open ok -> CONNECTED");
+    CHECK(l.attempts == 0 && l.fails == 0 && l.backoff_ms == 0, "success resets counters");
+    CHECK(l.recovered == 1, "successful automatic recovery counted");
+    CHECK(l.last_recovery_attempts == 1, "recovery used one attempt");
+    CHECK(l.last_recovery_ms == 6500, "latency measured from arm (boot path)");
+    CHECK(wh_link_auto_enabled(&l), "auto intent survives a successful connection");
+    CHECK(wh_link_tick(&l, now + 100000) == WH_LINK_ACT_NONE, "no scanning while connected");
+}
+
+static void test_link_backoff_cap(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x22);
+    uint64_t now = 0;
+    uint32_t seq = 0;
+
+    wh_link_init(&l);
+    wh_link_arm(&l, &t, now);
+    for (int i = 0; i < 20; i++) {
+        CHECK(wh_link_tick(&l, now) == WH_LINK_ACT_SCAN, "scan window in the waiting cycle");
+        (void)wh_link_on_scan_result(&l, now + 3000, false, &seq);
+        now += 3000 + l.backoff_ms;
+    }
+    CHECK(l.fails == 20, "twenty misses counted");
+    CHECK(l.backoff_ms == WH_LINK_BACKOFF_CAP_MS, "backoff saturates at the cap");
+    CHECK(l.scan_windows == 20, "one scan per cycle, never a busy loop");
+    CHECK(l.scan_radio_ms == 20ull * WH_LINK_SCAN_SECONDS * 1000u,
+          "radio duty tracked (3 s per cycle)");
+    CHECK(wh_link_tick(&l, now - 1) == WH_LINK_ACT_NONE, "no scan before the 30 s gap");
+}
+
+static void test_link_open_failure_and_stale_result(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x33);
+    uint64_t now = 0;
+    uint32_t seq = 0;
+    uint32_t first;
+
+    wh_link_init(&l);
+    wh_link_arm(&l, &t, now);
+    (void)wh_link_tick(&l, now);
+    CHECK(wh_link_on_scan_result(&l, now + 3000, true, &seq), "match -> ticket");
+    first = seq;
+    wh_link_on_connect_result(&l, now + 3000 + WH_LINK_OPEN_TIMEOUT_MS, first, false);
+    CHECK(l.state == WH_LINK_WAITING, "failed open returns to WAITING");
+    CHECK(l.fails == 1, "failed open counted");
+    CHECK(l.backoff_ms == 2000, "failed open backs off 2 s");
+
+    /* A late result for the abandoned attempt must not touch the state. */
+    now += 3000 + WH_LINK_OPEN_TIMEOUT_MS + 2000; /* failure deadline + backoff */
+    CHECK(wh_link_tick(&l, now) == WH_LINK_ACT_SCAN, "new scan after the backoff");
+    CHECK(wh_link_on_scan_result(&l, now + 3000, true, &seq), "second ticket");
+    CHECK(seq == first + 1, "tickets increase monotonically");
+    wh_link_on_connect_result(&l, now + 3100, first, true);
+    CHECK(l.state == WH_LINK_CONNECTING, "stale success ignored");
+    wh_link_on_connect_result(&l, now + 3200, seq, true);
+    CHECK(l.state == WH_LINK_CONNECTED, "current ticket accepted");
+    CHECK(l.recovered == 1, "only one recovery counted");
+}
+
+static void test_link_connect_timeout(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x44);
+    uint64_t now = 0;
+    uint32_t seq = 0;
+
+    wh_link_init(&l);
+    wh_link_arm(&l, &t, now);
+    (void)wh_link_tick(&l, now);
+    CHECK(wh_link_on_scan_result(&l, now, true, &seq), "match -> ticket");
+    CHECK(wh_link_tick(&l, now + WH_LINK_OPEN_TIMEOUT_MS - 1) == WH_LINK_ACT_NONE,
+          "attempt still within its budget");
+    CHECK(l.state == WH_LINK_CONNECTING, "still connecting before the timeout");
+    CHECK(wh_link_tick(&l, now + WH_LINK_OPEN_TIMEOUT_MS) == WH_LINK_ACT_NONE,
+          "timeout does not start a scan in the same tick");
+    CHECK(l.state == WH_LINK_WAITING, "hung attempt abandoned at 45 s");
+    CHECK(l.fails == 1, "hung attempt counted as a failure");
+    CHECK(l.backoff_ms == 2000, "hung attempt backs off");
+    wh_link_on_connect_result(&l, now + WH_LINK_OPEN_TIMEOUT_MS + 500, seq, true);
+    CHECK(l.state == WH_LINK_WAITING, "late open result after timeout ignored");
+}
+
+static void test_link_disconnect_and_user_cancel(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x55);
+    uint64_t now = 1000;
+    uint32_t seq = 0;
+
+    wh_link_init(&l);
+    wh_link_arm(&l, &t, now);
+    wh_link_mark_connected(&l, now + 1000, NULL);
+    CHECK(l.state == WH_LINK_CONNECTED, "manual connect -> CONNECTED");
+    CHECK(l.attempts == 0, "manual connect is not an auto attempt");
+    CHECK(l.recovered == 0, "manual connect is not a recovery");
+
+    wh_link_mark_disconnected(&l, now + 5000, 0x13);
+    CHECK(l.state == WH_LINK_WAITING, "drop with intent -> WAITING");
+    CHECK(l.last_disconnect_reason == 0x13, "drop reason recorded");
+    CHECK(l.fails == 0, "a drop is not a failure");
+    CHECK(wh_link_tick(&l, now + 5000 + WH_LINK_FIRST_DELAY_MS - 1) == WH_LINK_ACT_NONE,
+          "1 s grace after the drop");
+    CHECK(wh_link_tick(&l, now + 5000 + WH_LINK_FIRST_DELAY_MS) == WH_LINK_ACT_SCAN,
+          "scan right after the grace period");
+    CHECK(wh_link_on_scan_result(&l, now + 6500, true, &seq), "match -> ticket");
+    wh_link_on_connect_result(&l, now + 9000, seq, true);
+    CHECK(l.state == WH_LINK_CONNECTED, "drop recovered");
+    CHECK(l.last_recovery_ms == 4000, "drop -> restored input latency measured");
+    CHECK(l.last_recovery_attempts == 1, "one attempt for this recovery");
+
+    wh_link_mark_disconnected(&l, now + 12000, 0x08);
+    wh_link_disarm(&l);
+    CHECK(!wh_link_auto_enabled(&l), "disarm drops the intent");
+    CHECK(l.state == WH_LINK_IDLE, "disarm while waiting -> IDLE");
+    CHECK(wh_link_tick(&l, now + 3600000) == WH_LINK_ACT_NONE, "no scan after disarm");
+
+    /* A user-initiated close while connected also lands in IDLE. */
+    wh_link_init(&l);
+    wh_link_set_target(&l, &t);
+    wh_link_mark_connected(&l, now, NULL);
+    wh_link_mark_disconnected(&l, now + 500, 0x16);
+    CHECK(l.state == WH_LINK_IDLE, "close without intent -> IDLE");
+    CHECK(!wh_link_auto_enabled(&l), "no intent after a user close");
+
+    /* A later manual connect re-arms recovery. */
+    wh_link_arm(&l, &t, now + 1000);
+    CHECK(l.state == WH_LINK_WAITING, "manual connect re-arms");
+    wh_link_mark_connected(&l, now + 2000, NULL);
+    wh_link_mark_disconnected(&l, now + 9000, 0x08);
+    CHECK(l.state == WH_LINK_WAITING, "drop after manual connect auto-recovers");
+}
+
+static void test_link_identity_and_wedge_guards(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x66);
+    wh_link_target_t id = make_target(0x99);
+    uint64_t now = 0;
+
+    wh_link_init(&l);
+    CHECK(!wh_link_auto_enabled(&l) && l.state == WH_LINK_IDLE, "no target, no intent");
+    wh_link_arm(&l, NULL, now);
+    CHECK(!wh_link_auto_enabled(&l), "arm without a target stays idle");
+
+    wh_link_arm(&l, &t, now);
+    (void)wh_link_tick(&l, now);
+    /* The stack reported a bonded identity (RPA resolution) on open. */
+    wh_link_mark_connected(&l, now + 4000, &id);
+    CHECK(memcmp(l.target.bda, id.bda, 6) == 0, "identity bytes replace the address");
+    CHECK(l.recovered == 0, "no auto attempt -> no recovery counter");
+    CHECK(strcmp(wh_link_state_str(l.state), "connected") == 0, "state string");
+
+    /* Stuck scan: the owner never reported a result. */
+    wh_link_mark_disconnected(&l, now + 5000, 0x3E);
+    CHECK(wh_link_tick(&l, now + 5000 + WH_LINK_FIRST_DELAY_MS) == WH_LINK_ACT_SCAN,
+          "recovery scan started");
+    CHECK(wh_link_tick(&l, now + 5000 + WH_LINK_FIRST_DELAY_MS + 4700) == WH_LINK_ACT_NONE,
+          "wedged scan counted as a miss");
+    CHECK(l.state == WH_LINK_WAITING && l.fails == 1, "policy unblocked after the wedge");
+    CHECK(l.scan_windows == 2, "one scan per recovery cycle (arm + drop)");
+
+    /* Rapid drops never overflow the counters. */
+    wh_link_init(&l);
+    wh_link_arm(&l, &t, 0);
+    for (uint32_t i = 0; i < 5000; i++) {
+        wh_link_mark_connected(&l, (uint64_t)i * 10u, NULL);
+        wh_link_mark_disconnected(&l, (uint64_t)i * 10u + 5u, 0x08);
+    }
+    CHECK(wh_link_auto_enabled(&l), "intent survives rapid drop cycles");
+    CHECK(l.fails == 0 && l.attempts == 0, "drop cycles never inflate counters");
+    CHECK(l.state == WH_LINK_WAITING, "ends in WAITING");
+}
+
+
+static void test_link_manual_connect_ticket(void)
+{
+    wh_link_t l;
+    wh_link_target_t t = make_target(0x77);
+    uint64_t now = 0;
+    uint32_t seq;
+
+    wh_link_init(&l);
+    CHECK(wh_link_begin_connect(&l, now, false) == 0, "no target -> no ticket");
+
+    wh_link_arm(&l, &t, now);
+    seq = wh_link_begin_connect(&l, now + 10, false);
+    CHECK(seq != 0, "manual connect issues a ticket");
+    CHECK(l.state == WH_LINK_CONNECTING, "manual connect enters CONNECTING");
+    CHECK(l.attempts == 0, "manual connect is not an auto attempt");
+    CHECK(wh_link_tick(&l, now + 10 + WH_LINK_OPEN_TIMEOUT_MS) == WH_LINK_ACT_NONE,
+          "manual open is bounded by the same timeout");
+    CHECK(l.state == WH_LINK_WAITING, "manual timeout returns to WAITING");
+    CHECK(l.fails == 1, "manual timeout counts as a failure");
+
+    seq = wh_link_begin_connect(&l, now + 20, false);
+    CHECK(seq != 0, "new ticket after the timeout");
+    CHECK(wh_link_on_connect_result(&l, now + 1000, seq, true), "manual result accepted");
+    CHECK(l.state == WH_LINK_CONNECTED, "manual connect -> CONNECTED");
+    CHECK(l.recovered == 0, "manual connect is not counted as recovery");
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -671,6 +924,13 @@ int main(void)
     test_hosts();
     test_kbd();
     test_client_sessions();
+    test_link_basic_recovery();
+    test_link_backoff_cap();
+    test_link_open_failure_and_stale_result();
+    test_link_connect_timeout();
+    test_link_disconnect_and_user_cancel();
+    test_link_identity_and_wedge_guards();
+    test_link_manual_connect_ticket();
     printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
     if (g_failures == 0) {
         printf("[wh_core_tests] PASS: %d checks\n", g_checks);

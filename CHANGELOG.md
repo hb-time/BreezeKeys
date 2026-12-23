@@ -7,6 +7,40 @@ are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- **ESP32-C3 BLE keyboard auto-recovery.** A paired BLE HID keyboard that went to
+  sleep (or dropped, left range, or lost its ESP link after a reboot) is now
+  reconnected by the firmware itself: one state machine
+  (`WH_LINK_IDLE → WAITING → SCANNING → CONNECTING → CONNECTED`) scans for the
+  stored bonded identity in short 3 s windows with 2→15 s exponential backoff,
+  resetting on success. No control-app involvement is required.
+- Removed the 15 s `esp_restart()` from the BLE open path; a sleeping keyboard can
+  no longer trigger a reboot loop. A hung open attempt is abandoned after 45 s and
+  late results are discarded by ticket.
+- Persist the keyboard identity (bonded address, address type, transport, name)
+  and the auto-recovery intent in NVS; user disconnect/forget cancels the intent
+  (survives reboot), user connect re-arms it.
+- Sending all-zero HID reports to the active target on BLE drop so held keys or
+  mouse buttons cannot stick, without replaying old reports after reconnect.
+- Bridge scan results now retain the paired keyboard even when the 32-entry table
+  is full; a control-app scan requested during a background recovery window is
+  queued instead of rejected as `busy`.
+- New `status` link diagnostics and `get_state` `keyboard.auto_reconnect` /
+  `keyboard.reconnect` fields; `tools/esp_reconnect_test.py` logs and summarizes
+  scan gaps, identity matches, recovery latency and reboots. See
+  [`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md).
+- Control-link stability: the recovery countdown is excluded from the structural
+  state snapshot (a 1 KB `state` frame was being emitted every 100 ms while the
+  keyboard was away), and the GATT TX task stack was raised from 3072 to 5120 B
+  after a `wh_gatts_tx` stack-protection panic under that flood.
+
+### Changed
+
+- ESP firmware version string is now `0.9.0`.
+
 ## [0.9.0-rc.3] - 2026-12-23
 
 Control-terminal icon release candidate.

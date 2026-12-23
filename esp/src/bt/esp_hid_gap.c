@@ -1130,7 +1130,10 @@ esp_err_t wh_ble_scan_bounded(uint32_t seconds, size_t *num_results,
     (void)xSemaphoreTake(ble_hidh_cb_semaphore, pdMS_TO_TICKS(1500));
     (void)xSemaphoreTake(ble_hidh_cb_semaphore, 0);
 
-    ret = esp_ble_gap_start_scanning(seconds);
+    /* Let the stack auto-stop one second after our software stop, so
+     * esp_ble_gap_stop_scanning() never races the scan-complete event and
+     * spams "BTM_BleScan scan not active" errors. */
+    ret = esp_ble_gap_start_scanning(seconds + 1);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "esp_ble_gap_start_scanning failed: %d", ret);
         return ret;

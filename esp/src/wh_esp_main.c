@@ -12,7 +12,10 @@
  *     use <idx>            release keys and switch to that host
  *     status               Wi-Fi / Bluetooth / session / RTT summary
  *     bt scan [sec]        scan for Bluetooth LE HID keyboards
- *     bt open <idx>        connect to a scanned keyboard (auto-reconnects later)
+ *     bt open <idx>        pair/connect a scanned keyboard and persist its identity
+ *                          (ble link auto-recovers after sleep/drop/reboot)
+ *     bt auto [on|off]     enable/disable background auto-recovery
+ *     bt disconnect        disconnect and cancel auto-recovery
  *     key <hex16>          send a raw 8-byte boot keyboard report (debug)
  *     ping                 send a PING and wait for PONG
  *     help
@@ -68,6 +71,7 @@
 #include "wh_crypto.h"
 #include "wh_disc.h"
 #include "wh_kbd.h"
+#include "wh_link.h"
 
 #include "esp_hid_gap.h"
 
@@ -86,7 +90,7 @@
 #define KEEPALIVE_MS 250
 #define RECONNECT_MS 2000
 #define BT_RETRY_MS 10000
-#define BT_SCAN_MAX 24
+#define BT_SCAN_MAX 32
 
 uint64_t wh_port_now_ms(void)
 {
@@ -284,7 +288,8 @@ static bool load_wifi_creds(char *ssid, size_t ssid_cap, char *pass, size_t pass
     return ok;
 }
 
-static void save_bt_target(const uint8_t bda[6], uint8_t transport, uint8_t addr_type)
+static void save_bt_target(const uint8_t bda[6], uint8_t transport, uint8_t addr_type,
+                           const char *name)
 {
     nvs_handle_t nvs;
 
@@ -294,11 +299,35 @@ static void save_bt_target(const uint8_t bda[6], uint8_t transport, uint8_t addr
     (void)nvs_set_blob(nvs, "bt_bda", bda, 6);
     (void)nvs_set_u8(nvs, "bt_tr", transport);
     (void)nvs_set_u8(nvs, "bt_at", addr_type);
+    if (name != NULL && name[0] != '\0') {
+        (void)nvs_set_str(nvs, "bt_name", name);
+    }
     (void)nvs_commit(nvs);
     nvs_close(nvs);
 }
 
-static bool load_bt_target(uint8_t bda[6], uint8_t *transport, uint8_t *addr_type)
+/* Auto-recovery intent. A keyboard that was paired before this key existed is
+ * treated as auto-enabled so upgrading does not lose the recovery behaviour. */
+static bool g_bt_auto = true; /* mirror of NVS "bt_auto" */
+
+static void save_bt_auto(bool enabled)
+{
+    nvs_handle_t nvs;
+
+    if (g_bt_auto == enabled) {
+        return; /* avoid flash wear when the state did not change */
+    }
+    g_bt_auto = enabled;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) {
+        return;
+    }
+    (void)nvs_set_u8(nvs, "bt_auto", enabled ? 1u : 0u);
+    (void)nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+static bool load_bt_target(uint8_t bda[6], uint8_t *transport, uint8_t *addr_type,
+                           char *name, size_t name_len, bool *auto_recover)
 {
     nvs_handle_t nvs;
     size_t sz = 6;
@@ -308,9 +337,24 @@ static bool load_bt_target(uint8_t bda[6], uint8_t *transport, uint8_t *addr_typ
         return false;
     }
     *addr_type = 0;
+    if (name != NULL && name_len > 0) {
+        name[0] = '\0';
+    }
+    *auto_recover = true;
     if (nvs_get_blob(nvs, "bt_bda", bda, &sz) == ESP_OK && sz == 6 &&
         nvs_get_u8(nvs, "bt_tr", transport) == ESP_OK) {
+        uint8_t auto_flag = 1;
+
         (void)nvs_get_u8(nvs, "bt_at", addr_type);
+        (void)nvs_get_u8(nvs, "bt_auto", &auto_flag);
+        *auto_recover = auto_flag != 0;
+        if (name != NULL && name_len > 0) {
+            size_t nsz = name_len;
+
+            if (nvs_get_str(nvs, "bt_name", name, &nsz) != ESP_OK) {
+                name[0] = '\0';
+            }
+        }
         ok = true;
     }
     nvs_close(nvs);
@@ -325,6 +369,8 @@ static void clear_bt_target(void)
         (void)nvs_erase_key(nvs, "bt_bda");
         (void)nvs_erase_key(nvs, "bt_tr");
         (void)nvs_erase_key(nvs, "bt_at");
+        (void)nvs_erase_key(nvs, "bt_name");
+        (void)nvs_erase_key(nvs, "bt_auto");
         (void)nvs_commit(nvs);
         nvs_close(nvs);
     }
@@ -359,17 +405,62 @@ static bt_scan_slot_t g_bt_scan[BT_SCAN_MAX];
 static volatile int g_bt_scan_count;
 static uint32_t g_bt_frames;
 static bool g_bt_ready;
-static uint8_t g_bt_saved_bda[6];
+static uint8_t g_bt_saved_bda[6]; /* bonded identity (or last-known) keyboard address */
 static uint8_t g_bt_saved_tr;
 static uint8_t g_bt_saved_at; /* BLE address type: 0 public / 1 random */
+static char g_bt_saved_name[64];
 static bool g_bt_have_saved;
 static volatile bool g_bt_open_busy;
-static uint64_t g_bt_open_started;
 static volatile bool g_bt_fast_conn_pending;
 static uint64_t g_bt_fast_conn_at_ms;
 static char g_bt_conn_name[64];
-static uint8_t g_bt_conn_bda[6];
+static uint8_t g_bt_conn_bda[6]; /* address actually used for the live connection */
 static volatile bool g_bt_conn_bda_valid;
+
+/* Single BLE link supervisor: every (re)connect decision lives in wh_link.c. */
+static wh_link_t g_bt_link;
+
+typedef enum {
+    BT_SCAN_USER = 0,  /* control app / serial "bt scan": results only */
+    BT_SCAN_RECOVER,   /* background auto-recovery window */
+} bt_scan_kind_t;
+
+/* Cross-context hand-off: the esp_hidh event task and the open/scan tasks only
+ * set flags; the main loop consumes them and drives the state machine. */
+static volatile bool g_bt_close_pending;
+static volatile uint8_t g_bt_close_reason;
+static volatile bool g_bt_kbd_release_pending;
+static volatile bool g_bt_open_result_pending;
+static volatile bool g_bt_open_ok;
+static volatile uint32_t g_bt_open_result_seq;
+static volatile uint64_t g_bt_open_duration_ms;
+static volatile bool g_bt_scan_done_pending;
+static volatile int g_bt_scan_kind;
+static volatile bool g_bt_scan_match;
+static volatile int g_bt_scan_total;
+static volatile bool g_bt_user_scan_queued;
+static uint64_t g_bt_user_quiet_until; /* user is interacting: pause background scans */
+static bool s_kbd_scan_pending; /* user scan in flight (control app) */
+
+static const char *bt_disconnect_reason_str(uint8_t reason)
+{
+    switch (reason) {
+    case 0x08:
+        return "supervision timeout";
+    case 0x13:
+        return "remote user terminated";
+    case 0x16:
+        return "remote device terminated";
+    case 0x22:
+        return "LMP response timeout";
+    case 0x3B:
+        return "unacceptable connection parameters";
+    case 0x3E:
+        return "connection failed to be established";
+    default:
+        return "other";
+    }
+}
 
 static void hidh_callback(void *handler_args, esp_event_base_t base, int32_t id, void *event_data)
 {
@@ -391,11 +482,9 @@ static void hidh_callback(void *handler_args, esp_event_base_t base, int32_t id,
                          dev_name != NULL ? dev_name : "BLE Keyboard");
             }
             if (bda != NULL) {
-                memcpy(g_bt_saved_bda, bda, 6);
                 memcpy(g_bt_conn_bda, bda, 6);
                 g_bt_conn_bda_valid = true;
                 g_bt_saved_tr = (uint8_t)esp_hidh_dev_transport_get(param->open.dev);
-                g_bt_have_saved = true;
                 /* Request a short BLE connection interval once the HID
                  * services are up; the Bluedroid default (30-50 ms) makes the
                  * touchpad pointer visibly choppy. */
@@ -405,6 +494,8 @@ static void hidh_callback(void *handler_args, esp_event_base_t base, int32_t id,
             printf("[bt] keyboard connected: %s\n", esp_hidh_dev_name_get(param->open.dev));
             ESP_LOGI(TAG, "HID open: %s", esp_hidh_dev_name_get(param->open.dev));
         } else {
+            /* esp_hidh_dev_open() returns NULL for this case; the open task
+             * reports the failure to the main loop. */
             printf("[bt] open failed (status=%d)\n", (int)param->open.status);
         }
         break;
@@ -415,8 +506,15 @@ static void hidh_callback(void *handler_args, esp_event_base_t base, int32_t id,
         g_bt_connected = false;
         g_bt_conn_name[0] = '\0';
         g_bt_conn_bda_valid = false;
-        printf("[bt] keyboard disconnected\n");
-        ESP_LOGW(TAG, "HID close");
+        g_bt_close_reason = (uint8_t)param->close.reason;
+        g_bt_close_pending = true;
+        /* Never touch the Wi-Fi session from this callback: the main loop sends
+         * the all-zero keyboard/mouse reports so a held key cannot stick. */
+        g_bt_kbd_release_pending = true;
+        printf("[bt] keyboard disconnected (reason=0x%02x %s)\n",
+               (unsigned)g_bt_close_reason, bt_disconnect_reason_str(g_bt_close_reason));
+        ESP_LOGW(TAG, "HID close: reason=0x%02x %s", (unsigned)g_bt_close_reason,
+                 bt_disconnect_reason_str(g_bt_close_reason));
         /* esp_hidh frees the device object after this event returns. */
         break;
     }
@@ -476,8 +574,41 @@ static esp_err_t bt_init(void)
 typedef struct {
     bt_scan_slot_t slots[BT_SCAN_MAX];
     int count;
+    int total;
     uint32_t seconds;
+    bt_scan_kind_t kind;
+    wh_link_target_t target; /* snapshot taken on the main loop */
 } bt_scan_job_t;
+
+static bool bt_slot_matches_target(const wh_link_target_t *t, const bt_scan_slot_t *s)
+{
+    if (!t->valid || !s->valid) {
+        return false;
+    }
+    if (t->transport != s->transport) {
+        return false;
+    }
+    /* Address-only identity match. Never match by name or RSSI: a stranger's
+     * keyboard must not be connected automatically. */
+    return memcmp(t->bda, s->bda, 6) == 0;
+}
+
+static void bt_fill_slot(bt_scan_slot_t *slot, const esp_hid_scan_result_t *r)
+{
+    memset(slot, 0, sizeof(*slot));
+    memcpy(slot->bda, r->bda, 6);
+    slot->transport = (uint8_t)r->transport;
+    slot->addr_type = (r->transport == ESP_HID_TRANSPORT_BLE) ? (uint8_t)r->ble.addr_type : 0;
+    slot->rssi = (int8_t)r->rssi;
+    /* esp_hid_usage_from_appearance() in this IDF always reports GENERIC,
+     * so classify BLE HID candidates from the HID appearance category
+     * (0x03C0..0x03CF: keyboard 0x03C1, mouse 0x03C2, ...) as well. */
+    slot->is_hid = (r->usage == ESP_HID_USAGE_KEYBOARD || r->usage == ESP_HID_USAGE_MOUSE) ||
+                   (r->transport == ESP_HID_TRANSPORT_BLE &&
+                    ((unsigned)r->ble.appearance & 0xFFC0u) == 0x03C0u);
+    snprintf(slot->name, sizeof(slot->name), "%s", r->name ? r->name : "(unnamed)");
+    slot->valid = true;
+}
 
 static void bt_scan_task(void *arg)
 {
@@ -486,68 +617,100 @@ static void bt_scan_task(void *arg)
     size_t n = 0;
     esp_err_t err;
     int copied = 0;
+    int total = 0;
+    bool match = false;
+    bool name_hint = false;
+    bt_scan_slot_t hint_slot;
+    bt_scan_slot_t match_slot;
 
+    memset(&match_slot, 0, sizeof(match_slot));
+    memset(&hint_slot, 0, sizeof(hint_slot));
     err = wh_ble_scan_bounded(job->seconds, &n, &results);
     if (err != ESP_OK) {
         printf("[bt] scan failed: %d\n", (int)err);
         g_bt_scan_count = 0;
+        g_bt_scan_total = 0;
+        g_bt_scan_match = false;
+        g_bt_scan_done_pending = true;
         g_bt_scanning = false;
         free(job);
         vTaskDelete(NULL);
         return;
     }
-    for (esp_hid_scan_result_t *r = results; r != NULL && copied < BT_SCAN_MAX; r = r->next) {
-        bt_scan_slot_t *slot = &job->slots[copied];
+    for (esp_hid_scan_result_t *r = results; r != NULL; r = r->next) {
+        bt_scan_slot_t slot;
 
-        memset(slot, 0, sizeof(*slot));
-        memset(slot->bda, 0, 6);
-        memcpy(slot->bda, r->bda, 6);
-        slot->transport = (uint8_t)r->transport;
-        slot->addr_type = (r->transport == ESP_HID_TRANSPORT_BLE)
-                              ? (uint8_t)r->ble.addr_type
-                              : 0;
-        slot->rssi = (int8_t)r->rssi;
-        /* esp_hid_usage_from_appearance() in this IDF always reports GENERIC,
-         * so classify BLE HID candidates from the HID appearance category
-         * (0x03C0..0x03CF: keyboard 0x03C1, mouse 0x03C2, ...) as well. */
-        slot->is_hid = (r->usage == ESP_HID_USAGE_KEYBOARD || r->usage == ESP_HID_USAGE_MOUSE) ||
-                       (r->transport == ESP_HID_TRANSPORT_BLE &&
-                        ((unsigned)r->ble.appearance & 0xFFC0u) == 0x03C0u);
-        snprintf(slot->name, sizeof(slot->name), "%s", r->name ? r->name : "(unnamed)");
-        slot->valid = true;
-        printf("[bt] scan[%d] %s %02x:%02x:%02x:%02x:%02x:%02x name=\"%s\" usage=%s rssi=%d\n",
-               copied,
-               r->transport == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT ",
-               slot->bda[0], slot->bda[1], slot->bda[2], slot->bda[3], slot->bda[4],
-               slot->bda[5], slot->name, esp_hid_usage_str(r->usage), (int)r->rssi);
-        copied++;
+        total++;
+        bt_fill_slot(&slot, r);
+        if (!name_hint && job->target.name[0] != '\0' && slot.name[0] != '\0' &&
+            strcmp(job->target.name, slot.name) == 0) {
+            /* Same keyboard name, different address: a B.O.W-style peripheral
+             * that re-paired. Never connect it automatically; tell the user. */
+            name_hint = true;
+            hint_slot = slot;
+        }
+        if (!match && bt_slot_matches_target(&job->target, &slot)) {
+            /* Keep the paired keyboard even when a crowded 2.4 GHz band fills
+             * the result table: recovery must never miss it. */
+            match = true;
+            match_slot = slot;
+        }
+        if (copied < BT_SCAN_MAX) {
+            job->slots[copied] = slot;
+            printf("[bt] scan[%d] %s %02x:%02x:%02x:%02x:%02x:%02x name=\"%s\" usage=%s rssi=%d\n",
+                   copied, r->transport == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT ",
+                   slot.bda[0], slot.bda[1], slot.bda[2], slot.bda[3], slot.bda[4],
+                   slot.bda[5], slot.name, esp_hid_usage_str(r->usage), (int)r->rssi);
+            copied++;
+        }
     }
     esp_hid_scan_results_free(results);
+    if (match && (copied == BT_SCAN_MAX) &&
+        !bt_slot_matches_target(&job->target, &job->slots[BT_SCAN_MAX - 1])) {
+        job->slots[BT_SCAN_MAX - 1] = match_slot; /* guarantee the keyboard is listed */
+    }
+    job->count = copied;
+    job->total = total;
     g_bt_scan_count = copied;
+    g_bt_scan_total = total;
+    g_bt_scan_match = match;
     for (int i = 0; i < copied; i++) {
         g_bt_scan[i] = job->slots[i];
     }
-    printf("[bt] scan done: %d device(s); use \"bt open <idx>\"\n", copied);
+    if (job->kind == BT_SCAN_RECOVER && !match && name_hint &&
+        !bt_slot_matches_target(&job->target, &hint_slot)) {
+        printf("[bt] recovery: named candidate \"%s\" at %02x:%02x:%02x:%02x:%02x:%02x but the "
+               "stored identity differs; manual re-pair required (no auto-connect)\n",
+               hint_slot.name, hint_slot.bda[0], hint_slot.bda[1], hint_slot.bda[2],
+               hint_slot.bda[3], hint_slot.bda[4], hint_slot.bda[5]);
+    }
+    if (job->kind == BT_SCAN_RECOVER) {
+        printf("[bt] recovery scan done: %d device(s), identity match=%s\n", total,
+               match ? "yes" : "no");
+    } else {
+        printf("[bt] scan done: %d device(s); use \"bt open <idx>\"\n", total);
+    }
+    g_bt_scan_done_pending = true;
     g_bt_scanning = false;
     free(job);
     vTaskDelete(NULL);
 }
 
-static void bt_start_scan(uint32_t seconds)
+static bool bt_start_scan(uint32_t seconds, bt_scan_kind_t kind)
 {
     bt_scan_job_t *job;
 
     if (!g_bt_ready) {
         printf("[bt] Bluetooth HID host is not initialised\n");
-        return;
+        return false;
     }
     if (g_bt_scanning) {
         printf("[bt] scan already running\n");
-        return;
+        return false;
     }
     if (g_bt_open_busy) {
         printf("[bt] BLE connect attempt in progress; wait for it to finish\n");
-        return;
+        return false;
     }
     if (seconds < 3) {
         seconds = 3;
@@ -558,25 +721,38 @@ static void bt_start_scan(uint32_t seconds)
     job = calloc(1, sizeof(*job));
     if (job == NULL) {
         printf("[bt] out of memory\n");
-        return;
+        return false;
     }
     job->seconds = seconds;
+    job->kind = kind;
+    job->target = g_bt_link.target;
+    if (kind == BT_SCAN_USER) {
+        /* Give the control app a quiet window to pick a candidate and connect
+         * without a background recovery window stealing the radio. */
+        g_bt_user_quiet_until = wh_port_now_ms() + 30000;
+    }
+    g_bt_scan_kind = kind;
+    g_bt_scan_done_pending = false;
     g_bt_scanning = true;
     g_bt_scan_count = 0;
     if (xTaskCreate(bt_scan_task, "bt_scan", 8192, job, 4, NULL) != pdPASS) {
         free(job);
         g_bt_scanning = false;
         printf("[bt] failed to start scan task\n");
-    } else {
+        return false;
+    }
+    if (kind == BT_SCAN_USER) {
         printf("[bt] scanning for %" PRIu32 " s (put the keyboard in pairing mode)...\n",
                seconds);
     }
+    return true;
 }
 
 typedef struct {
     uint8_t bda[6];
     uint8_t transport;
     uint8_t addr_type;
+    uint32_t seq;
 } bt_open_req_t;
 
 /* esp_hidh_dev_open() blocks until Bluedroid reports the GATTC open result
@@ -587,6 +763,7 @@ static void bt_open_task(void *arg)
 {
     bt_open_req_t *req = arg;
     esp_hidh_dev_t *dev;
+    uint64_t started = wh_port_now_ms();
 
     printf("[bt] connecting to %02x:%02x:%02x:%02x:%02x:%02x (type=%u)...\n",
            req->bda[0], req->bda[1], req->bda[2], req->bda[3], req->bda[4],
@@ -597,11 +774,16 @@ static void bt_open_task(void *arg)
         printf("[bt] open failed (unreachable or not a HID device)\n");
     }
     g_bt_open_busy = false;
+    g_bt_open_result_seq = req->seq;
+    g_bt_open_ok = (dev != NULL);
+    g_bt_open_duration_ms = wh_port_now_ms() - started;
+    g_bt_open_result_pending = true;
     free(req);
     vTaskDelete(NULL);
 }
 
-static bool bt_open_async(const uint8_t bda[6], uint8_t transport, uint8_t addr_type)
+static bool bt_open_async(const uint8_t bda[6], uint8_t transport, uint8_t addr_type,
+                          uint32_t seq)
 {
     bt_open_req_t *req;
 
@@ -621,8 +803,8 @@ static bool bt_open_async(const uint8_t bda[6], uint8_t transport, uint8_t addr_
     memcpy(req->bda, bda, 6);
     req->transport = transport;
     req->addr_type = addr_type;
+    req->seq = seq;
     g_bt_open_busy = true;
-    g_bt_open_started = wh_port_now_ms();
     if (xTaskCreate(bt_open_task, "bt_open", 6144, req, 4, NULL) != pdPASS) {
         g_bt_open_busy = false;
         free(req);
@@ -632,8 +814,123 @@ static bool bt_open_async(const uint8_t bda[6], uint8_t transport, uint8_t addr_
     return true;
 }
 
+/* Normalise a scanned address type for the controller: public/random identity
+ * (2/3) map onto the connectable public/random types. */
+static uint8_t bt_connectable_addr_type(uint8_t addr_type)
+{
+    return (uint8_t)(addr_type & 0x1u);
+}
+
+static void bt_save_identity(const uint8_t bda[6], uint8_t transport, uint8_t addr_type,
+                             const char *name)
+{
+    uint8_t at = bt_connectable_addr_type(addr_type);
+    char new_name[64];
+    bool changed;
+
+    snprintf(new_name, sizeof(new_name), "%s",
+             (name != NULL && name[0] != '\0') ? name : g_bt_saved_name);
+    changed = !g_bt_have_saved || memcmp(g_bt_saved_bda, bda, 6) != 0 ||
+              g_bt_saved_tr != transport || g_bt_saved_at != at ||
+              strcmp(g_bt_saved_name, new_name) != 0;
+    memcpy(g_bt_saved_bda, bda, 6);
+    g_bt_saved_tr = transport;
+    g_bt_saved_at = at;
+    snprintf(g_bt_saved_name, sizeof(g_bt_saved_name), "%s", new_name);
+    g_bt_have_saved = true;
+    if (changed) {
+        /* Only write NVS when the identity actually changed: a keyboard that
+         * reconnects every few minutes must not wear the flash. */
+        save_bt_target(g_bt_saved_bda, g_bt_saved_tr, g_bt_saved_at, g_bt_saved_name);
+    }
+}
+
+/* Map a peer address to the bonded identity address (RPA-aware). The Bluetooth
+ * stack persists the keys, this only reads its bond table: no key material is
+ * copied, logged or stored by the firmware. */
+static int bt_bond_count(void)
+{
+    int n = esp_ble_get_bond_device_num();
+
+    return n > 0 ? n : 0;
+}
+
+static bool bt_bond_identity(const uint8_t bda[6], uint8_t out_bda[6], uint8_t *out_type)
+{
+#if CONFIG_BT_BLE_ENABLED
+    esp_ble_bond_dev_t list[16];
+    int num = (int)(sizeof(list) / sizeof(list[0]));
+
+    memcpy(out_bda, bda, 6);
+    if (out_type != NULL) {
+        *out_type = 0;
+    }
+    if (esp_ble_get_bond_device_list(&num, list) != ESP_OK || num <= 0) {
+        return false;
+    }
+    for (int i = 0; i < num; i++) {
+        if (memcmp(list[i].bd_addr, bda, 6) == 0) {
+            memcpy(out_bda, list[i].bd_addr, 6);
+            if (out_type != NULL) {
+                *out_type = bt_connectable_addr_type(list[i].bd_addr_type);
+            }
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+static bool bt_target_from_slot(const bt_scan_slot_t *slot, wh_link_target_t *out)
+{
+    uint8_t bda[6];
+    uint8_t addr_type = slot->addr_type;
+    bool bonded;
+
+    memcpy(bda, slot->bda, 6);
+    bonded = bt_bond_identity(slot->bda, bda, &addr_type);
+    memset(out, 0, sizeof(*out));
+    memcpy(out->bda, bda, 6);
+    out->addr_type = bt_connectable_addr_type(addr_type);
+    out->transport = slot->transport;
+    out->valid = true;
+    snprintf(out->name, sizeof(out->name), "%s", slot->name[0] ? slot->name : "BLE Keyboard");
+    printf("[bt] identity: scan=%02x:%02x:%02x:%02x:%02x:%02x type=%u, bond=%s, using "
+           "%02x:%02x:%02x:%02x:%02x:%02x type=%u\n",
+           slot->bda[0], slot->bda[1], slot->bda[2], slot->bda[3], slot->bda[4],
+           slot->bda[5], (unsigned)slot->addr_type, bonded ? "yes" : "no", out->bda[0],
+           out->bda[1], out->bda[2], out->bda[3], out->bda[4], out->bda[5],
+           (unsigned)out->addr_type);
+    return true;
+}
+
+/* Start a manual connection (control app / serial / bt open): arm auto-recovery
+ * for that identity and hand out a connect ticket. */
+static bool bt_connect_target(const wh_link_target_t *target, uint64_t now, const char *why)
+{
+    uint32_t seq;
+
+    save_bt_auto(true);
+    g_bt_user_quiet_until = now + 30000;
+    wh_link_arm(&g_bt_link, target, now);
+    seq = wh_link_begin_connect(&g_bt_link, now, false);
+    if (seq == 0) {
+        return false;
+    }
+    printf("[bt] %s: opening %02x:%02x:%02x:%02x:%02x:%02x type=%u \"%s\" (auto-recovery on)\n",
+           why, target->bda[0], target->bda[1], target->bda[2], target->bda[3],
+           target->bda[4], target->bda[5], (unsigned)target->addr_type, target->name);
+    if (!bt_open_async(target->bda, target->transport, target->addr_type, seq)) {
+        wh_link_on_connect_result(&g_bt_link, now, seq, false);
+        return false;
+    }
+    return true;
+}
+
 static void bt_open_slot(int idx)
 {
+    wh_link_target_t target;
+
     if (idx < 0 || idx >= g_bt_scan_count || !g_bt_scan[idx].valid) {
         printf("[bt] no scan result %d (run \"bt scan\" first)\n", idx);
         return;
@@ -642,17 +939,20 @@ static void bt_open_slot(int idx)
         printf("[bt] keyboard already connected\n");
         return;
     }
-    {
-        bt_scan_slot_t slot = g_bt_scan[idx];
-
-        save_bt_target(slot.bda, slot.transport, slot.addr_type);
-        g_bt_have_saved = true;
-        memcpy(g_bt_saved_bda, slot.bda, 6);
-        g_bt_saved_tr = slot.transport;
-        g_bt_saved_at = slot.addr_type;
-        printf("[bt] selected [%d] \"%s\"\n", idx, slot.name);
-        (void)bt_open_async(slot.bda, slot.transport, slot.addr_type);
+    if (g_bt_scanning) {
+        printf("[bt] a scan is running; wait for it to finish before opening\n");
+        return;
     }
+    if (g_bt_open_busy) {
+        printf("[bt] a connect attempt is already in progress\n");
+        return;
+    }
+    if (!bt_target_from_slot(&g_bt_scan[idx], &target)) {
+        return;
+    }
+    printf("[bt] selected [%d] \"%s\"\n", idx, target.name);
+    bt_save_identity(target.bda, target.transport, target.addr_type, target.name);
+    (void)bt_connect_target(&target, wh_port_now_ms(), "manual connect");
 }
 
 static void bt_conn_tune(uint64_t now)
@@ -669,11 +969,14 @@ static void bt_conn_tune(uint64_t now)
         return;
     }
     g_bt_fast_conn_pending = false;
+    if (!g_bt_conn_bda_valid) {
+        return;
+    }
     {
         esp_ble_conn_update_params_t p;
 
         memset(&p, 0, sizeof(p));
-        memcpy(p.bda, g_bt_saved_bda, 6);
+        memcpy(p.bda, g_bt_conn_bda, 6);
         p.min_int = 6;   /* 7.5 ms */
         p.max_int = 12;  /* 15 ms */
         p.latency = 0;
@@ -684,21 +987,6 @@ static void bt_conn_tune(uint64_t now)
                (int)err);
     }
 #endif
-}
-
-/* Bluedroid has no timeout on esp_hidh_dev_open(): if the peer never answers
- * the GATTC open callback the worker task stays blocked forever. Reboot the
- * controller after 15 s so a stale/wrong BLE address can never wedge bt open. */
-static void bt_open_watchdog(uint64_t now)
-{
-    if (!g_bt_open_busy || now < g_bt_open_started) {
-        return;
-    }
-    if (now - g_bt_open_started > 15000) {
-        printf("[bt] BLE connect attempt timed out after 15 s; restarting\n");
-        vTaskDelay(pdMS_TO_TICKS(80));
-        esp_restart();
-    }
 }
 
 static void bt_set_led(uint8_t mask)
@@ -935,6 +1223,192 @@ static void session_tick(uint64_t now)
     }
 }
 
+/* Control-event emit is defined with the GATT control section below. */
+static void ctrl_emit_event(const char *name, cJSON *data);
+
+/* ------------------------------------------------------------------------- */
+/* BLE keyboard link supervision (single state machine in wh_link.c)         */
+/* ------------------------------------------------------------------------- */
+
+static void bt_link_on_open(uint64_t now, uint32_t seq)
+{
+    uint8_t link_bda[6];
+    uint8_t id_bda[6];
+    uint8_t type;
+    bool bonded;
+    bool automatic = g_bt_link.open_auto;
+    wh_link_target_t t;
+
+    memcpy(link_bda, g_bt_conn_bda_valid ? g_bt_conn_bda : g_bt_saved_bda, 6);
+    type = g_bt_saved_at;
+    bonded = bt_bond_identity(link_bda, id_bda, &type);
+    memset(&t, 0, sizeof(t));
+    memcpy(t.bda, id_bda, 6);
+    t.addr_type = bt_connectable_addr_type(type);
+    t.transport = g_bt_saved_tr;
+    t.valid = true;
+    snprintf(t.name, sizeof(t.name), "%s",
+             g_bt_conn_name[0] ? g_bt_conn_name
+                               : (g_bt_saved_name[0] ? g_bt_saved_name : "BLE Keyboard"));
+
+    if (!wh_link_on_connect_result(&g_bt_link, now, seq, true)) {
+        if (!g_bt_connected) {
+            printf("[bt] open result for stale ticket %u ignored\n", (unsigned)seq);
+            return;
+        }
+        /* The 45 s policy timeout fired but the stack did complete the link a
+         * moment later. The HID link is real: adopt it instead of scanning. */
+        printf("[bt] stale ticket %u but the HID link is up; adopting the connection\n",
+               (unsigned)seq);
+        wh_link_mark_connected(&g_bt_link, now, NULL);
+    }
+    wh_link_set_target(&g_bt_link, &t);
+    bt_save_identity(t.bda, t.transport, t.addr_type, t.name);
+    save_bt_auto(true);
+    printf("[bt] link identity stored: %02x:%02x:%02x:%02x:%02x:%02x type=%u transport=%u "
+           "bond=%s auto=on\n",
+           t.bda[0], t.bda[1], t.bda[2], t.bda[3], t.bda[4], t.bda[5],
+           (unsigned)t.addr_type, (unsigned)t.transport, bonded ? "yes" : "no");
+    if (automatic) {
+        if (g_bt_link.last_disconnect_reason != 0) {
+            printf("[bt] auto-recovery complete in %llu ms (%u attempt(s), %u scan window(s), "
+                   "reason was 0x%02x %s)\n",
+                   (unsigned long long)g_bt_link.last_recovery_ms,
+                   (unsigned)g_bt_link.last_recovery_attempts,
+                   (unsigned)g_bt_link.scan_windows,
+                   (unsigned)g_bt_link.last_disconnect_reason,
+                   bt_disconnect_reason_str(g_bt_link.last_disconnect_reason));
+        } else {
+            printf("[bt] auto-recovery complete in %llu ms (%u attempt(s), %u scan window(s), "
+                   "boot/arm recovery)\n",
+                   (unsigned long long)g_bt_link.last_recovery_ms,
+                   (unsigned)g_bt_link.last_recovery_attempts,
+                   (unsigned)g_bt_link.scan_windows);
+        }
+    }
+}
+
+static void bt_link_on_close(uint64_t now)
+{
+    uint8_t reason = g_bt_close_reason;
+
+    wh_link_mark_disconnected(&g_bt_link, now, reason);
+    printf("[bt] link drop handled: reason=0x%02x (%s) -> state=%s, auto=%s, next scan in "
+           "%u ms\n",
+           (unsigned)reason, bt_disconnect_reason_str(reason),
+           wh_link_state_str(g_bt_link.state), wh_link_auto_enabled(&g_bt_link) ? "on" : "off",
+           (g_bt_link.state == WH_LINK_WAITING && g_bt_link.next_scan_ms > now)
+               ? (unsigned)(g_bt_link.next_scan_ms - now)
+               : 0u);
+}
+
+static void bt_link_on_recovery_scan(uint64_t now)
+{
+    uint32_t seq = 0;
+
+    printf("[bt] recovery scan result: %d device(s), identity match=%s\n",
+           (int)g_bt_scan_total, g_bt_scan_match ? "yes" : "no");
+    if (!wh_link_on_scan_result(&g_bt_link, now, g_bt_scan_match, &seq) || seq == 0) {
+        printf("[bt] recovery: no usable identity in this window; waiting (state=%s, "
+               "backoff=%u ms)\n",
+               wh_link_state_str(g_bt_link.state), (unsigned)g_bt_link.backoff_ms);
+        return;
+    }
+    printf("[bt] recovery: matching identity found -> connect attempt %u\n",
+           (unsigned)g_bt_link.attempts);
+    if (!bt_open_async(g_bt_link.target.bda, g_bt_link.target.transport,
+                       g_bt_link.target.addr_type, seq)) {
+        (void)wh_link_on_connect_result(&g_bt_link, now, seq, false);
+        return;
+    }
+    wh_link_on_connect_begin(&g_bt_link, now, seq, true);
+}
+
+/* Main-loop driver for the BLE keyboard link. */
+static void bt_link_poll(uint64_t now)
+{
+    wh_link_action_t act;
+
+    if (g_bt_kbd_release_pending) {
+        /* The keyboard vanished while a key/button may still be down: send the
+         * all-zero reports to the active target before anything else. */
+        g_bt_kbd_release_pending = false;
+        release_active_inputs();
+    }
+    if (g_bt_close_pending) {
+        g_bt_close_pending = false;
+        bt_link_on_close(now);
+    }
+    if (g_bt_open_result_pending) {
+        uint32_t seq;
+        bool ok;
+        uint64_t took;
+
+        g_bt_open_result_pending = false;
+        seq = g_bt_open_result_seq;
+        ok = g_bt_open_ok;
+        took = g_bt_open_duration_ms;
+        if (ok) {
+            bt_link_on_open(now, seq);
+        } else if (wh_link_on_connect_result(&g_bt_link, now, seq, false)) {
+            printf("[bt] connect attempt %u failed after %llu ms; retry in %u ms "
+                   "(state=%s)\n",
+                   (unsigned)seq, (unsigned long long)took, (unsigned)g_bt_link.backoff_ms,
+                   wh_link_state_str(g_bt_link.state));
+        } else {
+            printf("[bt] connect attempt %u failed after %llu ms (stale, ignored)\n",
+                   (unsigned)seq, (unsigned long long)took);
+        }
+    }
+    if (g_bt_scan_done_pending && !g_bt_scanning) {
+        int kind = g_bt_scan_kind;
+
+        g_bt_scan_done_pending = false;
+        if (kind == BT_SCAN_RECOVER) {
+            if (g_bt_user_scan_queued) {
+                /* The control app asked for a scan while the recovery window was
+                 * running. Let the user's scan win this cycle: consume the
+                 * recovery result (counted as a miss) and start the 5 s scan. */
+                g_bt_user_scan_queued = false;
+                (void)wh_link_on_scan_result(&g_bt_link, now, false, NULL);
+                s_kbd_scan_pending = bt_start_scan(5, BT_SCAN_USER);
+                if (!s_kbd_scan_pending) {
+                    ctrl_emit_event("kbd_scan_done", NULL);
+                } else {
+                    printf("[bt] queued user kbd_scan started after the recovery window\n");
+                }
+            } else {
+                bt_link_on_recovery_scan(now);
+            }
+        }
+    }
+
+    /* While the user is driving the keyboard screen (scan / connect), pause the
+     * background scan action but keep advancing the CONNECTING timeout. */
+    if (now < g_bt_user_quiet_until && g_bt_link.state != WH_LINK_CONNECTING) {
+        act = WH_LINK_ACT_NONE;
+    } else {
+        act = wh_link_tick(&g_bt_link, now);
+    }
+    if (act == WH_LINK_ACT_SCAN) {
+        if (g_bt_connected || g_bt_scanning || g_bt_open_busy) {
+            /* The radio is busy (phone-initiated scan or a stalled open):
+             * skip this window instead of stacking work on top of it. */
+            (void)wh_link_on_scan_result(&g_bt_link, now, false, NULL);
+            return;
+        }
+        if (!bt_start_scan(WH_LINK_SCAN_SECONDS, BT_SCAN_RECOVER)) {
+            (void)wh_link_on_scan_result(&g_bt_link, now, false, NULL);
+            return;
+        }
+        wh_link_on_scan_begin(&g_bt_link, now);
+        printf("[bt] recovery scan #%u (%u s window, backoff=%u ms, %llu ms of scan "
+               "radio so far)\n",
+               (unsigned)g_bt_link.scan_windows, (unsigned)WH_LINK_SCAN_SECONDS,
+               (unsigned)g_bt_link.backoff_ms, (unsigned long long)g_bt_link.scan_radio_ms);
+    }
+}
+
 /* ------------------------------------------------------------------------- */
 /* UDP discovery                                                             */
 /* ------------------------------------------------------------------------- */
@@ -1110,7 +1584,7 @@ static char s_kbd_req_name[64];
 static char s_kbd_req_addr[20];
 static int8_t s_kbd_req_rssi;
 static uint64_t s_kbd_op_started_ms;
-static bool s_kbd_scan_pending;
+static bool s_kbd_recovering_announced;
 static bool s_host_auth_failed[WH_MAX_HOSTS];
 static char s_host_err[WH_MAX_HOSTS][80];
 static uint32_t s_free_flash_bytes;
@@ -1506,6 +1980,37 @@ static cJSON *ctrl_build_snapshot(bool real)
         } else {
             cJSON_AddNullToObject(kbd, "message");
         }
+        /* Auto-recovery observability (the control app ignores unknown keys and
+         * keeps the four existing phases). */
+        cJSON_AddBoolToObject(kbd, "auto_reconnect", wh_link_auto_enabled(&g_bt_link));
+        {
+            cJSON *rc = cJSON_CreateObject();
+            char saved[18];
+
+            if (g_bt_have_saved) {
+                snprintf(saved, sizeof(saved), "%02x:%02x:%02x:%02x:%02x:%02x",
+                         g_bt_saved_bda[0], g_bt_saved_bda[1], g_bt_saved_bda[2],
+                         g_bt_saved_bda[3], g_bt_saved_bda[4], g_bt_saved_bda[5]);
+            } else {
+                snprintf(saved, sizeof(saved), "00:00:00:00:00:00");
+            }
+            cJSON_AddStringToObject(rc, "state", wh_link_state_str(g_bt_link.state));
+            cJSON_AddStringToObject(rc, "target", saved);
+            cJSON_AddNumberToObject(rc, "attempts", (double)g_bt_link.attempts);
+            cJSON_AddNumberToObject(rc, "backoff_ms", (double)g_bt_link.backoff_ms);
+            /* The countdown ticks every 100 ms: never let it into the
+             * structural comparison or the control link would emit a 1 KB
+             * state frame 10 times a second while the keyboard is away. */
+            cJSON_AddNumberToObject(rc, "next_scan_in_ms",
+                                    (real && g_bt_link.state == WH_LINK_WAITING &&
+                                     g_bt_link.next_scan_ms > wh_port_now_ms())
+                                        ? (double)(g_bt_link.next_scan_ms - wh_port_now_ms())
+                                        : 0.0);
+            cJSON_AddNumberToObject(rc, "recovered", (double)g_bt_link.recovered);
+            cJSON_AddNumberToObject(rc, "last_recovery_ms", (double)g_bt_link.last_recovery_ms);
+            cJSON_AddNumberToObject(rc, "last_drop_reason", (double)g_bt_link.last_disconnect_reason);
+            cJSON_AddItemToObject(kbd, "reconnect", rc);
+        }
         cJSON_AddItemToObject(root, "keyboard", kbd);
     }
 
@@ -1842,6 +2347,33 @@ static void ctrl_tick_kbd(uint64_t now)
             ctrl_emit_kbd_failed();
         }
     }
+    /* Background auto-recovery is firmware-driven. Announce it once per cycle
+     * without changing the app-facing phase, so existing control-app screens
+     * keep their semantics (the keyboard is simply disconnected until it is
+     * actually back). */
+    {
+        bool recovering = !g_bt_connected && wh_link_auto_enabled(&g_bt_link) &&
+                          (g_bt_link.state == WH_LINK_SCANNING ||
+                           g_bt_link.state == WH_LINK_CONNECTING);
+
+        if (recovering && !s_kbd_recovering_announced) {
+            cJSON *d = cJSON_CreateObject();
+
+            s_kbd_recovering_announced = true;
+            cJSON_AddStringToObject(d, "phase", "reconnecting");
+            cJSON_AddBoolToObject(d, "auto", true);
+            cJSON_AddNumberToObject(d, "attempts", (double)g_bt_link.attempts);
+            cJSON_AddNumberToObject(d, "backoff_ms", (double)g_bt_link.backoff_ms);
+            if (g_bt_saved_name[0]) {
+                cJSON_AddStringToObject(d, "name", g_bt_saved_name);
+            }
+            ctrl_emit_event("kbd_status", d);
+            printf("[ctrl] keyboard auto-recovery started (attempt %u, backoff %u ms)\n",
+                   (unsigned)g_bt_link.attempts, (unsigned)g_bt_link.backoff_ms);
+        } else if (!recovering) {
+            s_kbd_recovering_announced = false;
+        }
+    }
     if (s_kbd_scan_pending && !g_bt_scanning) {
         s_kbd_scan_pending = false;
         ctrl_emit_kbd_scan_result();
@@ -1957,10 +2489,23 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
     case CTRL_CMD_KBD_SCAN:
         if (!g_bt_ready) {
             ctrl_reply_err(cmd->id, "error", "蓝牙未就绪");
-        } else if (g_bt_scanning) {
+        } else if (g_bt_scanning && g_bt_scan_kind != BT_SCAN_RECOVER) {
             ctrl_reply_err(cmd->id, "busy", "扫描已在进行中");
         } else if (g_bt_open_busy) {
             ctrl_reply_err(cmd->id, "busy", "正在连接 BLE 键盘，请稍候");
+        } else if (g_bt_scanning) {
+            /* A background auto-recovery window is running. Queue the user scan
+             * instead of replying "busy": the control app must never see a
+             * spurious error because the firmware was looking for its keyboard. */
+            g_bt_user_scan_queued = true;
+            if (s_kbd_phase == CTRL_KBD_FAILED) {
+                s_kbd_phase = CTRL_KBD_DISCONNECTED;
+                s_kbd_err_code[0] = '\0';
+                s_kbd_err_msg[0] = '\0';
+            }
+            ctrl_reply_ok(cmd->id, NULL);
+            ctrl_emit_event("kbd_scan_started", NULL);
+            printf("[ctrl] kbd_scan queued behind the auto-recovery window\n");
         } else {
             if (s_kbd_phase == CTRL_KBD_FAILED) {
                 s_kbd_phase = CTRL_KBD_DISCONNECTED;
@@ -1969,8 +2514,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
             }
             ctrl_reply_ok(cmd->id, NULL);
             ctrl_emit_event("kbd_scan_started", NULL);
-            bt_start_scan(5);
-            s_kbd_scan_pending = g_bt_scanning;
+            s_kbd_scan_pending = bt_start_scan(5, BT_SCAN_USER);
             if (!s_kbd_scan_pending) {
                 ctrl_emit_event("kbd_scan_done", NULL);
             }
@@ -1981,6 +2525,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         uint8_t bda[6];
         const bt_scan_slot_t *slot;
         bt_scan_slot_t s;
+        wh_link_target_t target;
 
         if (!ctrl_parse_mac(cmd->a, bda)) {
             ctrl_reply_err(cmd->id, "bad_args", "蓝牙地址格式无效");
@@ -2020,13 +2565,14 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
             ctrl_reply_err(cmd->id, "busy", "已有 BLE 连接尝试进行中，请稍候");
             break;
         }
-        save_bt_target(s.bda, s.transport, s.addr_type);
-        g_bt_have_saved = true;
-        memcpy(g_bt_saved_bda, s.bda, 6);
-        g_bt_saved_tr = s.transport;
-        g_bt_saved_at = s.addr_type;
-        if (!bt_open_async(s.bda, s.transport, s.addr_type)) {
+        (void)bt_target_from_slot(&s, &target);
+        bt_save_identity(target.bda, target.transport, target.addr_type,
+                         target.name[0] ? target.name : s_kbd_req_name);
+        if (!bt_connect_target(&target, now, "kbd_connect")) {
             ctrl_reply_err(cmd->id, "error", "无法发起 BLE 连接");
+            s_kbd_phase = CTRL_KBD_FAILED;
+            snprintf(s_kbd_err_code, sizeof(s_kbd_err_code), "error");
+            snprintf(s_kbd_err_msg, sizeof(s_kbd_err_msg), "无法发起 BLE 连接");
             break;
         }
         s_kbd_phase = CTRL_KBD_CONNECTING;
@@ -2042,7 +2588,8 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
             cJSON_AddStringToObject(d, "address", s_kbd_req_addr);
             ctrl_emit_event("kbd_status", d);
         }
-        printf("[ctrl] kbd_connect %s \"%s\"\n", s_kbd_req_addr, s_kbd_req_name);
+        printf("[ctrl] kbd_connect %s \"%s\" (auto-recovery armed)\n", s_kbd_req_addr,
+               s_kbd_req_name);
         break;
     }
 
@@ -2050,12 +2597,18 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
     case CTRL_CMD_KBD_FORGET: {
         cJSON *d;
 
+        /* A user-initiated disconnect/forget always cancels auto-recovery until
+         * the user connects again (the intent survives a reboot). */
+        wh_link_disarm(&g_bt_link);
+        g_bt_user_scan_queued = false;
+        save_bt_auto(false);
         if (g_hid_dev != NULL) {
             (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
         }
         if (cmd->kind == CTRL_CMD_KBD_FORGET) {
             clear_bt_target();
             g_bt_have_saved = false;
+            g_bt_saved_name[0] = '\0';
             s_kbd_req_name[0] = '\0';
             s_kbd_req_addr[0] = '\0';
         }
@@ -2066,7 +2619,8 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         d = cJSON_CreateObject();
         cJSON_AddStringToObject(d, "phase", "disconnected");
         ctrl_emit_event("kbd_status", d);
-        printf("[ctrl] %s\n", cmd->kind == CTRL_CMD_KBD_FORGET ? "kbd_forget" : "kbd_disconnect");
+        printf("[ctrl] %s (auto-recovery cancelled)\n",
+               cmd->kind == CTRL_CMD_KBD_FORGET ? "kbd_forget" : "kbd_disconnect");
         break;
     }
 
@@ -2565,6 +3119,52 @@ static void print_status(void)
     printf("[status] bluetooth: %s%s%s%s\n", g_bt_ready ? "ready (BLE)" : "disabled",
            g_bt_connected ? ", keyboard=connected" : ", keyboard=disconnected",
            g_bt_scanning ? ", scanning" : "", g_bt_have_saved ? "" : ", no saved keyboard");
+    {
+        char addr[18] = "none";
+        uint32_t next_ms = 0;
+
+        if (g_bt_have_saved) {
+            snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x",
+                     g_bt_saved_bda[0], g_bt_saved_bda[1], g_bt_saved_bda[2],
+                     g_bt_saved_bda[3], g_bt_saved_bda[4], g_bt_saved_bda[5]);
+        }
+        if (g_bt_link.state == WH_LINK_WAITING && g_bt_link.next_scan_ms > wh_port_now_ms()) {
+            next_ms = (uint32_t)(g_bt_link.next_scan_ms - wh_port_now_ms());
+        }
+        printf("[status] ble link: state=%s auto=%s target=%s type=%u transport=%u "
+               "attempts=%u backoff=%u ms next_scan=%u ms recovered=%u bonds=%d\n",
+               wh_link_state_str(g_bt_link.state),
+               wh_link_auto_enabled(&g_bt_link) ? "on" : "off", addr,
+               (unsigned)g_bt_saved_at, (unsigned)g_bt_saved_tr,
+               (unsigned)g_bt_link.attempts, (unsigned)g_bt_link.backoff_ms,
+               (unsigned)next_ms, (unsigned)g_bt_link.recovered, bt_bond_count());
+        if (g_bt_have_saved) {
+            uint8_t id_bda[6];
+            uint8_t id_type = g_bt_saved_at;
+
+            if (bt_bond_identity(g_bt_saved_bda, id_bda, &id_type)) {
+                printf("[status] ble identity: target is bonded -> identity "
+                       "%02x:%02x:%02x:%02x:%02x:%02x type=%u (RPA-resolution safe)\n",
+                       id_bda[0], id_bda[1], id_bda[2], id_bda[3], id_bda[4], id_bda[5],
+                       (unsigned)bt_connectable_addr_type(id_type));
+            } else {
+                printf("[status] ble identity: target has no bond entry; recovery matches the "
+                       "exact address only (re-pair if the keyboard rotates its address)\n");
+            }
+        }
+        if (g_bt_link.last_disconnect_ms != 0) {
+            printf("[status] ble last drop: reason=0x%02x (%s) at uptime=%llu ms; last "
+                   "recovery=%llu ms (%u attempt(s))\n",
+                   (unsigned)g_bt_link.last_disconnect_reason,
+                   bt_disconnect_reason_str(g_bt_link.last_disconnect_reason),
+                   (unsigned long long)g_bt_link.last_disconnect_ms,
+                   (unsigned long long)g_bt_link.last_recovery_ms,
+                   (unsigned)g_bt_link.last_recovery_attempts);
+        }
+        printf("[status] ble recovery scan overhead: %u window(s), %llu ms radio while idle\n",
+               (unsigned)g_bt_link.scan_windows,
+               (unsigned long long)g_bt_link.scan_radio_ms);
+    }
     if (idx >= 0 && idx < WH_MAX_HOSTS && g_hosts.hosts[idx].used) {
         const wh_host_entry *e = &g_hosts.hosts[idx];
         host_conn *hc = &g_conns[idx];
@@ -2618,8 +3218,10 @@ static void print_help(void)
            "  ctrl                  BLE GATT control terminal (wifihid-ctrl) status\n"
            "  ping                  send one PING on the active session\n"
            "  bt scan [sec]         scan for Bluetooth LE (BLE) HID keyboards\n"
-           "  bt open <idx>         connect to keyboard from the last scan\n"
-           "  bt forget             forget the saved keyboard\n"
+           "  bt open <idx>         connect to keyboard from the last scan (arms auto-recovery)\n"
+           "  bt disconnect         disconnect and cancel auto-recovery\n"
+           "  bt forget             forget the saved keyboard and its auto intent\n"
+           "  bt auto [on|off]      show / enable / disable background auto-recovery\n"
            "  key <hex16>           send a raw 8-byte boot keyboard report (debug)\n"
            "  mouse <dx> <dy> [buttons] [wheel] [hwheel]  send a mouse report (debug)\n"
            "  help                  this text\n");
@@ -2775,15 +3377,70 @@ static void handle_command(char *line)
         }
     } else if (strcmp(argv[0], "bt") == 0) {
         if (argc >= 2 && strcmp(argv[1], "scan") == 0) {
-            bt_start_scan(argc >= 3 ? (uint32_t)atoi(argv[2]) : 5);
+            (void)bt_start_scan(argc >= 3 ? (uint32_t)atoi(argv[2]) : 5, BT_SCAN_USER);
         } else if (argc >= 3 && strcmp(argv[1], "open") == 0) {
             bt_open_slot(atoi(argv[2]));
+        } else if (argc >= 2 && strcmp(argv[1], "disconnect") == 0) {
+            wh_link_disarm(&g_bt_link);
+            g_bt_user_scan_queued = false;
+            save_bt_auto(false);
+            if (g_hid_dev != NULL) {
+                (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
+            }
+            printf("[bt] disconnected; auto-recovery cancelled (bt auto on to re-arm)\n");
         } else if (argc >= 2 && strcmp(argv[1], "forget") == 0) {
+            wh_link_disarm(&g_bt_link);
+            g_bt_user_scan_queued = false;
+            if (g_hid_dev != NULL) {
+                (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
+            }
             clear_bt_target();
             g_bt_have_saved = false;
+            g_bt_saved_name[0] = '\0';
+            s_kbd_req_name[0] = '\0';
+            s_kbd_req_addr[0] = '\0';
             printf("[bt] saved keyboard forgotten (use \"bt scan\" + \"bt open <idx>\")\n");
+        } else if (argc >= 2 && strcmp(argv[1], "auto") == 0) {
+            if (argc >= 3 && strcmp(argv[2], "on") == 0) {
+                if (!g_bt_have_saved) {
+                    printf("[bt] no saved keyboard; run bt scan + bt open first\n");
+                } else {
+                    wh_link_target_t t;
+                    uint64_t now = wh_port_now_ms();
+
+                    memset(&t, 0, sizeof(t));
+                    memcpy(t.bda, g_bt_saved_bda, 6);
+                    t.addr_type = g_bt_saved_at;
+                    t.transport = g_bt_saved_tr;
+                    t.valid = true;
+                    snprintf(t.name, sizeof(t.name), "%s", g_bt_saved_name);
+                    save_bt_auto(true);
+                    wh_link_arm(&g_bt_link, &t, now);
+                    printf("[bt] auto-recovery on; state=%s\n",
+                           wh_link_state_str(g_bt_link.state));
+                }
+            } else if (argc >= 3 && strcmp(argv[2], "off") == 0) {
+                wh_link_disarm(&g_bt_link);
+                save_bt_auto(false);
+                printf("[bt] auto-recovery off\n");
+            } else {
+                char addr[18] = "none";
+
+                if (g_bt_have_saved) {
+                    snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x",
+                             g_bt_saved_bda[0], g_bt_saved_bda[1], g_bt_saved_bda[2],
+                             g_bt_saved_bda[3], g_bt_saved_bda[4], g_bt_saved_bda[5]);
+                }
+                printf("[bt] auto=%s target=%s type=%u transport=%u state=%s attempts=%u "
+                       "backoff=%u ms\n",
+                       wh_link_auto_enabled(&g_bt_link) ? "on" : "off", addr,
+                       (unsigned)g_bt_saved_at, (unsigned)g_bt_saved_tr,
+                       wh_link_state_str(g_bt_link.state), (unsigned)g_bt_link.attempts,
+                       (unsigned)g_bt_link.backoff_ms);
+            }
         } else {
-            printf("[bt] usage: bt scan [sec] | bt open <idx> | bt forget\n");
+            printf("[bt] usage: bt scan [sec] | bt open <idx> | bt disconnect | bt forget | "
+                   "bt auto [on|off]\n");
         }
     } else if (strcmp(argv[0], "key") == 0) {
         uint8_t report[8];
@@ -2984,12 +3641,37 @@ void app_main(void)
     if (err != ESP_OK) {
         printf("[bt] BLE HID init failed (%d); continuing Wi-Fi only\n", (int)err);
     } else {
-        g_bt_have_saved = load_bt_target(saved_bda, &saved_tr, &saved_at);
+        bool auto_recover = true;
+        char saved_name[64];
+
+        wh_link_init(&g_bt_link);
+        g_bt_have_saved = load_bt_target(saved_bda, &saved_tr, &saved_at, saved_name,
+                                          sizeof(saved_name), &auto_recover);
+        g_bt_auto = auto_recover;
         if (g_bt_have_saved) {
+            wh_link_target_t t;
+
             memcpy(g_bt_saved_bda, saved_bda, 6);
             g_bt_saved_tr = saved_tr;
             g_bt_saved_at = saved_at;
-            printf("[bt] saved keyboard on record (BOW-style BLE pads advertise a new address each pairing); run \"bt scan\" then \"bt open <idx>\"\n");
+            snprintf(g_bt_saved_name, sizeof(g_bt_saved_name), "%s", saved_name);
+            memset(&t, 0, sizeof(t));
+            memcpy(t.bda, g_bt_saved_bda, 6);
+            t.addr_type = g_bt_saved_at;
+            t.transport = g_bt_saved_tr;
+            t.valid = true;
+            snprintf(t.name, sizeof(t.name), "%s", g_bt_saved_name);
+            wh_link_set_target(&g_bt_link, &t);
+            if (auto_recover) {
+                wh_link_arm(&g_bt_link, &t, wh_port_now_ms());
+                printf("[bt] auto-recovery armed after boot for %02x:%02x:%02x:%02x:%02x:%02x "
+                       "name=\"%s\" (no app needed)\n",
+                       t.bda[0], t.bda[1], t.bda[2], t.bda[3], t.bda[4], t.bda[5],
+                       g_bt_saved_name[0] ? g_bt_saved_name : "BLE Keyboard");
+            } else {
+                printf("[bt] auto-recovery off (user disconnected/forgot it); use \"bt auto on\" "
+                       "or \"bt scan\" + \"bt open <idx>\"\n");
+            }
         } else {
             printf("[bt] no saved keyboard: run \"bt scan\" then \"bt open <idx>\"\n");
         }
@@ -3071,7 +3753,7 @@ void app_main(void)
             }
         }
         ctrl_tick(now);
-        bt_open_watchdog(now);
+        bt_link_poll(now);
         bt_conn_tune(now);
         session_tick(now);
         vTaskDelay(1);
