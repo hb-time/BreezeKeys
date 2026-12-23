@@ -61,8 +61,13 @@ impl MockWatcher {
     }
 }
 
-fn is_root() -> bool {
-    unsafe { libc::geteuid() == 0 }
+fn uinput_writable() -> bool {
+    // Root or a member of the `input` group (udev rule from the .deb/install.sh),
+    // not just euid==0: the tray test starts a real target that creates a device.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .is_ok()
 }
 
 struct Logs {
@@ -245,15 +250,21 @@ fn describe_signal(msg: &zbus::Message) -> Option<String> {
         .map(|i| i.to_string())
         .unwrap_or_default();
     let detail = match member.as_str() {
-        "NewStatus" => msg
-            .body()
-            .deserialize::<String>()
-            .map(|s| format!("({s})"))
-            .unwrap_or_default(),
         "LayoutUpdated" => msg
             .body()
             .deserialize::<(u32, i32)>()
             .map(|(r, p)| format!("({r},{p})"))
+            .unwrap_or_default(),
+        "ItemsPropertiesUpdated" => msg
+            .body()
+            .deserialize::<(
+                Vec<(i32, HashMap<String, OwnedValue>)>,
+                Vec<(i32, Vec<String>)>,
+            )>()
+            .map(|(changed, _)| {
+                let ids: Vec<String> = changed.iter().map(|(id, _)| id.to_string()).collect();
+                format!("({})", ids.join(","))
+            })
             .unwrap_or_default(),
         _ => String::new(),
     };
@@ -371,8 +382,15 @@ fn qrcode_matrix(text: &str) -> Vec<Vec<bool>> {
         .collect()
 }
 
-fn wifi_hid_input_event() -> Option<String> {
-    let entries = std::fs::read_dir("/sys/class/input").ok()?;
+/// All `event*` nodes backed by a `BreezeKeys Virtual Input` device. Other
+/// target instances on this machine (for example the tray app the developer is
+/// running) may own devices too, so the test compares counts against a baseline
+/// instead of assuming "no device == session ended".
+fn breeze_devices() -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/input") else {
+        return found;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !name.starts_with("event") {
@@ -381,11 +399,11 @@ fn wifi_hid_input_event() -> Option<String> {
         let name_path = entry.path().join("device/name");
         if let Ok(content) = std::fs::read_to_string(&name_path) {
             if content.trim() == "BreezeKeys Virtual Input" {
-                return Some(name);
+                found.push(name);
             }
         }
     }
-    None
+    found
 }
 
 fn wait_for<F: Fn() -> bool>(timeout_ms: u64, pred: F) -> bool {
@@ -401,11 +419,16 @@ fn wait_for<F: Fn() -> bool>(timeout_ms: u64, pred: F) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
-    if !is_root() {
-        eprintln!("SKIP linux_tray integration test: needs root for /dev/uinput (run under `wsl -u root`)");
+    if !uinput_writable() {
+        eprintln!(
+            "SKIP linux_tray integration test: /dev/uinput not writable \
+             (run as root or install the udev rule + join the input group)"
+        );
         return;
     }
     let bin = env!("CARGO_BIN_EXE_wifihid-sender");
+    // Devices owned by other running targets (e.g. the desktop tray app).
+    let baseline_devices = breeze_devices();
     let (mut bus, addr) = spawn_private_bus();
 
     // Mock StatusNotifierWatcher on the private bus.
@@ -487,7 +510,10 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     let waiting = wait_layout(
         &client_conn,
         &expected_bus_name,
-        |l| status_line(l).contains("等待配对") && status_line(l).contains(&format!(":{port}")),
+        |l| {
+            status_line(l).contains("已配对 · 等待连接")
+                && status_line(l).contains(&format!(":{port}"))
+        },
         &mut stream,
         &mut signals,
         6000,
@@ -520,18 +546,28 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     .await;
     assert_eq!(oval_text(&props, "Category"), "ApplicationStatus");
     assert_eq!(oval_text(&props, "Id"), "wifihid-target");
-    assert_eq!(oval_text(&props, "Status"), "Passive");
-    assert_eq!(oval_text(&props, "Menu"), "/MenuBar");
+    assert_eq!(oval_text(&props, "Status"), "Active");
+    // Spec: `Menu` is an object path (`o`), not a string — a string makes the
+    // GNOME AppIndicator extension ignore the menu ("expected type o").
+    let menu_path = zbus::zvariant::OwnedObjectPath::try_from(
+        props
+            .get("Menu")
+            .expect("Menu property")
+            .try_clone()
+            .unwrap(),
+    )
+    .expect("Menu is an object path");
+    assert_eq!(menu_path.as_str(), "/MenuBar");
     let title = oval_text(&props, "Title");
     assert!(
-        title.contains("WSL-Target") && title.contains("等待配对"),
+        title.contains("WSL-Target") && title.contains("已配对 · 等待连接"),
         "Title: {title}"
     );
     let pix_wait = icon_pixmaps(&props);
-    assert_eq!(pix_wait.len(), 3, "icon pixmap sizes");
+    assert_eq!(pix_wait.len(), 6, "icon pixmap sizes");
     assert_eq!(
         pix_wait.iter().map(|p| p.0).collect::<Vec<_>>(),
-        vec![22, 32, 48]
+        vec![16, 22, 24, 32, 48, 64]
     );
     for (w, h, data) in &pix_wait {
         assert_eq!(w, h);
@@ -547,17 +583,17 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         )
         .expect("ToolTip tuple");
     assert!(tip_icon.is_empty());
-    assert_eq!(tip_pix.len(), 3);
+    assert_eq!(tip_pix.len(), 6);
     assert!(tip_title.contains("WSL-Target"));
     assert!(
-        tip_desc.contains("等待配对") && tip_desc.contains(&format!(":{port}")),
+        tip_desc.contains("已配对 · 等待连接") && tip_desc.contains(&format!(":{port}")),
         "tooltip: {tip_desc}"
     );
     assert!(!<bool>::try_from(props.get("ItemIsMenu").unwrap().try_clone().unwrap()).unwrap());
 
     let menu_children = children(&waiting);
     let ids: Vec<i32> = menu_children.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, vec![5, 1, 2, 3, 4]);
+    assert_eq!(ids, vec![5, 1, 2, 6, 3, 4]);
     let label = |id: i32| {
         menu_children
             .iter()
@@ -567,13 +603,14 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     };
     assert_eq!(label(1), "显示配对二维码");
     assert_eq!(label(2), "复制配对 URI");
-    assert_eq!(label(4), "退出 BreezeKeys 目标端");
+    assert_eq!(label(6), "打开状态/日志（监听地址、连接、错误）");
+    assert_eq!(label(4), "退出");
     assert_eq!(label(3), "");
     let sep = menu_children.iter().find(|(i, _)| *i == 3).unwrap();
     assert_eq!(prop_text(&sep.1, "type"), "separator");
-    assert!(status_line(&waiting).contains("等待配对"));
+    assert!(status_line(&waiting).contains("已配对 · 等待连接"));
     println!(
-        "[test] waiting state verified: title={title:?} status=Passive pixmaps=3 menu ids={ids:?}"
+        "[test] waiting state verified: title={title:?} status=Active pixmaps=6 menu ids={ids:?}"
     );
     println!("[test] waiting status line: {}", status_line(&waiting));
 
@@ -684,8 +721,8 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     assert!(
         signals
             .iter()
-            .any(|s| s == "org.kde.StatusNotifierItem.NewStatus(connected)"),
-        "NewStatus(connected) missing: {signals:?}"
+            .any(|s| s == "org.kde.StatusNotifierItem.NewStatus"),
+        "NewStatus missing: {signals:?}"
     );
     assert!(
         signals
@@ -693,12 +730,27 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
             .any(|s| s.starts_with("com.canonical.dbusmenu.LayoutUpdated(")),
         "LayoutUpdated missing: {signals:?}"
     );
+    // GNOME's AppIndicator client only fetches labels for new items, so the
+    // status row must be refreshed through `ItemsPropertiesUpdated` (item 5).
+    assert!(
+        signals
+            .iter()
+            .any(|s| s == "com.canonical.dbusmenu.ItemsPropertiesUpdated(5)"),
+        "ItemsPropertiesUpdated(5) missing: {signals:?}"
+    );
 
-    // uinput virtual device exists while the session is active.
-    let event_node = wifi_hid_input_event();
+    // The session creates exactly one new device next to any baseline ones.
+    let new_device = wait_for(6000, || breeze_devices().len() > baseline_devices.len())
+        .then(|| {
+            breeze_devices()
+                .into_iter()
+                .find(|d| !baseline_devices.contains(d))
+        })
+        .flatten();
+    let event_node = new_device;
     assert!(
         event_node.is_some(),
-        "BreezeKeys Virtual Input device not found in /sys/class/input"
+        "BreezeKeys Virtual Input device for this session not found in /sys/class/input"
     );
     let caps = std::fs::read_to_string(format!(
         "/sys/class/input/{}/device/capabilities/key",
@@ -726,7 +778,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         client_err.join()
     );
     assert!(
-        wait_for(4000, || wifi_hid_input_event().is_none()),
+        wait_for(4000, || breeze_devices().len() <= baseline_devices.len()),
         "uinput device still present after session ended"
     );
     assert!(
@@ -738,7 +790,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     let waiting_again = wait_layout(
         &client_conn,
         &expected_bus_name,
-        |l| status_line(l).contains("等待配对"),
+        |l| status_line(l).contains("已配对 · 等待连接"),
         &mut stream,
         &mut signals,
         5000,
@@ -756,15 +808,15 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         "org.kde.StatusNotifierItem",
     )
     .await;
-    assert_eq!(oval_text(&props, "Status"), "Passive");
+    assert_eq!(oval_text(&props, "Status"), "Active");
     assert_eq!(icon_pixmaps(&props), pix_wait, "waiting icon restored");
     assert!(
         signals
             .iter()
-            .any(|s| s == "org.kde.StatusNotifierItem.NewStatus(waiting for pairing)"),
+            .any(|s| s == "org.kde.StatusNotifierItem.NewStatus"),
         "waiting NewStatus missing: {signals:?}"
     );
-    println!("[test] disconnect handled: status=Passive, icon restored, signals={signals:?}");
+    println!("[test] disconnect handled: status=Active, icon restored, signals={signals:?}");
 
     // 5. QR action (SNI Activate): SVG matrix equals the QR encoding of the URI.
     let svg_path = runtime_dir.join(format!("wifihid-pairing-qr-{pid}.svg"));
@@ -842,7 +894,24 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         wait_for(2000, || svg_path.exists()),
         "Event(show qr) did not rewrite SVG"
     );
-    println!("[test] menu events verified: copy URI + show QR (SVG recreated)");
+
+    // 7b. dbusmenu 打开状态/日志 event.
+    client_conn
+        .call_method(
+            Some(expected_bus_name.as_str()),
+            "/MenuBar",
+            Some("com.canonical.dbusmenu"),
+            "Event",
+            &(6i32, "clicked", OwnedValue::from(0i32), 0u32),
+        )
+        .await
+        .expect("dbusmenu Event(open log)");
+    assert!(
+        wait_for(2000, || out_logs.contains("[tray] opening state/log")),
+        "open-log action log missing\nstdout:\n{}",
+        out_logs.join()
+    );
+    println!("[test] menu events verified: copy URI + show QR (SVG recreated) + open log");
 
     // 8. dbusmenu 退出 event stops the target cleanly.
     client_conn

@@ -85,6 +85,31 @@ pub fn event_device_name() -> &'static str {
     "BreezeKeys Virtual Input"
 }
 
+/// Command hint shown when `/dev/uinput` is not writable for the current user.
+pub const UINPUT_HINT: &str = "install the udev rule and join the input group, then re-login:\n  \
+     sudo install -m 644 packaging/linux/60-uinput-wifihid.rules /etc/udev/rules.d/\n  \
+     sudo udevadm control --reload-rules && sudo udevadm trigger\n  \
+     sudo usermod -aG input $USER";
+
+fn access_error(e: &std::io::Error) -> anyhow::Error {
+    anyhow!("cannot open /dev/uinput: {e}\n{UINPUT_HINT}")
+}
+
+/// Startup capability probe. Only checks that `/dev/uinput` can be opened
+/// write-only: it must not create a device, otherwise every launch would
+/// register (and destroy) a ghost keyboard/mouse in the input tree. This turns
+/// a missing udev rule / `input` group membership into a clear startup error,
+/// instead of a session that authenticates and is then dropped at once (which
+/// controllers can only report as the host closing the connection during the
+/// handshake).
+pub fn probe() -> Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .map(|_| ())
+        .map_err(|e| access_error(&e))
+}
+
 fn keybit_codes() -> Vec<u16> {
     let mut codes: Vec<u16> = Vec::new();
     for usage in (0x04u8..=0x65).chain(0xE0u8..=0xE7) {
@@ -123,12 +148,7 @@ impl UinputDevice {
         let file = OpenOptions::new()
             .write(true)
             .open("/dev/uinput")
-            .map_err(|e| {
-                anyhow!(
-                    "cannot open /dev/uinput: {e} (run as root or allow access via udev: \
-                 KERNEL==\"uinput\", SUBSYSTEM==\"misc\", MODE=\"0660\", GROUP=\"input\")"
-                )
-            })?;
+            .map_err(|e| access_error(&e))?;
         let fd = file.as_raw_fd();
         set_bit(
             fd,
