@@ -1,0 +1,109 @@
+# 控制终端：横屏快速切换面板（0.2.0）
+
+面向「几台主机来回切换」的横屏控制面板。目标是把 ESP32-C3 的已配对主机表变成一张
+可滑动的“控制台”，为后续「按布局 + 鼠标贴边直接切换」打基础。
+
+## 1. 入口
+
+| 入口 | 位置 |
+| --- | --- |
+| 首页快速切换区 | 「快速切换」标题右侧的 **全屏面板** 图标 |
+| 主机页 | 「主机 → 切换与管理」顶部的 **打开横屏快速切换面板** 按钮 |
+
+点击后进入横屏（`SCREEN_ORIENTATION_LANDSCAPE`），返回/关闭后自动恢复竖屏。
+
+## 2. 两种布局
+
+| 模式 | 交互 | 说明 |
+| --- | --- | --- |
+| **单屏**（默认） | 左右滑动，一台机器一页；底部 01/02/03 指示器可点按跳转；卡片内「切换到这里」 | 适合 2–8 台，滑动预览相邻机器 |
+| **左右布局** | 所有机器按主机表顺序从左到右并排；点击卡片或按钮立即切换 | 两张完整卡片 + 第三张露出边，横向滚动；这是后续贴边切换的空间模型 |
+
+两种模式共享同一个排序：`index` 升序的已配对主机（`quickSwitchHosts`）。卡片显示：
+
+- 槽位号 01/02/…、主机名、`host:port`；
+- 状态 pill：当前活动 / 在线 / 离线 / 认证失败；
+- 加密/明文、RTT；切换中显示 `切换中…` 进度；
+- 当前活动卡片橙色描边 + 脉冲点；离线卡片给「离线 · 重连并切换」，
+  认证失败卡片给「认证失败 · 重新配对」。
+
+布局选择写入 `SharedPreferences`（`quick_switch` / `mode`），下次打开保持。
+
+## 3. 切换路径
+
+面板不发明新的传输：点击卡片最终调用与首页/主机页相同的
+`ControlViewModel.useHost(index)` → ESP `use` 命令。因此：
+
+- 离线主机仍弹出既有「目标离线 · 重连并切换」确认框；
+- 认证失败仍走「去重新配对」；
+- 主机表为空时展示空状态并跳到「发现与配对」；
+- 控制 BLE 链路断开时，面板顶部显示「控制链路断开」pill（不再叠加全局横幅）。
+
+## 4. 横屏与生命周期
+
+- `MainActivity` 默认竖屏（manifest `screenOrientation="portrait"`）。
+- `ControlApp` 在路由进入 `quick-switch` 时设置 `requestedOrientation = LANDSCAPE`，
+  离开时恢复 `PORTRAIT`；`DisposableEffect` 在页面销毁时兜底恢复。
+- manifest 增加 `configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"`，
+  旋转不重建 Activity，BLE 控制链路和 ViewModel 不中断，面板状态保持。
+- 面板不显示底部四个 Tab（`showChrome=false`），使用 `WindowInsets.safeDrawing`
+  处理刘海/挖孔安全区。
+
+## 5. 为「鼠标贴边切换」预留的模型
+
+`model/QuickSwitch.kt`：
+
+```kotlin
+fun quickSwitchHosts(hosts: List<HostEntry>): List<HostEntry>   // index 升序、仅已配对
+fun quickSwitchInitialPage(hosts): Int                          // 活动主机所在页
+fun quickSwitchNeighbor(hosts, currentIndex, step): HostEntry?  // 左右相邻，边界返回 null
+fun quickSwitchSlotLabel(position): String                      // 01/02/…
+```
+
+后续贴边功能只需要：
+
+1. 在目标端（PC/手机桥接）把鼠标位置映射到“当前布局的屏幕边界”；
+2. 边界命中时调用 `quickSwitchNeighbor(hosts, activeIndex, ±1)`；
+3. 对返回的 host 执行同一个 `useHost(index)`。
+
+因此面板和贴边手势共用一份“相邻关系”定义，不需要再维护第二套主机顺序。
+多显示器上下/异形布局可在后续把 `step` 扩展为方向枚举，并在 `QuickSwitch.kt` 内
+增加二维坐标；当前实现保持左右一维，避免提前引入未验证的布局协议。
+
+## 6. 验证
+
+```bash
+cd android
+./gradlew :control:testDebugUnitTest :control:assembleRelease
+```
+
+- 新增 `QuickSwitchLayoutTest` 6 项：模式 wire 解析/回退、主机过滤排序、活动页选择、
+  左右邻居与边界、单主机无邻居、槽位标签；
+- `:control:testDebugUnitTest` 21 项（15 项既有协议测试 + 6 项新布局测试）全部通过；
+- `:control:assembleRelease` R8 构建成功（约 4.24 MB），新路由/图标未被裁剪；
+- 真机 `farmer-3`（HUAWEI BKL-AL20，Android 10 / EMUI 10）安装 0.2.0：
+  入口按钮可见，面板强制横屏，单屏滑动/左右布局切换、卡片状态/活动高亮、指示器跳转
+  均正常；返回后恢复竖屏，BLE 控制链路不重建。
+
+### 已知限制
+
+- 主机表上限仍是 ESP 的 8 个槽位；
+- Android 16 大屏设备可能忽略应用的方向请求（面板仍可用，只是不强制横屏）；
+- 贴边切换尚未实现，本版本只提供布局/相邻关系模型和横屏面板；
+- 本轮最终尺寸微调（左右布局按视口比例排两张卡）已在代码与 JVM 测试中通过，
+  但手机上最后一次安装被 EMUI 安装器卡住、随后无线调试断开，需重新开启无线调试后
+  再装一次确认像素效果。
+
+## 7. 改动文件
+
+| 文件 | 作用 |
+| --- | --- |
+| `model/QuickSwitch.kt` | 模式、持久化 key、排序/初始页/相邻关系等纯函数 |
+| `ui/screens/QuickSwitchScreen.kt` | 横屏面板（Header + Pager/Row + 卡片 + Footer） |
+| `ui/ControlApp.kt` | `quick-switch` 路由、方向切换、入口接线 |
+| `ui/screens/DashboardScreen.kt` | 首页「全屏面板」入口 |
+| `ui/screens/HostsScreen.kt` | 主机页「打开横屏快速切换面板」入口 |
+| `AndroidManifest.xml` | `configChanges`（旋转不重建 Activity） |
+| `ble/MockEspTransport.kt` | 演示模式种子 3 台主机（Studio/Office/Media-PC），便于离线演示 |
+| `test/.../QuickSwitchLayoutTest.kt` | 6 项布局逻辑单测 |
+| `build.gradle.kts` | 控制终端 0.1.0 → 0.2.0（versionCode 2） |

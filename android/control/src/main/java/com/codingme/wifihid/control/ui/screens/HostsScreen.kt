@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -113,6 +114,7 @@ fun HostsScreen(
     onDisconnect: (Int) -> Unit,
     onDelete: (Int) -> Unit,
     onUse: (Int) -> Unit,
+    onOpenQuickSwitch: () -> Unit,
     onGoWifi: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -163,6 +165,7 @@ fun HostsScreen(
                 ManageTabContent(
                     state = state,
                     onScan = onScan,
+                    onOpenQuickSwitch = onOpenQuickSwitch,
                     onSwitchTab = { tab = HostTab.Discover },
                     onUse = onUse,
                     onConnect = onConnect,
@@ -392,6 +395,7 @@ private fun DiscoverTabContent(
 private fun ManageTabContent(
     state: DeviceState,
     onScan: () -> Unit,
+    onOpenQuickSwitch: () -> Unit,
     onSwitchTab: () -> Unit,
     onUse: (Int) -> Unit,
     onConnect: (Int) -> Unit,
@@ -466,6 +470,13 @@ private fun ManageTabContent(
         }
     }
 
+    Spacer(Modifier.height(12.dp))
+    SecondaryButton(
+        text = "打开横屏快速切换面板",
+        onClick = onOpenQuickSwitch,
+        modifier = Modifier.fillMaxWidth(),
+        icon = Icons.Rounded.Fullscreen,
+    )
     Spacer(Modifier.height(16.dp))
     if (online.isNotEmpty()) {
         SectionLabel("在线主机 · ${online.size}")

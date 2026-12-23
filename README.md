@@ -270,6 +270,9 @@ python tools/esp_reconnect_test.py --port COM3 --seconds 180 --log reconnect.log
 
 `BreezeKeys 控制终端` 通过 BLE 连接 `wifihid-ctrl-<MAC4>`，完成 2.4G Wi-Fi 配网、BLE 键盘连接、主机发现/扫码配对、`use <idx>` 即时切换与诊断。
 
+**横屏快速切换面板（0.2.0）**：首页「快速切换」旁的 **全屏面板** 或「主机 → 切换与管理」进入；强制横屏，提供「单屏滑动」与「左右布局」两种模式，点击卡片或「切换到这里」即调用 `use` 切换；布局持久化，并为后续「按布局 + 鼠标贴边切换」提供相邻主机模型。
+细节：[`docs/control-quick-switch.md`](docs/control-quick-switch.md)。
+
 ## 配置
 
 ### 配对 URI
@@ -360,6 +363,7 @@ BreezeKeys/
 |---|---|
 | [`docs/protocol-v1.md`](docs/protocol-v1.md) | Wire Protocol v1、会话状态机、超时、安全模型 |
 | [`docs/control-gatt.md`](docs/control-gatt.md) | `wifihid-ctrl` GATT 控制协议 v1 |
+| [`docs/control-quick-switch.md`](docs/control-quick-switch.md) | 控制终端横屏快速切换面板（布局/相邻模型/贴边扩展点） |
 | [`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md) | BLE 键盘休眠自动恢复：根因、状态机、日志与验收清单 |
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |

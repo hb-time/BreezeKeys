@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Warning
@@ -84,6 +85,7 @@ fun DashboardScreen(
     onGoHostsDiscover: () -> Unit,
     onGoHostsManage: () -> Unit,
     onUseHost: (Int) -> Unit,
+    onOpenQuickSwitch: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -123,15 +125,40 @@ fun DashboardScreen(
         SectionLabel(
             text = "快速切换",
             trailing = {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onGoHostsManage)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("管理主机", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.BrandOrange, fontWeight = FontWeight.Bold))
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.BrandOrange, modifier = Modifier.size(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenQuickSwitch)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "横屏快速切换面板",
+                            tint = HbColors.BrandOrange,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "全屏面板",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = HbColors.BrandOrange,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onGoHostsManage)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("管理主机", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.BrandOrange, fontWeight = FontWeight.Bold))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.BrandOrange, modifier = Modifier.size(16.dp))
+                    }
                 }
             },
         )

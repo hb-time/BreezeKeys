@@ -129,9 +129,49 @@ class MockEspTransport : BleTransport {
         connectJob = scope.launch {
             delay(650)
             if (!wantConnected) return@launch
+            ensureDemoHosts()
             _linkState.value = BleLinkState.Connected
             emitEvent("state", snapshotJson())
         }
+    }
+
+    /**
+     * Seed a three-machine table once, so the landscape quick-switch panel can be
+     * demonstrated (and screenshotted) without a real ESP32-C3 on the bench.
+     * Pairing flows keep using the next free slot.
+     */
+    private fun ensureDemoHosts() {
+        if (mockHosts.isNotEmpty()) return
+        mockHosts += MockHost(
+            index = 0,
+            name = "Studio-PC",
+            host = "10.0.0.11",
+            port = 37650,
+            bus = "virtual",
+            enc = true,
+            connected = true,
+            active = true,
+            rttMs = 21,
+        )
+        mockHosts += MockHost(
+            index = 1,
+            name = "Office-PC",
+            host = "10.0.0.12",
+            port = 37650,
+            bus = "virtual",
+            enc = true,
+            connected = true,
+            rttMs = 13,
+        )
+        mockHosts += MockHost(
+            index = 2,
+            name = "Media-PC",
+            host = "10.0.0.13",
+            port = 37650,
+            bus = "virtual",
+            enc = false,
+            connected = false,
+        )
     }
 
     override fun reconnect() {

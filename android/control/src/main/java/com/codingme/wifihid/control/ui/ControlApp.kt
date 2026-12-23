@@ -1,5 +1,9 @@
 package com.codingme.wifihid.control.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +65,7 @@ import com.codingme.wifihid.control.ui.components.ToastHost
 import com.codingme.wifihid.control.ui.screens.DashboardScreen
 import com.codingme.wifihid.control.ui.screens.HostsScreen
 import com.codingme.wifihid.control.ui.screens.KeyboardScreen
+import com.codingme.wifihid.control.ui.screens.QuickSwitchScreen
 import com.codingme.wifihid.control.ui.screens.ScanScreen
 import com.codingme.wifihid.control.ui.screens.SettingsScreen
 import com.codingme.wifihid.control.ui.screens.WifiScreen
@@ -73,6 +80,7 @@ object Routes {
     const val WIFI = "wifi"
     const val KEYBOARD = "keyboard"
     const val HOSTS_PATTERN = "hosts?tab={tab}"
+    const val QUICK_SWITCH = "quick-switch"
     const val SETTINGS = "settings"
 
     fun hosts(tab: HostTab): String = "hosts?tab=${tab.route}"
@@ -97,6 +105,21 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
         currentBase == Routes.WIFI ||
         currentBase == Routes.KEYBOARD ||
         currentBase == "hosts"
+
+    // The quick-switch panel is a landscape control desk. Keep the activity
+    // alive (configChanges in the manifest) and restore portrait on exit.
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    LaunchedEffect(currentBase) {
+        activity?.requestedOrientation =
+            if (currentBase == Routes.QUICK_SWITCH) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
 
     var toast by remember { mutableStateOf<ToastEvent?>(null) }
 
@@ -170,7 +193,9 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
             Box(modifier = Modifier.fillMaxSize().padding(inner)) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Global BLE reconnect banner on every page except the scan/connect page itself.
-                    if (pattern != Routes.SCAN && state.ble != BleLinkState.Connected) {
+                    if (pattern != Routes.SCAN && pattern != Routes.QUICK_SWITCH &&
+                        state.ble != BleLinkState.Connected
+                    ) {
                         BleReconnectBanner(
                             link = state.ble,
                             message = state.bleError.takeUnless { it.isNullOrBlank() },
@@ -215,6 +240,7 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                                 onGoHostsDiscover = { goHosts(HostTab.Discover) },
                                 onGoHostsManage = { goHosts(HostTab.Manage) },
                                 onUseHost = { vm.useHost(it) },
+                                onOpenQuickSwitch = { navController.navigate(Routes.QUICK_SWITCH) },
                             )
                         }
 
@@ -266,7 +292,17 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                                 onDelete = { vm.hostDelete(it) },
                                 onUse = { vm.useHost(it) },
                                 onGoWifi = { goTab(Routes.WIFI) },
+                                onOpenQuickSwitch = { navController.navigate(Routes.QUICK_SWITCH) },
                                 onSettings = { navController.navigate(Routes.SETTINGS) },
+                            )
+                        }
+
+                        composable(Routes.QUICK_SWITCH) {
+                            QuickSwitchScreen(
+                                state = state,
+                                onUse = { vm.useHost(it) },
+                                onClose = { navController.popBackStack() },
+                                onGoHosts = { goHosts(HostTab.Manage) },
                             )
                         }
 
@@ -403,4 +439,14 @@ private fun HbBottomBar(
             }
         }
     }
+}
+
+/** Unwrap Compose's context wrappers to the hosting Activity for orientation. */
+private fun Context.findActivity(): Activity? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

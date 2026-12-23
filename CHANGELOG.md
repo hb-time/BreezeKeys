@@ -7,6 +7,26 @@ are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Control terminal 0.2.0 — landscape quick-switch panel.** Two modes over the
+  ESP host table: a one-machine-per-page pager (swipe left/right) and a
+  left-to-right layout of all paired machines. Cards show slot, name,
+  `host:port`, online/offline/auth-failed state, encryption and RTT; switching
+  calls the existing `use` command. The panel opens in forced landscape and
+  returns to portrait on exit without recreating the BLE control link.
+- The chosen mode persists in `SharedPreferences` (`quick_switch/mode`).
+- `quickSwitchHosts` / `quickSwitchInitialPage` / `quickSwitchNeighbor` in
+  `model/QuickSwitch.kt` define the host order and left/right neighbours for the
+  planned "mouse at the screen edge -> switch" feature.
+- Demo mode seeds Studio-PC / Office-PC / Media-PC so the panel can be shown
+  without an ESP32-C3.
+- Tests: `QuickSwitchLayoutTest` (6 cases); control unit tests 21/21;
+  `:control:assembleRelease` succeeds. Details:
+  [`docs/control-quick-switch.md`](docs/control-quick-switch.md).
+
 ## [0.9.0-rc.4] - 2026-12-23
 
 ESP32-C3 BLE keyboard auto-recovery release candidate.
