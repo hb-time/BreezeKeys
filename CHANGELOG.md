@@ -7,6 +7,18 @@ are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.3] - 2026-12-23
+
+Control-terminal icon release candidate.
+
+### Changed
+
+- The control terminal now uses the uploaded dark charcoal artwork as its launcher icon (432 px adaptive foreground on #1E1E24, white sloth, orange HB balloon/toggle); the bridge app keeps the orange artwork.
+- Added design/logo/breezekeys-control-original.jpg, control PNG exports, design/android/ic_launcher_foreground_control.png, and separate token/asset checks.
+- Verified both launcher icons on **farmer-3** (HUAWEI BKL-AL20, Android 10): docs/assets/launcher-icons-verified.png.
+
+Assets: <https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.3>.
+
 ## [0.9.0-rc.2] - 2026-12-23
 
 Icon release candidate: uses the uploaded HB artwork directly as the icon source.

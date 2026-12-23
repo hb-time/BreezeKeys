@@ -94,7 +94,7 @@ flowchart LR
 
 ### 直接下载（推荐）
 
-前往 **[Releases](https://github.com/hb-time/BreezeKeys/releases)** 下载最新预发布版本（当前 [`v0.9.0-rc.2`](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.2)）：
+前往 **[Releases](https://github.com/hb-time/BreezeKeys/releases)** 下载最新预发布版本（当前 [`v0.9.0-rc.3`](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.3)）：
 
 | 文件 | 用途 |
 |---|---|
@@ -107,7 +107,7 @@ flowchart LR
 | `breezekeys-firmware-esp32c3.bin` | ESP32-C3 固件 |
 | `SHA256SUMS` | 上述文件校验和 |
 
-> ⚠️ 当前 v0.9.0-rc.2 为**开发预发布**：APK 为 debug 签名，桌面二进制未签名，不含安装器。下载后请先校验 `SHA256SUMS`。
+> ⚠️ 当前 v0.9.0-rc.3 为**开发预发布**：APK 为 debug 签名，桌面二进制未签名，不含安装器。下载后请先校验 `SHA256SUMS`。
 
 ### 从源码构建
 
@@ -280,7 +280,7 @@ python3 design/tools/check_tokens.py
 | 原生 Host | `ctest --test-dir native/build` | 2/2 passed |
 | 设计资产同步 | `python3 design/tools/check_tokens.py` | 全部通过 |
 | GitHub Actions | [CI workflow](https://github.com/hb-time/BreezeKeys/actions/workflows/ci.yml) | 5/5 jobs 绿（`main`） |
-| Release workflow | [v0.9.0-rc.2](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.2) | 构建 + 发布成功，`SHA256SUMS` 校验通过 |
+| Release workflow | [v0.9.0-rc.3](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.3) | 构建 + 发布成功，`SHA256SUMS` 校验通过 |
 
 各阶段真机验收字段、截图证据与限制见 [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md)。
 
@@ -323,7 +323,7 @@ BreezeKeys/
 - [x] Phase 1–9：Native UHID、Shizuku 桥接、Rust Sender、ESP32-C3 固件、控制终端、Windows/Linux 桌面目标
 - [x] BreezeKeys 品牌与 HB 设计资产、CI Token 同步检查
 - [x] GitHub Actions CI + Tag/手动 Release 工作流
-- [x] 首个公开预发布 [`v0.9.0-rc.2`](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.2)
+- [x] 首个公开预发布 [`v0.9.0-rc.3`](https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.3)
 - [ ] 正式版：Android release keystore、签名 APK、稳定版 tag
 - [ ] 真实 GNOME/KDE 桌面菜单/托盘、BOW S2→S3 attach、手机相机扫码复测
 - [ ] 补齐 `LICENSE` 版权主体
