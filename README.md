@@ -329,6 +329,7 @@ BreezeKeys/
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |
 | [`docs/verify-ble-reconnect.md`](docs/verify-ble-reconnect.md) | BLE 自动恢复的实测记录（225 项主机断言、真机日志、仍待人工按键的场景） |
+| [`docs/acceptance-ble-reconnect.md`](docs/acceptance-ble-reconnect.md) | 可离线执行的 BLE 自动恢复验收步骤（休眠唤醒、卡键释放、10 轮断开、地址变化） |
 | [`docs/release.md`](docs/release.md) | 版本策略、CI/Release 产物、签名状态与发布检查清单 |
 | [`design/README.md`](design/README.md) | 品牌色表、Logo 用法、资产再生成步骤 |
 | [`AGENTS.md`](AGENTS.md) | 代码代理须知：不变量、构建/测试、提交规则 |

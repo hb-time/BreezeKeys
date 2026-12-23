@@ -83,10 +83,12 @@ stateDiagram-v2
   `esp_ble_get_bond_device_list()` 只读取栈的 bond 表，不复制、不打印任何密钥。
 - 恢复匹配只接受 **地址 + 传输方式** 完全一致的广播（含定向广播），绝不按名称或 RSSI
   自动连接陌生设备。
-- RPA（可解析随机地址）键盘：bond 表里的 identity 地址用于匹配；`status` 会打印
-  `ble identity: target is bonded -> ... (RPA-resolution safe)`。若没有 bond（键盘不做
-  pairing），只能精确匹配上次地址；`status` 会明确提示 “re-pair if the keyboard rotates
-  its address”，并保留 App/串口的原始扫描、选择、连接入口。
+- RPA（可解析随机地址）键盘：bond 表里的 identity 地址用于匹配；`status` 的
+  `ble identity: ... (RPA-resolution safe)` 只表示「目标地址命中 bond 表」。扫描结果里
+  能否拿到解析后的 identity 取决于控制器/Bluedroid 的解析列表；本项目**只用 public
+  地址的 B.O.W 做了实测，RPA 键盘未实测**。若解析后地址不一致，匹配失败，保留 App/串口
+  的扫描、选择、连接入口，不做名称/RSSI 猜测。没有 bond 时只能精确匹配上次地址，
+  `status` 会提示重新配对。
 - 扫描结果表（32 项）在写满时仍会**强制保留**与目标身份匹配的那一条，避免拥挤频段把
   已配对键盘挤掉。
 - **B.O.W 实测**：该键盘断电/重新配对时会更换 public 地址（`dd:77:54:xx:xx:01` →

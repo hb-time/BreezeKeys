@@ -299,13 +299,15 @@ all-zero keyboard releases: 2 (rc=[0, 0])
 ### 8.2 仍需一次物理按键/触摸
 
 以下场景的固件路径与 §4.1 相同（同一个 `wh_link` 状态机），但触发源必须由键盘产生；本轮
-没有在键盘睡眠后手动按键，因此**不宣称**这些场景已真机通过：
+没有在键盘睡眠后手动按键，因此**不宣称**这些场景已真机通过。可执行步骤与判定标准见
+[`acceptance-ble-reconnect.md`](acceptance-ble-reconnect.md)：
 
 | # | 场景 | 判定标准 |
 | --- | --- | --- |
 | 1 | 键盘休眠（同一地址）→ 按键/触摸唤醒 | 串口 `keyboard disconnected (reason=0x13/0x16)` → `link drop handled` → `identity match=yes` → `auto-recovery complete in N ms`，无需 App |
 | 2 | 连续 10 轮快速断开 | 10 轮全部恢复；B.O.W 在 3–4 轮后进入睡眠，需保持按键/触摸活动 |
 | 3 | 首次按键是否送达 | 记录唤醒到恢复输入的耗时；明确“唤醒键本身可能丢失” |
+| 4 | RPA / 随机地址键盘 | 只用 public 地址的 B.O.W 实测；RPA 键盘需确认 Bluedroid 扫描是否返回 bonded identity，否则按精确地址匹配（失败则重新配对） |
 
 > 首次按键说明：BLE 键盘睡眠时不再广播，ESP 无法捕获“唤醒它的那一次按键”。恢复成功后
 > 通常从下一键开始可用；固件用 1 s 宽限 + 3 s 扫描窗口尽量缩短这段空窗。
