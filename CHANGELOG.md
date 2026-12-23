@@ -7,7 +7,9 @@ are grouped by date and component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.9.0-rc.4] - 2026-12-23
+
+ESP32-C3 BLE keyboard auto-recovery release candidate.
 
 ### Fixed
 
@@ -40,6 +42,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - ESP firmware version string is now `0.9.0`.
+
+### Verified
+
+- ESP32-C3 (COM3) + B.O.W keyboard + control app on farmer-3: 225 host
+  assertions, boot/drop auto-recovery without the app (15.1 s and 11.0 s from
+  arm/drop to restored input), 10 min of idle scanning with one boot and zero
+  crashes, and `bt disconnect` staying off across a reboot. Details and the
+  remaining physical-key scenarios: [`docs/verify-ble-reconnect.md`](docs/verify-ble-reconnect.md).
+
+Assets: <https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.4>.
 
 ## [0.9.0-rc.3] - 2026-12-23
 
