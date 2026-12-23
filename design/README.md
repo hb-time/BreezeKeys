@@ -11,6 +11,7 @@ from the HB brand materials (`tokens.json` + the sloth/HB-balloon artwork).
 | `logo/breezekeys-logo.svg` / `.png` | Primary 1024×1024 logo (orange tile, waves, Wi-Fi arcs, keyboard, sloth + HB balloon) |
 | `logo/breezekeys-mark.svg` / `.png` | 512×512 mark/app icon (same artwork, compact) |
 | `android/ic_launcher_foreground.xml` | Canonical adaptive-icon foreground, copied into both Android apps' `drawable/ic_launcher_foreground.xml` |
+| `android/ic_launcher_monochrome.xml` | Android 13+ themed-icon monochrome layer (Wi-Fi arcs + keyboard + HB balloon ring), copied into both apps; declared in all four adaptive-icon XMLs |
 | `../packaging/linux/wifihid-target.svg` | Linux desktop icon (same mark, 256×256 declared) |
 | `social-preview.html` / `social-preview.png` | 1280×640 GitHub social preview (logo + Fredoka wordmark + tagline) |
 | `../android/app/src/main/res/drawable/ic_notification.xml` | Android monochrome notification glyph (Wi-Fi arcs + keyboard) |

@@ -78,6 +78,24 @@ for res in (
 ):
     check(f"{res} matches design/android canonical", read(res) == canonical_fg)
 
+canonical_mono = read("design/android/ic_launcher_monochrome.xml")
+for res in (
+    "android/app/src/main/res/drawable/ic_launcher_monochrome.xml",
+    "android/control/src/main/res/drawable/ic_launcher_monochrome.xml",
+):
+    check(f"{res} matches design/android monochrome canonical", read(res) == canonical_mono)
+
+for res in (
+    "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+    "android/control/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "android/control/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+):
+    check(
+        f"{res} declares monochrome layer",
+        '<monochrome android:drawable="@drawable/ic_launcher_monochrome" />' in read(res),
+    )
+
 for res in (
     "android/app/src/main/res/values/colors.xml",
     "android/control/src/main/res/values/colors.xml",
