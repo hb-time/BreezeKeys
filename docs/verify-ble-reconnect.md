@@ -293,6 +293,9 @@ recovery scans: 12
 - **B.O.W 断电/重新配对会更换 public 地址**，此时只能重新配对（App `kbd_scan` +
   `kbd_connect`，或串口 `bt scan` + `bt open`）。这是设备固件行为，不是 ESP 能可靠推断的
   身份；按需求，禁止仅凭名称/RSSI 自动连接。
+- 每次重新配对会在 ESP bond 表新增一条记录（本轮从 10 条增到 12 条）。固件不自动删除
+  历史 bond，避免误删其它已配对设备；若长期反复重配导致 bond 表满、配对失败，可先
+  `bt forget`，再在系统侧清除旧记录，或 `factory_reset` 后重新配网/配对。
 
 复现命令：
 
