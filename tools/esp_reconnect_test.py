@@ -42,7 +42,6 @@ def main():
     ap.add_argument("--log", default="")
     args = ap.parse_args()
 
-    ser = serial.Serial(args.port, args.baud, timeout=0.1)
     out = []
     scans = []
     matches = 0
@@ -52,21 +51,55 @@ def main():
     boots = 0
     crashes = 0
     states = {}
+    log_fp = open(args.log, "w", encoding="utf-8") if args.log else None
+
+    def open_port():
+        last = None
+        for _ in range(30):
+            try:
+                s = serial.Serial(args.port, args.baud, timeout=0.1)
+                s.dtr = False
+                s.rts = False
+                time.sleep(0.2)
+                return s
+            except Exception as exc:  # driver glitch during USB re-enumeration
+                last = exc
+                time.sleep(0.5)
+        print("[logger] cannot reopen %s: %s" % (args.port, last))
+        return None
 
     def stamp(line):
-        out.append(line.rstrip("\r\n"))
+        text = line.rstrip("\r\n")
+        out.append(text)
+        if log_fp is not None:
+            log_fp.write(text + "\n")
+            log_fp.flush()
+
+    ser = open_port()
+    if ser is None:
+        return 1
 
     try:
-        ser.dtr = False
-        ser.rts = False
-        time.sleep(0.2)
         start = time.time()
         for cmd in args.cmd:
             ser.write((cmd + "\n").encode("ascii"))
             ser.flush()
 
         while time.time() - start < args.seconds:
-            chunk = ser.read(4096)
+            try:
+                chunk = ser.read(4096)
+            except serial.SerialException as exc:
+                stamp("%7.2f [logger] serial lost (%s); reopening"
+                      % (time.time() - start, exc))
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+                time.sleep(1.0)
+                ser = open_port()
+                if ser is None:
+                    break
+                continue
             if not chunk:
                 time.sleep(0.02)
                 continue
@@ -99,11 +132,12 @@ def main():
                 if m:
                     states[m.group(1)] = states.get(m.group(1), 0) + 1
     finally:
-        ser.close()
-
-    if args.log:
-        with open(args.log, "w", encoding="utf-8") as fp:
-            fp.write("\n".join(out) + "\n")
+        try:
+            ser.close()
+        except Exception:
+            pass
+        if log_fp is not None:
+            log_fp.close()
 
     print()
     print("=== auto-recovery acceptance summary ===")
