@@ -115,6 +115,8 @@ Wi-Fi → 目标的恢复仍由原有 `session_tick()` 负责（active host，2 
 [bt] auto-recovery complete in 4200 ms (1 attempt(s), 1 scan window(s), reason was 0x13 remote user terminated)
 [bt] keyboard disconnected (reason=0x13 remote user terminated)
 [bt] link drop handled: reason=0x13 (remote user terminated) -> state=waiting, auto=on, next scan in 1000 ms
+[bt] stuck-key release: all-zero keyboard report -> host[1] rc=0
+[bt] stuck-key release: all-zero mouse report -> host[1] rc=0
 [bt] recovery: named candidate "B.O.W" at dd:77:54:xx:xx:02 but the stored identity differs; manual re-pair required (no auto-connect)
 ```
 

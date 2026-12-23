@@ -1046,11 +1046,16 @@ static void release_active_inputs(void)
         return;
     }
     if (!wh_kbd_is_zero(g_last_kbd)) {
+        int rc;
+
         wh_kbd_zero(z);
-        (void)wh_session_send_kbd(&g_conns[a].sess, z, err, sizeof(err));
+        rc = wh_session_send_kbd(&g_conns[a].sess, z, err, sizeof(err));
+        printf("[bt] stuck-key release: all-zero keyboard report -> host[%d] rc=%d\n", a, rc);
     }
     if (memcmp(g_last_mouse, g_zero_mouse, sizeof(g_zero_mouse)) != 0) {
-        (void)wh_session_send_mouse(&g_conns[a].sess, g_zero_mouse, err, sizeof(err));
+        int rc = wh_session_send_mouse(&g_conns[a].sess, g_zero_mouse, err, sizeof(err));
+
+        printf("[bt] stuck-key release: all-zero mouse report -> host[%d] rc=%d\n", a, rc);
     }
     wh_kbd_zero(g_last_kbd);
     memset(g_last_mouse, 0, sizeof(g_last_mouse));
@@ -3224,6 +3229,7 @@ static void print_help(void)
            "  bt auto [on|off]      show / enable / disable background auto-recovery\n"
            "  bt drop               drop the live link but keep auto-recovery on (test hook)\n"
            "  key <hex16>           send a raw 8-byte boot keyboard report (debug)\n"
+           "  keyhold <hex16>       press without releasing (stuck-key release test)\n"
            "  mouse <dx> <dy> [buttons] [wheel] [hwheel]  send a mouse report (debug)\n"
            "  help                  this text\n");
 }
@@ -3449,6 +3455,20 @@ static void handle_command(char *line)
         } else {
             printf("[bt] usage: bt scan [sec] | bt open <idx> | bt disconnect | bt forget | "
                    "bt auto [on|off]\n");
+        }
+    } else if (strcmp(argv[0], "keyhold") == 0) {
+        uint8_t report[8];
+
+        if (argc < 2 || strlen(argv[1]) != 16 || wh_hex_decode(argv[1], report, 8) != 0) {
+            printf("usage: keyhold <16 hex chars>  (press and DO NOT release)\n");
+        } else {
+            report[1] = 0;
+            if (session_send_kbd_active(report) == 0) {
+                printf("[key] held %s (no release; send key 0000000000000000 to release)\n",
+                       argv[1]);
+            } else {
+                printf("[key] not sent (no active/connected session)\n");
+            }
         }
     } else if (strcmp(argv[0], "key") == 0) {
         uint8_t report[8];

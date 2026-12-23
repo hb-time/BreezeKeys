@@ -234,6 +234,29 @@ recovery scans: 12
 
 ## 8. 验收状态：已验证 / 仍需人工按键
 
+### 8.0 多轮断开压测工具（`tools/esp_ble_cycle_test.py`）
+
+脚本会：等待键盘连上 → `keyhold <hex>` 向活动主机按下一个非零报告且**不释放** →
+`bt drop` 断开当前链路（保留自动恢复意图）→ 等待固件自行恢复 → 检查日志中的
+`stuck-key release: all-zero keyboard report ... rc=0`，如此重复 N 轮并汇总恢复耗时。
+
+首轮（尚未加入 `keyhold`，使用会自动释放的 `key`）实测 4/10 轮后键盘进入休眠：
+
+```text
+cycles completed: 4 / 10
+keyboard connects seen: 5
+boots: 1, panics: 0
+auto recoveries: 4
+recovery latency (ms): min=9980 max=15668 last=15668
+all-zero keyboard releases: 0
+```
+
+- 4 轮断开→恢复全部由固件自动完成（9.98–15.67 s），期间 `identity match=yes/no`
+  交替出现；第 5 轮后键盘不再广播，固件按 15 s 封顶退避继续扫描，**没有重启/panic**。
+- `key` 命令会立即补发抬起，所以 `g_last_kbd` 归零、没有触发释放；已新增
+  `keyhold`（只按下不抬起）和 `[bt] stuck-key release ... rc=%d` 日志，用于下一轮
+  真机复测。
+
 ### 8.1 已在本轮真机验证
 
 | 场景 | 证据 |
