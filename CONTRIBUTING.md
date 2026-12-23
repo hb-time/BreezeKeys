@@ -7,9 +7,8 @@ scoped to one surface where possible and include the evidence that proves them.
 ## Before you start
 
 - Read `README.md`, `AGENTS.md`, and the relevant `docs/verify-phase*.md`.
-- Search existing issues/PRs first; this repository currently has no public
-  remote configured, so coordinate with the repository owner before large
-  changes.
+- Search existing [issues/PRs](https://github.com/hb-time/BreezeKeys/issues)
+  first; coordinate with the maintainers before large changes.
 - For security-sensitive changes (authentication, crypto, UHID lifecycle,
   input injection), open a private channel with the owner instead of posting
   exploit details publicly.

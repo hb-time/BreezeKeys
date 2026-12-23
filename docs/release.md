@@ -4,6 +4,8 @@ This document describes how BreezeKeys turns a validated commit into published
 artifacts. It intentionally separates **CI** (verification) from **Release**
 (publication).
 
+Remote: **<https://github.com/hb-time/BreezeKeys>** (`git@github.com:hb-time/BreezeKeys.git`).
+
 ## Versioning today
 
 The project has no unified release version yet; it ships independent component

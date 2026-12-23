@@ -3,6 +3,9 @@
 <p align="center">
   <img src="design/logo/breezekeys-mark.svg" width="112" alt="BreezeKeys logo">
 </p>
+<p align="center">
+  <a href="https://github.com/hb-time/BreezeKeys/actions/workflows/ci.yml"><img src="https://github.com/hb-time/BreezeKeys/actions/workflows/ci.yml/badge.svg?branch=main" alt="BreezeKeys CI"></a>
+</p>
 
 基于 **Shizuku UserService（uid 2000）+ 双 `/dev/uhid`** 的免 Root 安卓 Wi-Fi 无线键鼠系统。
 
@@ -194,7 +197,7 @@ breezekeys/
 
 Android 构建需要 `JAVA_HOME`/`ANDROID_HOME`（脚本会尝试常见位置）；Linux 桌面安装的 `--autostart`/`--shortcut` 选项见 `packaging/linux/install.sh --help`。
 
-**GitHub Actions**（配置已提交，需添加远端后才会实际运行）：
+**GitHub Actions**（远端仓库：[`hb-time/BreezeKeys`](https://github.com/hb-time/BreezeKeys)，Actions 页面：<https://github.com/hb-time/BreezeKeys/actions>）：
 
 - `.github/workflows/ci.yml`：Rust 格式检查 + 单测 + release 构建（Windows/Linux）、原生 Host `ctest`、Android 控制端 JVM 测试与两个 APK 构建、ESP32-C3 固件构建。
 - `.github/workflows/release.yml`：推送 `v*` tag，或手动触发并填写 `tag` 输入时，构建 Windows/Linux 桌面二进制、Android APK、`firmware.bin`，生成 `SHA256SUMS` 并创建 GitHub Release；手动触发但不填 tag 时只构建 Actions artifacts，不发布。当前 APK 为 debug 签名/开发构建，正式发布前需配置 release keystore。
