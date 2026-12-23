@@ -1,5 +1,9 @@
 # BreezeKeys（轻风键鼠）
 
+<p align="center">
+  <img src="design/logo/breezekeys-mark.svg" width="112" alt="BreezeKeys logo">
+</p>
+
 基于 **Shizuku UserService（uid 2000）+ 双 `/dev/uhid`** 的免 Root 安卓 Wi-Fi 无线键鼠系统。
 
 > **命名说明**：产品与仓库名为 **BreezeKeys**。为避免已配对设备和脚本失效，协议与兼容标识仍保留 `wifihid`：`wifihid://`、Android 包名 `com.codingme.wifihid*`、`wifihid-*` 二进制、状态目录/日志名、BLE `wifihid-ctrl`。历史验证文档里的“WiFiHID”是更名前的名称。
@@ -42,6 +46,14 @@ Android App (Compose) ──极简 AIDL：start/stop/getStatus──▶ Shizuku 
 
 目前没有统一的项目版本/tag；各组件独立发版。首选的发布流程见 [`docs/release.md`](docs/release.md)。
 
+## 品牌与设计资产
+
+- **设计令牌**：`design/tokens.json`（HB v1.0.0：品牌橙 `#FF8000`、强调橙 `#FF9F2A`、炭黑 `#1E1E24`、白色，以及 UI/暗色/语义色与 ESP32-C3 LED 状态令牌）。
+- **Logo**：`design/logo/breezekeys-mark.svg`（512，主图标）、`design/logo/breezekeys-logo.svg`（1024，README/封面预览）及对应 PNG；画面为 HB 橙底、波浪、白色 Wi-Fi 弧线与键盘、炭黑树懒与白色 HB 气球。
+- **各端资产**：Android 自适应图标前景 `design/android/ic_launcher_foreground.xml`（桥接 App 与控制终端共用，背景 `#FF8000`）、通知图标 `ic_notification.xml`、Linux 桌面图标 `packaging/linux/wifihid-target.svg`（同款 Logo）、Windows/Linux 托盘图标由 `sender/src/target/icon.rs` 按令牌绘制（橙色圆角底 + 白色键盘 + 炭黑按键 + 橙/绿状态点）。
+- **社交预览**：`design/social-preview.png`（1280×640，由 `design/social-preview.html` 渲染，可在 GitHub 仓库设置中上传）。
+- 使用规范、色表与重新生成步骤见 [`design/README.md`](design/README.md)；`python3 design/tools/check_tokens.py` 在 CI 中校验令牌、代码色值与图标素材同步。
+
 ## 环境要求
 
 - **Android**：Android 10+（API 29+），安装 Shizuku 13.x 并授权；桥接 App 需要 Shizuku UserService。
@@ -78,8 +90,15 @@ Android App (Compose) ──极简 AIDL：start/stop/getStatus──▶ Shizuku 
 
 ```text
 breezekeys/
+├─ design/                  # 品牌与设计资产（HB tokens v1.0.0）
+│  ├─ tokens.json           # 设计令牌（颜色/字体/硬件 LED 状态）
+│  ├─ README.md             # 品牌规范、色表、资产清单与再生成步骤
+│  ├─ logo/                 # breezekeys-logo / breezekeys-mark（SVG + PNG）
+│  ├─ android/              # 自适应图标前景（两 App 共用）
+│  └─ tools/check_tokens.py # CI：校验令牌、代码色值与图标素材同步
 ├─ docs/                    # 架构、协议、ROM 引导、各阶段验证手册与真机记录
 │  ├─ protocol-v1.md        # Wire Protocol v1、会话状态机、超时、安全模型
+│  ├─ release.md            # 版本策略、CI/Release 产物、签名状态与发布检查清单
 │  ├─ rom-setup.md          # HyperOS/ColorOS/OriginOS/EMUI/原生 的启动、保活、无线调试安全引导
 │  ├─ verify-phase1.md      # Phase 1 手册 + 真机记录（纯 Native 双 /dev/uhid 冒烟）
 │  ├─ verify-phase2.md      # Phase 2 手册 + 真机记录（守护核心 TCP/协议/HMAC/双线程 UHID）
@@ -112,7 +131,7 @@ breezekeys/
 │  ├─ install.sh            # ~/.local/bin + 应用菜单 .desktop + hicolor SVG 图标；--autostart/--shortcut；root 时装 uinput 规则
 │  ├─ uninstall.sh          # 移除上述文件（默认保留 PSK/日志，--purge 删除）
 │  ├─ wifihid-target.desktop.in   # 菜单项模板（Exec/TryExec 由安装脚本填绝对路径）
-│  ├─ wifihid-target.svg    # 256×256 图标（键盘 + 橙色状态点）
+│  ├─ wifihid-target.svg    # 256×256 BreezeKeys 品牌图标（橙色底 + 树懒/HB 气球 + Wi-Fi/键盘）
 │  └─ 60-uinput-wifihid.rules     # /dev/uinput 权限（MODE=0660, GROUP=input）
 ├─ esp/                      # Phase 7：ESP32-C3 硬件控制器（ESP-IDF 5.4 / PlatformIO，env:esp32c3）
 │  ├─ platformio.ini / CMakeLists.txt / sdkconfig.defaults / partitions.csv
@@ -547,6 +566,7 @@ wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/ph
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |
 | [`docs/release.md`](docs/release.md) | 版本策略、CI/Release 产物、签名状态、本地打包与发布检查清单 |
+| [`design/README.md`](design/README.md) | 品牌资产、设计令牌、色表、Logo 用法与再生成步骤 |
 | [`AGENTS.md`](AGENTS.md) | 代码代理须知：不变量、构建/测试、提交规则 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 开发流程、风格与安全要求 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 变更记录 |

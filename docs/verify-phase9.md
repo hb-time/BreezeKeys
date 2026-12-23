@@ -16,7 +16,7 @@
 
 | 交付物 | 位置 | 说明 |
 |---|---|---|
-| 共享目标状态 / 托盘抽象 / 二维码 / 图标 | `sender/src/target/{mod,qr,icon}.rs` | `TargetStatus`、`SessionInfo`、`TargetShared`（会话生命周期、watch 关闭信号、LAN 地址修正、托盘 tooltip）、`TargetUi` trait、`start_platform_ui()`；`qrcode` 生成 QR 矩阵（终端半块字符 / SVG / GDI 绘制）、纯代码托盘图标（炭黑圆角底 + 白色键盘 + 橙色/绿色状态点） |
+| 共享目标状态 / 托盘抽象 / 二维码 / 图标 | `sender/src/target/{mod,qr,icon}.rs` | `TargetStatus`、`SessionInfo`、`TargetShared`（会话生命周期、watch 关闭信号、LAN 地址修正、托盘 tooltip）、`TargetUi` trait、`start_platform_ui()`；`qrcode` 生成 QR 矩阵（终端半块字符 / SVG / GDI 绘制）、纯代码托盘图标（HB 橙色圆角底 + 白色键盘 + 炭黑按键 + 橙色/绿色状态点） |
 | Windows 托盘 + 二维码窗口 | `sender/src/target/win_tray.rs` | 纯 `windows-sys` 0.59（无 GUI 框架）：`Shell_NotifyIconW` 托盘、`TrackPopupMenuEx` 右键菜单、GDI 绘制二维码窗口、剪贴板复制、DPI 感知 |
 | Linux 托盘 | `sender/src/target/linux_tray.rs` | 纯 Rust `zbus` 4（`tokio` feature，不依赖 GTK/Qt）：`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`，向 `org.kde.StatusNotifierWatcher` 注册，状态变化发 `NewTitle/NewIcon/NewToolTip/NewStatus/LayoutUpdated` |
 | Linux 虚拟键鼠驱动 | `sender/src/uinput.rs` + `keymap.rs::usage_to_evdev` | `/dev/uinput` 虚拟键盘+鼠标设备（`BreezeKeys Virtual Input`），按键差分 EV_KEY、500 ms/33 ms typematic 重复泵、125 Hz（8 ms）指针平滑泵、按键/滚轮即时；Drop 释放全部按键/按钮并 `UI_DEV_DESTROY` |
@@ -277,7 +277,7 @@ Linux 与 Windows 现在都能「双击即用」：`wifihid-target` 在 Linux �
 |---|---|
 | `~/.local/bin/wifihid-target` | release 二进制（`install -m 755`，与 `cargo build --release` 产物字节相同） |
 | `~/.local/share/applications/wifihid-target.desktop` | 应用菜单项：`Type=Application`、`Exec="/home/<user>/.local/bin/wifihid-target"`、`TryExec=<绝对路径>`、`Icon=wifihid-target`、`Terminal=false`、`StartupWMClass=wifihid-target`、`Categories=Utility;`、中英 `Name/Comment` |
-| `~/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg` | 256×256 矢量图标（炭黑圆角底 + 键盘 + Wi-Fi 弧线 + 橙色状态点，呼应托盘「等待配对」）；`gtk-update-icon-cache` / `update-desktop-database` 尽力刷新缓存 |
+| `~/.local/share/icons/hicolor/scalable/apps/wifihid-target.svg` | 256×256 BreezeKeys 品牌图标（橙色底、树懒 + 白色 HB 气球、Wi-Fi 弧线与键盘；源文件见 design/logo）；`gtk-update-icon-cache` / `update-desktop-database` 尽力刷新缓存 |
 | `~/.config/autostart/wifihid-target.desktop` | 仅 `--autostart`：登录后自动启动（与菜单项同内容，`X-GNOME-Autostart-enabled=true`） |
 | `~/Desktop/wifihid-target.desktop` | 仅 `--shortcut`：桌面启动器（755 + `gio set metadata::trusted true`，GNOME 需 trusted 才允许点击） |
 | `/etc/udev/rules.d/60-uinput-wifihid.rules` | 默认（root/sudo 时）：`MODE="0660", GROUP="input"`，随后 `usermod -aG input <user>` 并提示重新登录；`--no-udev` 跳过，非 root 且无 sudo 时打印手动命令 |

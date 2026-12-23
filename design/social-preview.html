@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BreezeKeys social preview</title>
+<style>
+  @font-face {
+    font-family: 'Fredoka';
+    src: url('../android/control/src/main/res/font/fredoka_variable.ttf') format('truetype');
+    font-weight: 300 700;
+  }
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #FF8000; }
+  .stage { position: relative; width: 1280px; height: 640px; display: flex; align-items: center;
+           box-sizing: border-box; padding: 0 88px; gap: 64px; overflow: hidden; }
+  .wave { position: absolute; border: 64px solid #FF9F2A; border-radius: 50%; opacity: .45; }
+  .w1 { width: 900px; height: 900px; left: -380px; top: -420px; }
+  .w2 { width: 620px; height: 620px; right: -220px; bottom: -360px; }
+  .logo { width: 430px; height: 430px; position: relative; z-index: 1; flex: none; }
+  .copy { position: relative; z-index: 1; color: #FFFFFF; }
+  h1 { font-family: 'Fredoka', 'Segoe UI', sans-serif; font-weight: 700; font-size: 132px;
+       line-height: .95; margin: 0; letter-spacing: -1px; }
+  .cn { font-family: 'Microsoft YaHei', 'Noto Sans SC', sans-serif; font-weight: 700; font-size: 54px;
+        margin-top: 18px; letter-spacing: 6px; }
+  .tag { font-family: 'Segoe UI', sans-serif; font-size: 27px; margin-top: 22px; color: #FFF3E6; }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="wave w1"></div>
+    <div class="wave w2"></div>
+    <img class="logo" src="logo/breezekeys-mark.svg" alt="BreezeKeys">
+    <div class="copy">
+      <h1>BreezeKeys</h1>
+      <div class="cn">轻风键鼠</div>
+      <div class="tag">Wireless keyboard &amp; mouse over Wi-Fi · Android · Desktop · ESP32-C3</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,72 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- BreezeKeys adaptive launcher foreground, derived from design/logo/breezekeys-mark.svg -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Amber balloon -->
-    <path
-        android:fillColor="#FFFF8000"
-        android:pathData="M62,12 C73,12 82,21 82,32 C82,43 73,52 62,52 C51,52 42,43 42,32 C42,21 51,12 62,12 Z" />
-    <!-- Balloon knot -->
-    <path
-        android:fillColor="#FFFF8000"
-        android:pathData="M58,51 L66,51 L62,58 Z" />
-    <!-- Balloon string -->
-    <path
-        android:strokeColor="#FF1E1E24"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round"
-        android:pathData="M62,58 Q60,66 52,62" />
-    <!-- Sloth arm gripping the string -->
-    <path
-        android:strokeColor="#FF1E1E24"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:pathData="M41,68 L51,62" />
-    <!-- Sloth body -->
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M34,73 C34,68 48,68 48,73 L48,84 C48,89 34,89 34,84 Z" />
-    <!-- Sloth second arm + feet -->
-    <path
-        android:strokeColor="#FF1E1E24"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M33,80 L24,84" />
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M32,87 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M42,87 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <!-- Sloth head -->
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M36,54 C42,54 47,59 47,65 C47,71 42,76 36,76 C30,76 25,71 25,65 C25,59 30,54 36,54 Z" />
-    <!-- Face mask -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M32,63 m-3.2,0 a3.2,3.8 0 1,0 6.4,0 a3.2,3.8 0 1,0 -6.4,0" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M40,63 m-3.2,0 a3.2,3.8 0 1,0 6.4,0 a3.2,3.8 0 1,0 -6.4,0" />
-    <!-- Eyes + nose -->
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M32,64 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M40,64 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
-    <path
-        android:fillColor="#FF1E1E24"
-        android:pathData="M36,69.6 m-2,0 a2,1.6 0 1,0 4,0 a2,1.6 0 1,0 -4,0" />
-    <!-- HB wordmark inside the balloon -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M52,25 h2.8 v4.8 h3.4 v-4.8 h2.8 v14 h-2.8 v-5.4 h-3.4 v5.4 h-2.8 z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M65,25 h5.4 c2.3,0 3.8,1.2 3.8,3.4 c0,1.3 -0.6,2.3 -1.7,2.8 c1.5,0.5 2.4,1.7 2.4,3.4 c0,2.6 -1.8,4.4 -4.6,4.4 h-5.3 z M67.8,27.4 v2.9 h2.2 c0.9,0 1.4,-0.5 1.4,-1.4 c0,-0.9 -0.5,-1.5 -1.4,-1.5 z M67.8,32.6 v3.6 h2.6 c1.1,0 1.7,-0.7 1.7,-1.8 c0,-1.1 -0.7,-1.8 -1.8,-1.8 z" />
+    <group
+        android:scaleX="0.17"
+        android:scaleY="0.17"
+        android:translateX="8"
+        android:translateY="8">
+        <!-- Wi-Fi arcs -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M88,358 A180,180 0 0,1 424,358"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="30" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M142,362 A126,126 0 0,1 370,362"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="28" />
+        <!-- Keyboard -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M167,392 H345 A22,22 0 0,1 367,414 V448 A22,22 0 0,1 345,470 H167 A22,22 0 0,1 145,448 V414 A22,22 0 0,1 167,392 Z M171,406 H199 V424 H171 Z M209,406 H237 V424 H209 Z M247,406 H275 V424 H247 Z M285,406 H313 V424 H285 Z M323,406 H351 V424 H323 Z M175,436 H203 V454 H175 Z M219,436 H293 V454 H219 Z M309,436 H337 V454 H309 Z" />
+        <!-- Sloth -->
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M150,360 C138,322 168,292 206,298 C250,282 318,288 350,326 C380,356 366,392 322,400 C262,410 178,404 150,360 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M172,348 C145,350 122,344 108,330"
+            android:strokeColor="#FF1E1E24"
+            android:strokeLineCap="round"
+            android:strokeWidth="34" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M252,330 L316,232"
+            android:strokeColor="#FF1E1E24"
+            android:strokeLineCap="round"
+            android:strokeWidth="42" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M299,228 a19,19 0 1,0 38,0 a19,19 0 1,0 -38,0" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M160,198 L157,170 L182,186 Z" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M222,186 L242,167 L239,198 Z" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M128,250 a68,68 0 1,0 136,0 a68,68 0 1,0 -136,0" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M154,244 a30,38 0 1,0 60,0 a30,38 0 1,0 -60,0" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M196,244 a28,37 0 1,0 56,0 a28,37 0 1,0 -56,0" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M176,244 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M216,244 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M184.5,241 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M224.5,241 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+        <path
+            android:fillColor="#FF1E1E24"
+            android:pathData="M194,266 a10,7 0 1,0 20,0 a10,7 0 1,0 -20,0" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M190,278 Q204,291 218,278"
+            android:strokeColor="#FF1E1E24"
+            android:strokeLineCap="round"
+            android:strokeWidth="5" />
+        <!-- Balloon -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M352,220 C352,236 338,244 320,236"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="5" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M352,204 L338,228 L366,228 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M276,118 a76,88 0 1,0 152,0 a76,88 0 1,0 -152,0" />
+        <group
+            android:scaleX="2.2"
+            android:scaleY="2.2"
+            android:translateX="210.2"
+            android:translateY="47.6">
+            <path
+                android:fillColor="#FFFF8000"
+                android:pathData="M52,25 h2.8 v4.8 h3.4 v-4.8 h2.8 v14 h-2.8 v-5.4 h-3.4 v5.4 h-2.8 z" />
+            <path
+                android:fillColor="#FFFF8000"
+                android:fillType="evenOdd"
+                android:pathData="M65,25 h5.4 c2.3,0 3.8,1.2 3.8,3.4 c0,1.3 -0.6,2.3 -1.7,2.8 c1.5,0.5 2.4,1.7 2.4,3.4 c0,2.6 -1.8,4.4 -4.6,4.4 h-5.3 z M67.8,27.4 v2.9 h2.2 c0.9,0 1.4,-0.5 1.4,-1.4 c0,-0.9 -0.5,-1.5 -1.4,-1.5 z M67.8,32.6 v3.6 h2.6 c1.1,0 1.7,-0.7 1.7,-1.8 c0,-1.1 -0.7,-1.8 -1.8,-1.8 z" />
+        </group>
+    </group>
 </vector>

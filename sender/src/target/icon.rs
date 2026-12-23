@@ -1,7 +1,8 @@
-//! Programmatic tray icons (no external assets): a charcoal rounded tile with
-//! a white keyboard glyph and a status dot (orange = listening/waiting for a
-//! pairing, green = connected). Rendered as RGBA8 and converted to the BGRA /
-//! big-endian ARGB layouts required by Win32 and StatusNotifierItem.
+//! Programmatic tray icons (design/tokens.json palette): an HB orange rounded
+//! tile with a white keyboard, charcoal keys and a status dot (orange =
+//! listening/waiting for a pairing, green = connected). Rendered as RGBA8 and
+//! converted to the BGRA / big-endian ARGB layouts required by Win32 and
+//! StatusNotifierItem.
 
 pub const CHARCOAL: [f32; 4] = [0x1E as f32, 0x1E as f32, 0x24 as f32, 1.0];
 pub const ORANGE: [f32; 4] = [0xFF as f32, 0x80 as f32, 0x00 as f32, 1.0];
@@ -91,7 +92,7 @@ pub fn render_rgba(size: u32, connected: bool) -> Vec<u8> {
     let s = size as f32;
     let mut out = vec![0u8; (size * size * 4) as usize];
 
-    // Charcoal rounded tile.
+    // Orange rounded tile.
     rounded_rect(
         &mut out,
         size,
@@ -100,7 +101,7 @@ pub fn render_rgba(size: u32, connected: bool) -> Vec<u8> {
         s * 0.96,
         s * 0.96,
         s * 0.22,
-        CHARCOAL,
+        ORANGE,
     );
 
     // White keyboard body.

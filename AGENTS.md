@@ -76,6 +76,12 @@ cd android
 ./build-apk.ps1            # Windows helper for app-debug.apk (NDK CMake)
 ```
 
+Design tokens / asset sync (required after touching colours, icons, or fonts):
+
+```bash
+python3 design/tools/check_tokens.py
+```
+
 ESP32-C3 firmware (PlatformIO; requires the ESP-IDF toolchain download):
 
 ```bash

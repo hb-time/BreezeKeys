@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Design assets from the provided HB tokens + sloth/HB-balloon artwork: `design/tokens.json` (verbatim), `design/README.md` brand guide, vector/PNG logo and mark, shared Android adaptive launcher foreground, refreshed notification glyph, Linux desktop icon, and `design/tools/check_tokens.py` CI sync check.
+- Android bridge app theme now uses the HB/BreezeKeys palette (light + dark) instead of the old green scheme; both launchers use the orange tile (`#FF8000`).
+- Tray icon renderer uses the HB orange tile with white keyboard, charcoal keys and orange/green status dot.
 - Repository governance: `LICENSE` (MIT placeholder copyright holder), `THIRD_PARTY_NOTICES.md`, `LICENSES/` texts, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`.
 - GitHub Actions CI (Rust formatting/tests/builds on Windows+Linux, native host tests, Android control tests/APKs, ESP32-C3 firmware) and a tag-triggered release workflow with checksums.
 - Portable build/test helpers: environment-driven JDK/SDK/Python/ADB detection; Rust toolchain discovery in the Linux verification scripts.

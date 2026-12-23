@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Keep design/tokens.json, code colors, and shipped assets in sync."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FAILS: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(("PASS " if ok else "FAIL ") + name + (f" — {detail}" if detail else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def hex6(value: str) -> str:
+    return value.lstrip("#").upper()
+
+
+tokens = json.loads(read("design/tokens.json"))
+color = tokens["color"]
+
+required = [
+    color["brand"]["primary"]["hex"],
+    color["brand"]["accent"]["hex"],
+    color["brand"]["dark"]["hex"],
+    color["brand"]["white"]["hex"],
+    color["ui"]["primaryDark"],
+    color["ui"]["primarySoft"],
+    color["ui"]["graphite"],
+    color["ui"]["muted"],
+    color["ui"]["border"],
+    color["ui"]["subtle"],
+    color["darkMode"]["pageBg"],
+    color["darkMode"]["surface"],
+    color["darkMode"]["border"],
+    color["semantic"]["success"]["fg"],
+    color["semantic"]["success"]["bg"],
+    color["semantic"]["warning"]["fg"],
+    color["semantic"]["warning"]["bg"],
+    color["semantic"]["error"]["fg"],
+    color["semantic"]["error"]["bg"],
+]
+
+control_colors = read("android/control/src/main/java/com/codingme/wifihid/control/ui/theme/Color.kt")
+for value in required:
+    check(f"control Color.kt has #{hex6(value)}", hex6(value) in control_colors.upper())
+
+check(
+    "control Color.kt has darkMode.primarySoft (14% orange)",
+    "DarkPrimarySoft = Color(0x24FF8000)" in control_colors,
+)
+
+app_theme = read("android/app/src/main/java/com/codingme/wifihid/ui/Theme.kt")
+for key in ("primary", "accent", "dark", "white"):
+    value = hex6(color["brand"][key]["hex"])
+    check(f"app Theme.kt has brand.{key} #{value}", value in app_theme.upper())
+for key in ("pageBg", "surface", "border"):
+    value = hex6(color["darkMode"][key])
+    check(f"app Theme.kt has darkMode.{key} #{value}", value in app_theme.upper())
+
+linux_svg = read("packaging/linux/wifihid-target.svg").upper()
+for value in ("FF8000", "FF9F2A", "1E1E24", "FFFFFF"):
+    check(f"Linux icon uses #{value}", value in linux_svg)
+
+canonical_fg = read("design/android/ic_launcher_foreground.xml")
+for res in (
+    "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+    "android/control/src/main/res/drawable/ic_launcher_foreground.xml",
+):
+    check(f"{res} matches design/android canonical", read(res) == canonical_fg)
+
+for res in (
+    "android/app/src/main/res/values/colors.xml",
+    "android/control/src/main/res/values/colors.xml",
+):
+    check(f"{res} launcher background is #FF8000", "#FFFF8000" in read(res).upper())
+
+icon_rs = read("sender/src/target/icon.rs")
+for value in ("0x1E as f32, 0x1E as f32, 0x24", "0xFF as f32, 0x80 as f32, 0x00", "0x10 as f32, 0xB9 as f32, 0x81"):
+    check(f"tray icon.rs palette {value}", value in icon_rs)
+check("tray icon uses orange tile", "s * 0.22,\n        ORANGE," in icon_rs)
+
+for font, family in {
+    "fredoka_variable.ttf": "Fredoka",
+    "plus_jakarta_sans_variable.ttf": "Plus Jakarta Sans",
+    "jetbrains_mono_variable.ttf": "JetBrains Mono",
+}.items():
+    path = ROOT / "android/control/src/main/res/font" / font
+    check(f"font {family} present", path.is_file())
+
+for rel in (
+    "design/logo/breezekeys-logo.svg",
+    "design/logo/breezekeys-mark.svg",
+    "design/logo/breezekeys-logo.png",
+    "design/logo/breezekeys-mark.png",
+    "design/social-preview.png",
+):
+    check(f"asset {rel} present", (ROOT / rel).is_file())
+
+if FAILS:
+    print(f"\n{len(FAILS)} design token check(s) failed")
+    sys.exit(1)
+print("\nall design token checks passed")
