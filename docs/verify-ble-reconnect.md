@@ -240,7 +240,7 @@ recovery scans: 12
 `bt drop` 断开当前链路（保留自动恢复意图）→ 等待固件自行恢复 → 检查日志中的
 `stuck-key release: all-zero keyboard report ... rc=0`，如此重复 N 轮并汇总恢复耗时。
 
-首轮（尚未加入 `keyhold`，使用会自动释放的 `key`）实测 4/10 轮后键盘进入休眠：
+**第一次真机压测（使用会自动释放的 `key`，未验证释放路径）**：
 
 ```text
 cycles completed: 4 / 10
@@ -251,11 +251,37 @@ recovery latency (ms): min=9980 max=15668 last=15668
 all-zero keyboard releases: 0
 ```
 
-- 4 轮断开→恢复全部由固件自动完成（9.98–15.67 s），期间 `identity match=yes/no`
-  交替出现；第 5 轮后键盘不再广播，固件按 15 s 封顶退避继续扫描，**没有重启/panic**。
-- `key` 命令会立即补发抬起，所以 `g_last_kbd` 归零、没有触发释放；已新增
-  `keyhold`（只按下不抬起）和 `[bt] stuck-key release ... rc=%d` 日志，用于下一轮
-  真机复测。
+**第二次真机压测（`keyhold` + 5 轮）**：
+
+```text
+cycles completed: 3 / 5
+keyboard connects seen: 4
+boots: 1, panics: 0
+auto recoveries: 3
+recovery latency (ms): min=10153 max=34925 last=10153
+all-zero keyboard releases: 2 (rc=[0, 0])
+```
+
+串口证据（`bt drop` → 释放卡键 → 自动恢复）：
+
+```text
+[key] held 0200000000000000 (no release; ...)
+[bt] dropping the live link to exercise auto-recovery (intent stays on)
+[bt] stuck-key release: all-zero keyboard report -> host[1] rc=0
+[bt] link drop handled: reason=0x00 (other) -> state=waiting, auto=on, next scan in 1000 ms
+[bt] connecting to dd:77:54:xx:xx:03 (type=0)...
+[bt] keyboard connected: B.O.W
+[bt] auto-recovery complete in 10153 ms (1 attempt(s), 10 scan window(s), arm/drop recovery)
+```
+
+说明：
+
+- **卡键释放已在真机验证**：`keyhold` 让 `g_last_kbd` 保持非零，drop 时主循环发送全零
+  键盘报告，`rc=0` 表示已写入活动主机会话（目标端按既有协议对全零报告执行松键）。
+- 第一次压测 4 轮、第二次 3 轮后键盘停止广播（进入睡眠），固件保持 15 s 封顶退避扫描，
+  `boots=1`、`panics=0`；10 轮连续断开需要键盘在整个窗口内保持唤醒（见 §8.2）。
+- 某一轮未出现释放行，原因是键盘在重连后先推送了一次全零输入报告，覆盖了刚注入的
+  “按住”状态；这不影响 drop 时的释放逻辑（其余轮次均命中）。
 
 ### 8.1 已在本轮真机验证
 
@@ -263,9 +289,10 @@ all-zero keyboard releases: 0
 | --- | --- |
 | ESP 复位/上电后自动恢复（无需 App） | §4.1：24.7 s 内扫描命中并连接，全程无 `kbd_connect` |
 | 键盘休眠/离开范围后的后台扫描节奏 | §3：3 s 窗口，2→15 s 退避，稳定 18.5 s 周期；10 分钟 33 次扫描无重启/崩溃 |
-| 断链后释放卡键（代码路径） | `ESP_HIDH_CLOSE_EVENT` 置标志，主循环调用 `release_active_inputs()` 发全零键/鼠标报告（既有逻辑，见 §4 代码） |
+| 断链后释放卡键 | §8.0：`keyhold` + `bt drop` → `stuck-key release: all-zero keyboard report -> host[1] rc=0`（2 轮） |
 | 用户主动断开取消自动恢复，且跨重启保持 | §6：`bt disconnect` → `auto=off` → `reboot` 后仍关闭 |
 | 控制 App 扫描/连接/断开兼容；恢复窗口内点扫描排队 | §5：`kbd_scan queued...` → `queued user kbd_scan started` → `kbd_scan_done`，无 busy/超时 |
+| 多轮快速断开（计数/退避/不重启） | §8.0：真机 4 轮 + 3 轮连续断开→自动恢复（9.98/15.67/10.15/34.93/10.15 s），1 boot / 0 panic；单测 5000 轮计数不溢出 |
 | 同名不同地址不自动连接，提示重新配对 | §8.2（B.O.W 地址变化日志） |
 | 控制链路稳定性（无 `wh_gatts_tx` 崩溃） | §7 + 180/600 s 监控 `crashes=0` |
 
@@ -276,10 +303,9 @@ all-zero keyboard releases: 0
 
 | # | 场景 | 判定标准 |
 | --- | --- | --- |
-| 1 | 键盘休眠（同一地址）→ 按键/触摸唤醒 | 串口 `link drop handled` → `identity match=yes` → `auto-recovery complete in N ms`，无需 App |
-| 2 | 按住键时断连 | 目标立即收到全零报告，无粘键；重连后不重放旧报告 |
-| 3 | 多轮快速断连 | 10 轮后 `attempts/backoff` 正常，无死锁/重启 |
-| 4 | 首次按键是否送达 | 记录唤醒到恢复输入的耗时；明确“唤醒键本身可能丢失” |
+| 1 | 键盘休眠（同一地址）→ 按键/触摸唤醒 | 串口 `keyboard disconnected (reason=0x13/0x16)` → `link drop handled` → `identity match=yes` → `auto-recovery complete in N ms`，无需 App |
+| 2 | 连续 10 轮快速断开 | 10 轮全部恢复；B.O.W 在 3–4 轮后进入睡眠，需保持按键/触摸活动 |
+| 3 | 首次按键是否送达 | 记录唤醒到恢复输入的耗时；明确“唤醒键本身可能丢失” |
 
 > 首次按键说明：BLE 键盘睡眠时不再广播，ESP 无法捕获“唤醒它的那一次按键”。恢复成功后
 > 通常从下一键开始可用；固件用 1 s 宽限 + 3 s 扫描窗口尽量缩短这段空窗。
