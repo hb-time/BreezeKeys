@@ -46,7 +46,7 @@ Direct dependencies declared in `sender/Cargo.toml`:
 
 | Crate | License (upstream) |
 |---|---|
-| `anyhow`, `chacha20poly1305`, `clap`, `hmac`, `sha2`, `getrandom`, `qrcode`, `windows-sys`, `libc`, `futures-util` | MIT OR Apache-2.0 |
+| `anyhow`, `chacha20poly1305`, `clap`, `hmac`, `sha2`, `getrandom`, `qrcode`, `png`, `windows-sys`, `libc`, `futures-util` | MIT OR Apache-2.0 |
 | `if-addrs` | MIT OR BSD-3-Clause (`LICENSES/BSD-3-Clause.txt`) |
 | `tokio` | MIT |
 | `zbus` | MIT |
@@ -56,6 +56,12 @@ dependencies are permissive (MIT / Apache-2.0 / BSD / ISC / Zlib family). Use
 `cargo metadata` or a license-audit tool (for example `cargo-license`) against
 the lockfile if you need a complete machine-generated inventory for a
 release.
+
+## `png` crate (`sender`)
+
+| Component | Version | License |
+|---|---|---|
+| `png` (decodes `design/logo/breezekeys-mark.png` for the Linux tray icon and writes the `hicolor` theme icons) | 0.17 (see `Cargo.lock`) | MIT OR Apache-2.0 |
 
 ## Tooling
 

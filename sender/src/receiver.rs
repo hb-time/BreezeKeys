@@ -692,11 +692,85 @@ async fn read_plain_frame(
     }
 }
 
+/// Turns protocol reports into local input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InjectMode {
+    /// Create a virtual keyboard/mouse per session (Linux: `/dev/uinput`,
+    /// Windows: `SendInput`).
+    Real,
+    /// Validate and count reports only (`--no-inject`): used by packaging
+    /// tests/CI and for diagnosing the protocol on machines where
+    /// `/dev/uinput` is not available. Nothing is injected.
+    CountOnly,
+}
+
+/// Report consumer behind an [`InjectMode`].
+trait ReportSink: Send {
+    fn keyboard(&mut self, report: &[u8; 8]);
+    fn mouse(&mut self, report: &[u8; 7]);
+    fn release_keyboard(&mut self);
+    fn release_mouse(&mut self);
+    fn release_all(&mut self);
+    fn kbd_reports(&self) -> u64;
+    fn mouse_reports(&self) -> u64;
+}
+
+impl ReportSink for platform::Injector {
+    fn keyboard(&mut self, report: &[u8; 8]) {
+        platform::Injector::keyboard(self, report)
+    }
+    fn mouse(&mut self, report: &[u8; 7]) {
+        platform::Injector::mouse(self, report)
+    }
+    fn release_keyboard(&mut self) {
+        platform::Injector::release_keyboard(self)
+    }
+    fn release_mouse(&mut self) {
+        platform::Injector::release_mouse(self)
+    }
+    fn release_all(&mut self) {
+        platform::Injector::release_all(self)
+    }
+    fn kbd_reports(&self) -> u64 {
+        self.kbd_reports
+    }
+    fn mouse_reports(&self) -> u64 {
+        self.mouse_reports
+    }
+}
+
+/// `--no-inject` sink: keeps counters (so the tray/log stats stay meaningful)
+/// and accepts every valid report without touching the input subsystem.
+#[derive(Default)]
+struct CountOnlyInjector {
+    kbd_reports: u64,
+    mouse_reports: u64,
+}
+
+impl ReportSink for CountOnlyInjector {
+    fn keyboard(&mut self, _report: &[u8; 8]) {
+        self.kbd_reports += 1;
+    }
+    fn mouse(&mut self, _report: &[u8; 7]) {
+        self.mouse_reports += 1;
+    }
+    fn release_keyboard(&mut self) {}
+    fn release_mouse(&mut self) {}
+    fn release_all(&mut self) {}
+    fn kbd_reports(&self) -> u64 {
+        self.kbd_reports
+    }
+    fn mouse_reports(&self) -> u64 {
+        self.mouse_reports
+    }
+}
+
 async fn handle_connection(
     stream: TcpStream,
     psk: [u8; PSK_LEN],
     peer: std::net::SocketAddr,
     smooth: bool,
+    mode: InjectMode,
     shared: Arc<TargetShared>,
 ) -> Result<()> {
     let peer_str = peer.to_string();
@@ -706,7 +780,7 @@ async fn handle_connection(
         shared.update_lan_ip(*local.ip());
     }
     shared.session_begin(&peer_str);
-    let result = handle_connection_inner(stream, psk, peer, smooth, &shared, &peer_str).await;
+    let result = handle_connection_inner(stream, psk, peer, smooth, mode, &shared, &peer_str).await;
     let reason = match &result {
         Ok(()) => "closed cleanly".to_string(),
         Err(e) => e.to_string(),
@@ -720,6 +794,7 @@ async fn handle_connection_inner(
     psk: [u8; PSK_LEN],
     peer: std::net::SocketAddr,
     smooth: bool,
+    mode: InjectMode,
     shared: &TargetShared,
     peer_str: &str,
 ) -> Result<()> {
@@ -754,6 +829,9 @@ async fn handle_connection_inner(
         .await
         .context("send AUTH_RESULT")?;
     println!("[pc] client {peer} authenticated (HMAC-SHA256, 32-byte PSK)");
+    // A controller proved possession of the PSK: the target is paired even
+    // after this session ends (the tray then shows「已配对 · 等待连接」).
+    shared.set_paired(true);
 
     let mut wire = Wire {
         stream,
@@ -769,7 +847,25 @@ async fn handle_connection_inner(
         kbd_enabled: false,
         mouse_enabled: false,
     };
-    let mut injector = platform::Injector::new(smooth).context("create input injector")?;
+    // Input backend creation is a host-side step, not part of the protocol:
+    // make a failure unambiguous in the log/tray instead of letting it look
+    // like a handshake problem. `preflight_input()` normally catches this at
+    // startup; a later failure means e.g. the uinput device count is exhausted.
+    // Input backend creation is a host-side step, not part of the protocol:
+    // make a failure unambiguous in the log/tray instead of letting it look
+    // like a handshake problem. `preflight_input()` normally catches this at
+    // startup; a later failure means e.g. the uinput device count is exhausted.
+    let mut injector: Box<dyn ReportSink> = match mode {
+        InjectMode::Real => match platform::Injector::new(smooth) {
+            Ok(injector) => Box::new(injector),
+            Err(e) => {
+                let reason = format!("create input injector: {e:#}");
+                shared.mutate(|st| st.last_event = format!("输入注入不可用：{reason}"));
+                return Err(anyhow!(reason));
+            }
+        },
+        InjectMode::CountOnly => Box::new(CountOnlyInjector::default()),
+    };
     let mut ping_count: u64 = 0;
     let mut last_ping: Option<std::time::Instant> = None;
     let result: Result<()>;
@@ -787,8 +883,8 @@ async fn handle_connection_inner(
         };
         let (ftype, payload) = frame;
         if last_stat.elapsed() >= Duration::from_millis(2000) {
-            let k = injector.kbd_reports;
-            let m = injector.mouse_reports;
+            let k = injector.kbd_reports();
+            let m = injector.mouse_reports();
 
             if k != stat_kbd || m != stat_mouse {
                 println!(
@@ -924,10 +1020,33 @@ async fn handle_connection_inner(
             .err()
             .map(|e| e.to_string())
             .unwrap_or_else(|| "closed cleanly".into()),
-        injector.kbd_reports,
-        injector.mouse_reports
+        injector.kbd_reports(),
+        injector.mouse_reports()
     );
     result
+}
+
+/// Verifies the platform input backend before the listener starts. On Linux
+/// this is `/dev/uinput`: without write access every session would authenticate
+/// and then be dropped at once, which controllers can only report as the host
+/// closing the connection during the handshake. `--no-inject` deliberately
+/// skips this (nothing will be injected).
+fn preflight_input(mode: InjectMode) -> Result<()> {
+    match mode {
+        InjectMode::CountOnly => {
+            println!(
+                "[pc] WARNING: --no-inject: reports are validated and counted but never injected"
+            );
+            return Ok(());
+        }
+        InjectMode::Real => {}
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::uinput::probe().context("Linux input backend /dev/uinput is not usable")?;
+        println!("[pc] /dev/uinput writable (virtual keyboard + mouse are created per session)");
+    }
+    Ok(())
 }
 
 pub async fn run(
@@ -935,6 +1054,7 @@ pub async fn run(
     name: &str,
     psk: [u8; PSK_LEN],
     smooth: bool,
+    mode: InjectMode,
     shared: Arc<TargetShared>,
 ) -> Result<()> {
     let name = sanitize_name(name);
@@ -946,6 +1066,16 @@ pub async fn run(
             "off (1:1 immediate)"
         }
     );
+    // A target that authenticates a client and then drops it is worse than one
+    // that refuses to start: fail fast and say why (tray status + log).
+    if let Err(e) = preflight_input(mode) {
+        let reason = format!("{e:#}");
+        shared.mutate(|st| {
+            st.listening = false;
+            st.last_event = format!("输入注入不可用：{reason}");
+        });
+        return Err(e);
+    }
     // UDP discovery responder (non-fatal if the port is busy).
     let reply = format!("WHID-DISC/1 name={name} port={port} bus=virtual proto=1 enc=1\n");
     match tokio::net::UdpSocket::bind(("0.0.0.0", DISC_PORT)).await {
@@ -1032,7 +1162,7 @@ pub async fn run(
                 // session never blocks accepting others or observing shutdown.
                 let shared = Arc::clone(&shared);
                 tokio::spawn(async move {
-                    if let Err(e) = handle_connection(stream, psk, peer, smooth, shared).await {
+                    if let Err(e) = handle_connection(stream, psk, peer, smooth, mode, shared).await {
                         // stdout (not stderr): in the tray exe both streams share
                         // one log file and stdout lines are written atomically,
                         // so per-session errors never interleave mid-line.
@@ -1048,6 +1178,17 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_only_sink_counts_without_injecting() {
+        let mut sink = CountOnlyInjector::default();
+        sink.keyboard(&[0x02, 0, 0x04, 0, 0, 0, 0, 0]);
+        sink.mouse(&[0x01, 3, 0, 0xFE, 0xFF, 1, 0]);
+        assert_eq!(sink.kbd_reports(), 1);
+        assert_eq!(sink.mouse_reports(), 1);
+        sink.release_all();
+        assert_eq!((sink.kbd_reports(), sink.mouse_reports()), (1, 1));
+    }
 
     #[test]
     fn sanitize_discovery_name() {

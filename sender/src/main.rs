@@ -166,6 +166,10 @@ struct ServeArgs {
     /// Print the pairing QR code to the console at startup
     #[arg(long)]
     qr: bool,
+    /// Validate/count reports without injecting them (no /dev/uinput or
+    /// SendInput): for packaging tests, CI and protocol diagnosis
+    #[arg(long)]
+    no_inject: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -273,6 +277,10 @@ async fn run(cli: Cli) -> Result<()> {
         let smooth = !args.no_smooth;
         let shared =
             target::TargetShared::new(target::initial_status(&name, args.port, &psk, ip, smooth));
+        // An explicit --psk-hex/--psk-file means the key was already handed to
+        // controllers; a freshly generated file starts unpaired until the first
+        // authenticated session.
+        shared.set_paired(cli.psk_hex.is_some() || cli.psk_file.is_some());
         let status = shared.snapshot();
         println!(
             "[pc] target {} · PSK {} · URI {}",
@@ -300,7 +308,19 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             });
         }
-        return receiver::run(args.port, &name, psk, smooth, shared).await;
+        return receiver::run(
+            args.port,
+            &name,
+            psk,
+            smooth,
+            if args.no_inject {
+                receiver::InjectMode::CountOnly
+            } else {
+                receiver::InjectMode::Real
+            },
+            shared,
+        )
+        .await;
     }
 
     let mut target = resolve_target(&cli)?;

@@ -179,7 +179,18 @@ static int read_plain_frame(wh_session *s, int timeout_ms, wh_frame *out,
         if (n > 0) {
             (void)wh_parser_feed(&s->parser, tmp, (size_t)n);
         } else if (n == 0) {
-            set_err(err, errlen, "connection closed by host during handshake");
+            /* After AUTH_OK the host can still abort before finishing the
+             * optional encryption negotiation, e.g. when its input backend
+             * (/dev/uinput) is not usable. Say so instead of implying the
+             * handshake bytes were wrong. */
+            if (s->auth_ok) {
+                set_err(err, errlen,
+                        "connection closed by host after authentication "
+                        "(check the host log: input backend unavailable?)");
+            } else {
+                set_err(err, errlen,
+                        "connection closed by host during handshake");
+            }
             return -1;
         } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
             set_errno_err(err, errlen, "recv()");

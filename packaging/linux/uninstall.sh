@@ -64,6 +64,11 @@ remove_file() {
 remove_file "$BIN_DIR/wifihid-target"
 remove_file "$APP_DIR/wifihid-target.desktop"
 remove_file "$ICON_DIR/wifihid-target.png"
+ICON_ROOT="$PREFIX/share/icons/hicolor"
+for size in 16 22 24 32 48 64 128 256; do
+    remove_file "$ICON_ROOT/${size}x${size}/apps/breezekeys-target.png"
+    remove_file "$ICON_ROOT/${size}x${size}/apps/breezekeys-target-connected.png"
+done
 remove_file "$AUTOSTART_DIR/wifihid-target.desktop"
 
 desktop_dir=""

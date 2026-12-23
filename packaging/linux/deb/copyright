@@ -1,0 +1,24 @@
+BreezeKeys desktop target (breezekeys-target)
+=============================================
+
+Upstream:  https://github.com/hb-time/BreezeKeys
+Packaging: packaging/linux/build-deb.sh (built from the upstream repository)
+Binary:    /usr/bin/wifihid-target (tray-first desktop target)
+
+Files: *
+Copyright: 2026 BreezeKeys contributors
+License: MIT
+ The upstream LICENSE (MIT) is installed verbatim as
+ /usr/share/doc/breezekeys-target/LICENSE together with this file.
+
+Files: packaging/linux/wifihid-target.png
+Copyright: 2026 BreezeKeys contributors
+License: MIT
+ Launcher/tray artwork produced for this project; same MIT terms as the code.
+
+Notes
+-----
+No third-party binaries are bundled: the target is a self-contained Rust
+executable linked against the system libc/libgcc only, and the icon is a
+project asset. Runtime clipboard/tray dependencies are declared as
+Recommends, not shipped in this package.

@@ -40,7 +40,9 @@ below is satisfied; tags are what trigger `.github/workflows/release.yml`.
 | `android-apks` | `app-debug.apk`, `control-release.apk` |
 | `esp32c3-firmware` | `firmware.bin` |
 
-The Rust and native jobs build/test but do not upload artifacts.
+The Rust and native jobs build/test but do not upload artifacts. The Linux Rust
+leg additionally runs `packaging/linux/build-deb.sh --no-build` as a packaging
+smoke test (the `.deb` itself is only published by the Release workflow).
 
 ## What the Release workflow publishes
 
@@ -52,6 +54,7 @@ GitHub Release containing:
 |---|---|
 | `breezekeys-target-linux-x86_64` | Linux tray target |
 | `breezekeys-sender-linux-x86_64` | Linux CLI / `serve` |
+| `breezekeys-target_<version>_amd64.deb` | Debian/Ubuntu package: `/usr/bin/wifihid-target`, app-menu launcher, hicolor icon, `/dev/uinput` udev rule + conffile, `postinst` (udev reload + `input` group); `sudo apt install ./…` |
 | `breezekeys-target-windows-x86_64.exe` | Windows tray target |
 | `breezekeys-sender-windows-x86_64.exe` | Windows CLI / `serve` |
 | `breezekeys-app-debug.apk` | Android bridge app (debug build) |

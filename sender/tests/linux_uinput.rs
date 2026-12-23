@@ -26,29 +26,17 @@ const KEY_A: u16 = 30;
 const KEY_LEFTSHIFT: u16 = 42;
 const BTN_LEFT: u16 = 0x110;
 
-fn is_root() -> bool {
-    unsafe { libc::geteuid() == 0 }
+fn uinput_writable() -> bool {
+    // Root or a member of the `input` group (udev rule from the .deb/install.sh).
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .is_ok()
 }
 
 fn free_port() -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral");
     l.local_addr().unwrap().port()
-}
-
-fn wifi_hid_input_event() -> Option<String> {
-    let entries = std::fs::read_dir("/sys/class/input").ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("event") {
-            continue;
-        }
-        if let Ok(content) = std::fs::read_to_string(entry.path().join("device/name")) {
-            if content.trim() == "BreezeKeys Virtual Input" {
-                return Some(name);
-            }
-        }
-    }
-    None
 }
 
 fn wait_for<F: Fn() -> bool>(timeout_ms: u64, pred: F) -> bool {
@@ -62,8 +50,31 @@ fn wait_for<F: Fn() -> bool>(timeout_ms: u64, pred: F) -> bool {
     pred()
 }
 
-/// Starts a thread that waits for the `BreezeKeys Virtual Input` event node,
-/// reads it in non-blocking mode until `stop` is set and returns the decoded
+/// All `event*` nodes backed by a `BreezeKeys Virtual Input` device. The desktop
+/// tray app or another test target may own devices too, so captures track the
+/// devices present *before* the session and attach to the newly created one.
+fn breeze_devices() -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/input") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("event") {
+            continue;
+        }
+        if let Ok(content) = std::fs::read_to_string(entry.path().join("device/name")) {
+            if content.trim() == "BreezeKeys Virtual Input" {
+                found.push(name);
+            }
+        }
+    }
+    found
+}
+
+/// Starts a thread that waits for the `BreezeKeys Virtual Input` event node
+/// belonging to the session this test is about to start, reads it in
+/// non-blocking mode until `stop` is set and returns the decoded
 /// `(type, code, value)` tuples.
 fn start_capture() -> (
     Arc<AtomicBool>,
@@ -71,10 +82,12 @@ fn start_capture() -> (
 ) {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = Arc::clone(&stop);
+    let baseline = breeze_devices();
     let handle = std::thread::spawn(move || {
         let mut events = Vec::new();
-        let name = match wait_for(5000, || wifi_hid_input_event().is_some()) {
-            true => wifi_hid_input_event().unwrap(),
+        let new_device = || breeze_devices().into_iter().find(|d| !baseline.contains(d));
+        let name = match wait_for(5000, || new_device().is_some()) {
+            true => new_device().unwrap(),
             false => return events,
         };
         let path = format!("/dev/input/{name}");
@@ -189,9 +202,34 @@ impl Drop for Target {
 }
 
 #[test]
+fn preflight_probe_reports_uinput_access() {
+    // Startup preflight: as root (or with the udev rule) the probe must succeed;
+    // without write access it must fail with the actionable udev/group hint,
+    // which is what turns a silent "connection closed during handshake" into a
+    // diagnosable startup error.
+    match wifihid_sender::uinput::probe() {
+        Ok(()) => {} // writable: sessions can create the virtual devices
+        Err(e) => {
+            let text = format!("{e:#}");
+            assert!(
+                text.contains("/dev/uinput"),
+                "probe error should name the device: {text}"
+            );
+            assert!(
+                text.contains("udev") && text.contains("usermod -aG input"),
+                "probe error should carry the fix: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn linux_uinput_injects_real_keyboard_and_mouse_events() {
-    if !is_root() {
-        eprintln!("SKIP uinput loopback test: needs root (run under `wsl -u root`)");
+    if !uinput_writable() {
+        eprintln!(
+            "SKIP uinput loopback test: /dev/uinput not writable \
+             (run as root or install the udev rule + join the input group)"
+        );
         return;
     }
     if !std::path::Path::new("/dev/uinput").exists() {
@@ -200,6 +238,8 @@ fn linux_uinput_injects_real_keyboard_and_mouse_events() {
     }
     let bin = env!("CARGO_BIN_EXE_wifihid-sender");
     let port = free_port();
+    // Devices owned by other running targets (e.g. the desktop tray app).
+    let baseline_devices = breeze_devices().len();
     let _target = Target::start(bin, port);
     let uri = format!("wifihid://127.0.0.1:{port}/?psk={PSK_HEX}&bus=virtual&enc=1");
 
@@ -256,7 +296,7 @@ fn linux_uinput_injects_real_keyboard_and_mouse_events() {
         "EV_SYN reports present"
     );
     assert!(
-        wait_for(2000, || wifi_hid_input_event().is_none()),
+        wait_for(2000, || breeze_devices().len() <= baseline_devices),
         "uinput device not destroyed after type session"
     );
 
@@ -330,7 +370,7 @@ fn linux_uinput_injects_real_keyboard_and_mouse_events() {
         "EV_SYN reports present"
     );
     assert!(
-        wait_for(2000, || wifi_hid_input_event().is_none()),
+        wait_for(2000, || breeze_devices().len() <= baseline_devices),
         "uinput device not destroyed after mouse session"
     );
     println!("[test] uinput loopback OK: keyboard (incl. Shift+a→A) and mouse (REL + BTN_LEFT click) verified on real evdev node");

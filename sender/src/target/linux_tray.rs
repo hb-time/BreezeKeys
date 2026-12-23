@@ -6,24 +6,32 @@
 //!    registered with `org.kde.StatusNotifierWatcher`:
 //!      - Title / ToolTip show target name, listen address and live session
 //!        state (encrypted/plaintext, keyboard/mouse);
-//!      - IconPixmap is rendered in-process (orange dot = waiting for pairing,
-//!        green dot = connected) and `NewIcon`/`NewTitle`/`NewToolTip`/
-//!        `NewStatus` are emitted whenever the state changes;
-//!      - Activate (left click) shows the pairing QR, SecondaryActivate copies
-//!        the pairing URI.
+//!      - IconPixmap is the brand artwork (`design/logo/breezekeys-mark.png`)
+//!        at 16/22/24/32/48/64 px with a white ring + orange dot when waiting
+//!        for a pairing and a green dot when connected; `IconName` is set to
+//!        the `hicolor` theme icon of the same renderer when installed;
+//!      - Status is always `Active`: GNOME's AppIndicator extension hides the
+//!        panel button *and does not build the menu* while an item reports
+//!        `Passive`, which is why the icon used to fall back to a placeholder
+//!        and right-click showed nothing;
+//!      - Activate (double click on GNOME / left click on KDE) shows the
+//!        pairing QR, SecondaryActivate (middle click) copies the URI.
 //!  * Menu object `/MenuBar` (`com.canonical.dbusmenu`):
-//!      - status line, 「显示配对二维码」, 「复制配对 URI」, 「退出」;
+//!      - status line (read-only), 「显示配对二维码」, 「复制配对 URI」,
+//!        「打开状态/日志」, separator, 「退出」;
 //!      - clicking an item arrives via `Event` and runs the action;
-//!      - `LayoutUpdated` is emitted on every status change.
+//!      - `AboutToShow` returns a boolean (spec) and `LayoutUpdated` is emitted
+//!        on every status change.
 //!  * 「显示配对二维码」 writes a crisp SVG to `$XDG_RUNTIME_DIR` (or temp),
 //!    opens it with `xdg-open` (or `gio open`) and prints a terminal QR + URI
-//!    to the console as a fallback.
+//!    to the console as a fallback. The file path is stable, so re-opening
+//!    activates the existing viewer window instead of stacking duplicates.
 //!  * 「复制配对 URI」 copies with `wl-copy` / `xclip` / `xsel` (whichever is
 //!    installed) and always prints the URI to the console.
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc as std_mpsc, Arc};
 use std::time::Duration;
@@ -47,8 +55,12 @@ const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const MENU_ITEM_STATUS: i32 = 5;
 const MENU_ITEM_SHOW_QR: i32 = 1;
 const MENU_ITEM_COPY_URI: i32 = 2;
+const MENU_ITEM_OPEN_LOG: i32 = 6;
 const MENU_ITEM_SEPARATOR: i32 = 3;
 const MENU_ITEM_QUIT: i32 = 4;
+
+/// Pixel sizes exported as `IconPixmap` (16 px panels up to 2× HiDPI).
+const TRAY_ICON_SIZES: [u32; 6] = [16, 22, 24, 32, 48, 64];
 
 type MenuProps = HashMap<String, OwnedValue>;
 /// `(id, properties, children)` — children are variants holding nested nodes.
@@ -59,13 +71,71 @@ fn oval(value: impl Into<Value<'static>>) -> OwnedValue {
 }
 
 fn icon_pixmaps(connected: bool) -> Vec<(i32, i32, Vec<u8>)> {
-    [22u32, 32, 48]
+    TRAY_ICON_SIZES
         .iter()
         .map(|&size| {
-            let rgba = icon::render_rgba(size, connected);
-            (size as i32, size as i32, icon::to_argb32_be(&rgba))
+            (
+                size as i32,
+                size as i32,
+                icon::brand_argb32(size, connected),
+            )
         })
         .collect()
+}
+
+/// `XDG_DATA_HOME` + `XDG_DATA_DIRS` roots where `hicolor` icons are installed.
+fn icon_search_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("XDG_DATA_HOME") {
+        dirs.push(PathBuf::from(home));
+    } else if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".local/share"));
+    }
+    match std::env::var_os("XDG_DATA_DIRS") {
+        Some(list) => dirs.extend(std::env::split_paths(&list)),
+        None => {
+            dirs.push(PathBuf::from("/usr/local/share"));
+            dirs.push(PathBuf::from("/usr/share"));
+        }
+    }
+    dirs
+}
+
+/// True when `hicolor` contains the named app icon at a panel-friendly size.
+fn theme_icon_available(dirs: &[PathBuf], name: &str) -> bool {
+    [22u32, 24, 32].iter().any(|size| {
+        dirs.iter().any(|dir| {
+            dir.join("icons")
+                .join("hicolor")
+                .join(format!("{size}x{size}"))
+                .join("apps")
+                .join(format!("{name}.png"))
+                .exists()
+        })
+    })
+}
+
+/// `IconName` for the current state: the installed theme icon when available
+/// (crisp scaling / theme integration), otherwise empty so hosts use the
+/// in-process `IconPixmap` (brand artwork at 6 sizes). If an older install only
+/// has the waiting artwork, keep the brand tiles instead of a broken icon.
+fn tray_icon_name_in(dirs: &[PathBuf], connected: bool) -> String {
+    let wanted = if connected {
+        icon::THEME_ICON_CONNECTED
+    } else {
+        icon::THEME_ICON_WAITING
+    };
+    if theme_icon_available(dirs, wanted) {
+        return wanted.to_string();
+    }
+    if connected && theme_icon_available(dirs, icon::THEME_ICON_WAITING) {
+        return icon::THEME_ICON_WAITING.to_string();
+    }
+    String::new()
+}
+
+fn tray_icon_name(connected: bool) -> String {
+    tray_icon_name_in(&icon_search_dirs(), connected)
 }
 
 fn title_of(status: &TargetStatus) -> String {
@@ -74,8 +144,10 @@ fn title_of(status: &TargetStatus) -> String {
         status.name,
         if status.connected() {
             "已连接"
+        } else if status.paired {
+            "已配对 · 等待连接"
         } else {
-            "等待配对"
+            "等待连接"
         }
     )
 }
@@ -100,8 +172,13 @@ fn status_label(status: &TargetStatus) -> String {
         };
         format!("状态：已连接 {}{more} · {enc} · {io}", s.peer)
     } else if status.listening {
+        let state = if status.paired {
+            "已配对 · 等待连接"
+        } else {
+            "等待连接"
+        };
         format!(
-            "状态：等待配对 · 监听 {}:{}",
+            "状态：{state} · 监听 {}:{}",
             status.ip.as_deref().unwrap_or("0.0.0.0"),
             status.port
         )
@@ -154,14 +231,15 @@ impl SniItem {
     fn title(&self) -> String {
         title_of(&self.shared.snapshot())
     }
-
     #[zbus(property(emits_changed_signal = "false"))]
     fn status(&self) -> String {
-        if self.shared.snapshot().connected() {
-            "Active".to_string()
-        } else {
-            "Passive".to_string()
-        }
+        // Always `Active` while the target runs. `Passive` means "the item does
+        // not need to be shown": GNOME's AppIndicator extension then hides the
+        // panel button and never builds the menu (`_updateStatus` /
+        // `_updateMenu` in ubuntu-appindicators), so right-click showed nothing.
+        // The waiting/connected distinction is carried by the icon dot, the
+        // tooltip and the menu's status row.
+        "Active".to_string()
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
@@ -171,8 +249,9 @@ impl SniItem {
 
     #[zbus(property(emits_changed_signal = "false"))]
     fn icon_name(&self) -> String {
-        // No theme icon dependency: pixmaps are rendered in-process.
-        String::new()
+        // Theme icon when the installers put the brand artwork into `hicolor`;
+        // an empty name makes hosts fall back to `IconPixmap` (same renderer).
+        tray_icon_name(self.shared.snapshot().connected())
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
@@ -212,7 +291,7 @@ impl SniItem {
             String::new(),
             icon_pixmaps(status.connected()),
             title_of(&status),
-            status.tooltip(),
+            status.linux_tooltip(),
         )
     }
 
@@ -222,8 +301,13 @@ impl SniItem {
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
-    fn menu(&self) -> String {
-        MENU_PATH.to_string()
+    fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
+        // The SNI/DBusMenu spec declares `Menu` as an object path (`o`).
+        // Exporting it as a string (`s`) makes GNOME's AppIndicator extension
+        // drop the value ("expected type o") and never build the menu.
+        zbus::zvariant::ObjectPath::try_from(MENU_PATH)
+            .expect("static menu path")
+            .into()
     }
 }
 
@@ -254,12 +338,20 @@ fn menu_props(item_id: i32, status: &TargetStatus) -> MenuProps {
             props.insert("enabled".into(), oval(true));
             props.insert("visible".into(), oval(true));
         }
+        MENU_ITEM_OPEN_LOG => {
+            props.insert(
+                "label".into(),
+                oval("打开状态/日志（监听地址、连接、错误）".to_string()),
+            );
+            props.insert("enabled".into(), oval(true));
+            props.insert("visible".into(), oval(true));
+        }
         MENU_ITEM_SEPARATOR => {
             props.insert("type".into(), oval("separator".to_string()));
             props.insert("visible".into(), oval(true));
         }
         MENU_ITEM_QUIT => {
-            props.insert("label".into(), oval("退出 BreezeKeys 目标端".to_string()));
+            props.insert("label".into(), oval("退出".to_string()));
             props.insert("enabled".into(), oval(true));
             props.insert("visible".into(), oval(true));
         }
@@ -325,6 +417,7 @@ impl MenuIface {
             && parent_id != MENU_ITEM_STATUS
             && parent_id != MENU_ITEM_SHOW_QR
             && parent_id != MENU_ITEM_COPY_URI
+            && parent_id != MENU_ITEM_OPEN_LOG
             && parent_id != MENU_ITEM_SEPARATOR
             && parent_id != MENU_ITEM_QUIT
         {
@@ -334,6 +427,7 @@ impl MenuIface {
                 MENU_ITEM_STATUS,
                 MENU_ITEM_SHOW_QR,
                 MENU_ITEM_COPY_URI,
+                MENU_ITEM_OPEN_LOG,
                 MENU_ITEM_SEPARATOR,
                 MENU_ITEM_QUIT,
             ]
@@ -375,6 +469,7 @@ impl MenuIface {
                 MENU_ITEM_STATUS,
                 MENU_ITEM_SHOW_QR,
                 MENU_ITEM_COPY_URI,
+                MENU_ITEM_OPEN_LOG,
                 MENU_ITEM_SEPARATOR,
                 MENU_ITEM_QUIT,
             ]
@@ -403,6 +498,7 @@ impl MenuIface {
         match id {
             MENU_ITEM_SHOW_QR => open_qr(&self.shared),
             MENU_ITEM_COPY_URI => copy_uri(&self.shared),
+            MENU_ITEM_OPEN_LOG => open_log(&self.shared),
             MENU_ITEM_QUIT => {
                 println!("[tray] quit requested from tray menu");
                 self.shared.request_shutdown();
@@ -411,10 +507,13 @@ impl MenuIface {
         }
     }
 
+    /// `AboutToShow` must reply with a boolean (`b`) per the dbusmenu spec.
+    /// Replying with an empty array (the old implementation) is tolerated by
+    /// some hosts but tells GNOME's AppIndicator extension "no update needed".
     #[zbus(name = "AboutToShow")]
-    fn about_to_show(&self, _id: i32) -> Vec<i32> {
+    fn about_to_show(&self, _id: i32) -> bool {
         // Every property is always up to date in this implementation.
-        Vec::new()
+        true
     }
 
     #[zbus(name = "AboutToShowGroup")]
@@ -434,8 +533,42 @@ fn qr_svg_path() -> PathBuf {
     base.join(format!("wifihid-pairing-qr-{}.svg", std::process::id()))
 }
 
-/// Prints the pairing QR to the console, writes it as SVG and opens it with
-/// the desktop's default viewer (xdg-open / gio open).
+/// `$XDG_STATE_HOME/wifihid` (`~/.local/state/wifihid` by default).
+fn state_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    Some(base.join("wifihid"))
+}
+
+/// Opens a file/directory with the desktop's default handler.
+/// Returns false when neither `xdg-open` nor `gio` is available.
+fn open_with_default(path: &Path) -> bool {
+    for (opener, pre_args) in [("xdg-open", &[][..]), ("gio", &["open"][..])] {
+        let mut cmd = Command::new(opener);
+        cmd.args(pre_args)
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        match cmd.spawn() {
+            Ok(mut child) => {
+                println!("[tray] opened {} with {opener}", path.display());
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return true;
+            }
+            Err(_) => continue,
+        }
+    }
+    false
+}
+
+/// Opens the pairing QR: prints it to the console, writes a stable SVG in
+/// `$XDG_RUNTIME_DIR` and hands it to the desktop's default viewer. Re-opening
+/// rewrites the same file, so `xdg-open`/Loupe activates the existing window
+/// instead of stacking duplicates.
 pub fn open_qr(shared: &Arc<TargetShared>) {
     let status = shared.snapshot();
     let matrix = match qr::encode(&status.uri) {
@@ -456,29 +589,37 @@ pub fn open_qr(shared: &Arc<TargetShared>) {
             return;
         }
     }
-
-    for (opener, pre_args) in [("xdg-open", &[][..]), ("gio", &["open"][..])] {
-        let mut cmd = Command::new(opener);
-        cmd.args(pre_args)
-            .arg(&path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        match cmd.spawn() {
-            Ok(mut child) => {
-                println!("[tray] opened pairing QR with {opener}");
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-                return;
-            }
-            Err(_) => continue,
-        }
+    if !open_with_default(&path) {
+        println!(
+            "[tray] no xdg-open/gio found; open {} manually or scan the terminal QR above",
+            path.display()
+        );
     }
-    println!(
-        "[tray] no xdg-open/gio found; open {} manually or scan the terminal QR above",
-        path.display()
-    );
+}
+
+/// 「打开状态/日志」: opens the target log (listen address, sessions, errors) or,
+/// when the target runs without a log file (console/`serve`), its state dir.
+pub fn open_log(shared: &Arc<TargetShared>) {
+    let status = shared.snapshot();
+    let log_file = status
+        .log_file
+        .clone()
+        .filter(|path| path.exists())
+        .or_else(|| {
+            state_dir()
+                .map(|dir| dir.join("wifihid-target.log"))
+                .filter(|path| path.exists())
+        });
+    let target = log_file
+        .or_else(state_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    println!("[tray] opening state/log: {}", target.display());
+    if !open_with_default(&target) {
+        println!(
+            "[tray] no xdg-open/gio found; open {} manually",
+            target.display()
+        );
+    }
 }
 
 /// Copies the pairing URI to the Wayland/X11 clipboard and prints it.
@@ -651,8 +792,10 @@ async fn apply_status(conn: &Connection, status: &TargetStatus, prev: Option<&Ta
     let connected = status.connected();
     let prev_connected = prev.map(|p| p.connected()).unwrap_or(false);
     let title = title_of(status);
-    let tooltip = status.tooltip();
-    let sni_status = if connected { "Active" } else { "Passive" };
+    let tooltip = status.linux_tooltip();
+    // Keep the item visible/Active at all times (see `SniItem::status`); the
+    // dot + tooltip + menu row carry waiting/connected.
+    let sni_status = "Active";
 
     let changed_title = prev.map(|p| title_of(p) != title).unwrap_or(true);
     let changed_tooltip = prev.map(|p| p.tooltip() != tooltip).unwrap_or(true);
@@ -689,14 +832,16 @@ async fn apply_status(conn: &Connection, status: &TargetStatus, prev: Option<&Ta
         } else {
             "waiting for pairing"
         };
+        // SNI `NewStatus` carries no arguments; hosts re-read the `Status`
+        // property (always Active here) and the tooltip/icon on it.
         if let Err(e) = conn
-            .emit_signal(None::<&str>, SNI_PATH, SNI_IFACE, "NewStatus", &(reason,))
+            .emit_signal(None::<&str>, SNI_PATH, SNI_IFACE, "NewStatus", &())
             .await
         {
             eprintln!("[tray] emit NewStatus failed: {e}");
         }
         println!(
-            "[tray] status: {} ({sni_status})",
+            "[tray] status: {} ({sni_status}, {reason})",
             status_label(status).trim_start_matches("状态：")
         );
     }
@@ -730,6 +875,31 @@ async fn apply_status(conn: &Connection, status: &TargetStatus, prev: Option<&Ta
     {
         eprintln!("[tray] emit LayoutUpdated failed: {e}");
     }
+
+    // `LayoutUpdated` only re-reads the layout for hosts (GNOME's AppIndicator
+    // client fetches labels only for *new* items), so the status row would keep
+    // its first label forever. `ItemsPropertiesUpdated` is the dbusmenu signal
+    // for exactly this: push the new status-row properties when the text
+    // changes (e.g. 「已配对 · 等待连接」 → 「已连接 <peer>」).
+    let old = prev.map(status_label);
+    let new = status_label(status);
+    if old.as_deref() != Some(new.as_str()) {
+        let changed: Vec<(i32, MenuProps)> =
+            vec![(MENU_ITEM_STATUS, menu_props(MENU_ITEM_STATUS, status))];
+        let removed: Vec<(i32, Vec<String>)> = Vec::new();
+        if let Err(e) = conn
+            .emit_signal(
+                None::<&str>,
+                MENU_PATH,
+                MENU_IFACE,
+                "ItemsPropertiesUpdated",
+                &(changed, removed),
+            )
+            .await
+        {
+            eprintln!("[tray] emit ItemsPropertiesUpdated failed: {e}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -760,6 +930,8 @@ mod tests {
             uri: "wifihid://192.168.2.204:37650/?psk=00&bus=virtual&enc=1".into(),
             psk: [0u8; 32],
             psk_fingerprint: "00000000…0000".into(),
+            log_file: None,
+            paired: true,
             listening: true,
             discovery_ok: true,
             smoothing: true,
@@ -772,18 +944,32 @@ mod tests {
     #[test]
     fn status_label_reflects_connection_state() {
         let waiting = status_label(&sample(false));
-        assert!(waiting.contains("等待配对"));
+        assert!(waiting.contains("已配对 · 等待连接"));
         assert!(waiting.contains("192.168.2.204:37650"));
         let connected = status_label(&sample(true));
         assert!(connected.contains("已连接 192.168.2.244:50000"));
         assert!(connected.contains("ChaCha20 加密"));
         assert!(connected.contains("键盘+鼠标"));
         assert!(title_of(&sample(true)).contains("已连接"));
-        assert!(title_of(&sample(false)).contains("等待配对"));
+        assert!(title_of(&sample(false)).contains("已配对 · 等待连接"));
     }
 
     #[test]
-    fn menu_layout_has_status_qr_copy_separator_quit() {
+    fn unpaired_target_only_says_waiting_for_connection() {
+        // A brand-new PSK file (no controller paired yet) must not claim to be
+        // paired, and an idle paired target must not say "等待配对" (which read
+        // as "pairing was lost").
+        let mut fresh = sample(false);
+        fresh.paired = false;
+        let label = status_label(&fresh);
+        assert!(label.contains("等待连接"), "fresh label: {label}");
+        assert!(!label.contains("已配对"), "fresh label: {label}");
+        assert!(title_of(&fresh).contains("等待连接"));
+        assert!(fresh.linux_tooltip().contains("右键显示配对二维码"));
+    }
+
+    #[test]
+    fn menu_layout_has_status_qr_copy_log_separator_quit() {
         let shared = TargetShared::new(sample(false));
         let menu = MenuIface {
             shared,
@@ -807,10 +993,14 @@ mod tests {
                 MENU_ITEM_STATUS,
                 MENU_ITEM_SHOW_QR,
                 MENU_ITEM_COPY_URI,
+                MENU_ITEM_OPEN_LOG,
                 MENU_ITEM_SEPARATOR,
                 MENU_ITEM_QUIT
             ]
         );
+        // `AboutToShow` replies with a boolean (dbusmenu spec); GNOME's
+        // AppIndicator extension treats a non-boolean reply as "no update".
+        assert!(menu.about_to_show(0));
         let (_rev, (_, _, no_children)) = menu.get_layout(0, 0, Vec::new());
         assert!(
             no_children.is_empty(),
@@ -828,24 +1018,52 @@ mod tests {
     #[test]
     fn icon_pixmaps_use_network_argb_and_multiple_sizes() {
         let pix = icon_pixmaps(false);
-        assert_eq!(pix.len(), 3);
+        assert_eq!(pix.len(), 6);
+        assert_eq!(
+            pix.iter().map(|p| p.0).collect::<Vec<_>>(),
+            vec![16, 22, 24, 32, 48, 64]
+        );
         for (w, h, data) in &pix {
             assert_eq!(w, h);
             assert_eq!(data.len(), (*w as usize) * (*h as usize) * 4);
         }
-        let (w, _, wait) = &pix[0];
-        // Bottom-right badge: ARGB bytes (A,R,G,B) — orange has R high, B low.
-        let idx = ((*w as usize - 7) * (*w as usize) + (*w as usize - 7)) * 4;
+        // Badge centre, ARGB bytes (A, R, G, B): orange has R high, B low.
+        let size = pix[0].0 as usize;
+        let c = (size as f32 * 0.795) as usize;
+        let idx = (c * size + c) * 4;
+        let wait = &pix[0].2;
         assert!(
             wait[idx] > 200 && wait[idx + 1] > 200 && wait[idx + 3] < 60,
             "orange badge: {:?}",
             &wait[idx..idx + 4]
         );
         let conn = icon_pixmaps(true);
-        let idx = ((*w as usize - 7) * (*w as usize) + (*w as usize - 7)) * 4;
+        let idx = (c * size + c) * 4;
         assert!(
             conn[0].2[idx] > 200 && conn[0].2[idx + 1] < 60 && conn[0].2[idx + 2] > 150,
-            "green badge"
+            "green badge: {:?}",
+            &conn[0].2[idx..idx + 4]
         );
+    }
+
+    #[test]
+    fn icon_name_uses_installed_hicolor_theme_icons() {
+        let dir = std::env::temp_dir().join(format!("breezekeys-icon-{}", std::process::id()));
+        let apps = dir.join("icons/hicolor/22x22/apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        assert_eq!(tray_icon_name_in(&[dir.clone()], false), "");
+        std::fs::write(apps.join("breezekeys-target.png"), b"png").unwrap();
+        assert_eq!(
+            tray_icon_name_in(&[dir.clone()], false),
+            "breezekeys-target"
+        );
+        // Older install: only the waiting artwork → connected keeps the brand.
+        assert_eq!(tray_icon_name_in(&[dir.clone()], true), "breezekeys-target");
+        std::fs::write(apps.join("breezekeys-target-connected.png"), b"png").unwrap();
+        assert_eq!(
+            tray_icon_name_in(&[dir.clone()], true),
+            "breezekeys-target-connected"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

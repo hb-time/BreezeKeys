@@ -73,10 +73,19 @@ install -d -m 755 "$BIN_DIR"
 install -m 755 "$BIN_SRC" "$BIN_DST"
 printf '[install] %s\n' "$BIN_DST"
 
-# 2. Icon ------------------------------------------------------------------
+# 2. Icons -----------------------------------------------------------------
 install -d -m 755 "$ICON_DIR"
 install -m 644 "$SELF_DIR/wifihid-target.png" "$ICON_FILE"
 printf '[install] %s\n' "$ICON_FILE"
+# Tray icons (brand artwork + waiting/connected badge) so the
+# StatusNotifierItem `IconName` resolves through the icon theme; rendered by
+# the installed binary itself, so panel art and launcher cannot drift apart.
+ICON_ROOT="$PREFIX/share/icons/hicolor"
+if "$BIN_DST" --dump-icons "$ICON_ROOT" >/dev/null 2>&1; then
+    printf '[install] %s/<16..256>px/apps/breezekeys-target[-connected].png\n' "$ICON_ROOT"
+else
+    printf '[warn] could not generate tray icons (%s --dump-icons)\n' "$BIN_DST"
+fi
 
 # 3. Application-menu entry -------------------------------------------------
 exec_value="\"$BIN_DST\""

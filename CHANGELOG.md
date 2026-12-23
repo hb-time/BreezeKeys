@@ -104,6 +104,30 @@ remaining in the release gate are still pending.
 - Repository governance: `LICENSE` (MIT placeholder copyright holder), `THIRD_PARTY_NOTICES.md`, `LICENSES/` texts, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`.
 - GitHub Actions CI (Rust formatting/tests/builds on Windows+Linux, native host tests, Android control tests/APKs, ESP32-C3 firmware) and a tag-triggered release workflow with checksums.
 - Portable build/test helpers: environment-driven JDK/SDK/Python/ADB detection; Rust toolchain discovery in the Linux verification scripts.
+- `packaging/linux/build-deb.sh` + `packaging/linux/deb/` build an installable Debian package (`dist/breezekeys-target_<version>_<arch>.deb`): `/usr/bin/wifihid-target`, an application-menu launcher, the hicolor icon, the `/dev/uinput` udev rule as a conffile, and `postinst`/`postrm` that load `uinput`, reload udev and add the invoking `SUDO_USER`/`PKEXEC_UID` to the `input` group.
+- `--version v0.9.0-rc.3` is normalized to the Debian version `0.9.0~rc.3`; the Release workflow publishes `breezekeys-target_*_amd64.deb` and CI builds it as a packaging smoke test.
+- `wifihid-target --no-inject` / `wifihid-sender serve --no-inject`: validate and count reports without touching `/dev/uinput` or `SendInput`, for packaging tests, CI and protocol diagnosis.
+- `tools/verify/phase9_linux_desktop.sh` now builds and inspects the `.deb` (control fields, conffiles, payload modes, packaged `--help`, non-root `postinst`) and runs the target with `--no-inject` when `/dev/uinput` is not writable: 94 PASS / 0 FAIL.
+- Linux tray icon is now the brand artwork (`design/logo/breezekeys-mark.png`) with the waiting/connected badge, rendered at 16/22/24/32/48/64 px as `IconPixmap`; `wifihid-target --dump-icons <hicolor>` writes matching `hicolor` theme icons (`breezekeys-target`, `breezekeys-target-connected`) so `IconName` is used when installed.
+- The tray menu gained 「打开状态/日志」 (opens the target log or state dir) next to the status row, 「显示配对二维码」, 「复制配对 URI」 and 「退出」.
+- `wifihid-target --instance <name>` runs an isolated single-instance namespace (tests/debug next to a running tray), and `--dump-icons` is used by `install.sh`/`build-deb.sh` so panel art and launcher cannot drift.
+- Linux tray/install verification now exercises the real SNI + DBusMenu contract (menu object path, `AboutToShow` boolean, 6 pixmap sizes, theme icons) and runs the uinput loopback when the user is in the `input` group (no root required).
+
+### Fixed
+
+- **Menu status row never refreshed**: `LayoutUpdated` only re-reads the layout in GNOME's AppIndicator client (`_requestProperties` is called for *new* items only), so the row kept its first label (`已连接` stayed `等待连接`). The tray now emits the dbusmenu `ItemsPropertiesUpdated` signal with the status item's new label/properties whenever the text changes.
+- **Idle wording**: after pairing, an idle target said 「等待配对」, which read as "pairing was lost". It now says 「已配对 · 等待连接」 (or 「等待连接」 before any pairing) on the tray title, tooltip and menu row, driven by a `paired` flag set from a reused/PSK-supplied key or a successful authentication.
+- **No right-click menu on GNOME**: `Menu` was exported as a string (`s`) instead of the object path (`o`) that the StatusNotifierItem interface declares, so GNOME's AppIndicator extension dropped the value (`Received property Menu with type s does not match expected type o`) and never created the DBusMenu client. It is now exported as `o` (`/MenuBar`).
+- **Generic/placeholder tray icon**: the item reported `Status=Passive` while waiting for a pairing; GNOME's AppIndicator extension hides the button and skips icon updates for passive items. Status is now `Active`; the state is shown by the dot, the tooltip and the menu's status row.
+- `AboutToShow` returned an empty array (`ai`); the dbusmenu spec (and GNOME's client) expect a boolean (`b`). It now replies `true`.
+- The SNI `NewStatus` signal was emitted with a string argument; the spec takes none.
+- Linux target fails fast when `/dev/uinput` is not writable instead of authenticating a controller and dropping it immediately (a missing udev rule / `input` group membership used to surface only as `connection closed by host during handshake`).
+- The startup probe only checks that `/dev/uinput` opens write-only, so every launch no longer registers and destroys a ghost keyboard/mouse in the input tree.
+- ESP32-C3 controller core now reports a host EOF after `AUTH_OK` as `connection closed by host after authentication` (host input backend problem), keeping `connection closed by host during handshake` for genuine pre-auth failures.
+- Added the `/dev/uinput` udev/`usermod` fix commands to the startup error, the installer docs and `docs/verify-phase9.md`.
+- Linux target no longer pops a `zenity` error dialog for command-line errors typed in a terminal (`isatty(2)` check); GUI launches still get the dialog.
+- A missing session bus / StatusNotifierWatcher no longer kills the target: the tray failure is a warning and the target keeps serving; without a tray it prints the pairing URI and a terminal QR so a controller can still pair.
+- Linux and Windows tooltips are split (`linux_tooltip()` vs the unchanged `tooltip()`), so the「已配对 · 等待连接」wording stays Linux-only and the Windows tray text is untouched.
 
 ### Changed
 

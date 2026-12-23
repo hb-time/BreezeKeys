@@ -14,6 +14,7 @@ pub mod linux_tray;
 #[cfg(windows)]
 pub mod win_tray;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
@@ -43,6 +44,11 @@ pub struct TargetStatus {
     psk: [u8; 32],
     /// Masked PSK fingerprint, e.g. `00010203…1e1f`.
     pub psk_fingerprint: String,
+    /// Log file the tray menu can open (`None` when the target logs to stdout).
+    pub log_file: Option<PathBuf>,
+    /// A controller has authenticated (this run) or the PSK was reused from a
+    /// previous run: the target is paired and only waiting for a connection.
+    pub paired: bool,
     pub listening: bool,
     pub discovery_ok: bool,
     #[allow(dead_code)]
@@ -64,6 +70,19 @@ impl TargetStatus {
 
     /// Short single-line tray tooltip (Windows szTip is limited to 127 chars).
     pub fn tooltip(&self) -> String {
+        // Windows wording (verified tray text); Linux uses `linux_tooltip`.
+        self.tooltip_text(false)
+    }
+
+    /// Linux tray tooltip. A paired, idle target says「已配对 · 等待连接」so it
+    /// does not read as "pairing was lost"; Windows keeps its existing wording
+    /// until it can be re-verified there.
+    #[cfg(target_os = "linux")]
+    pub fn linux_tooltip(&self) -> String {
+        self.tooltip_text(true)
+    }
+
+    fn tooltip_text(&self, linux_wording: bool) -> String {
         let addr = match (&self.ip, self.listening) {
             (Some(ip), true) => format!("{ip}:{}", self.port),
             (Some(ip), false) => format!("{ip}:{} (启动中)", self.port),
@@ -95,11 +114,17 @@ impl TargetStatus {
                 126,
             )
         } else if self.listening {
+            let state = if linux_wording {
+                if self.paired {
+                    "已配对 · 等待连接（右键可查看二维码）"
+                } else {
+                    "等待连接 · 右键显示配对二维码"
+                }
+            } else {
+                "等待配对（右键显示二维码）"
+            };
             truncate_chars(
-                &format!(
-                    "BreezeKeys {} · 监听 {addr} · 等待配对（右键显示二维码）",
-                    self.name
-                ),
+                &format!("BreezeKeys {} · 监听 {addr} · {state}", self.name),
                 126,
             )
         } else {
@@ -235,6 +260,22 @@ impl TargetShared {
         });
     }
 
+    /// Records the log file so the Linux tray menu's「打开状态/日志」can open it.
+    pub fn set_log_file(&self, path: PathBuf) {
+        self.mutate(|st| st.log_file = Some(path));
+    }
+
+    /// Marks the target as paired (PSK reused from a previous run, a
+    /// controller authenticated, or a PSK was supplied on the command line).
+    /// Drives the tray status row: 「已配对 · 等待连接」 instead of
+    /// 「等待配对」, which read as "pairing was lost" after the device idled.
+    pub fn set_paired(&self, paired: bool) {
+        if self.snapshot().paired == paired {
+            return;
+        }
+        self.mutate(|st| st.paired = paired);
+    }
+
     pub fn session_begin(&self, peer: &str) {
         self.mutate(|st| {
             st.total_sessions += 1;
@@ -312,6 +353,8 @@ pub fn initial_status(
         uri: qr::pairing_uri(&ip_text, port, psk, "virtual", true),
         psk: *psk,
         psk_fingerprint: psk_fingerprint(psk),
+        log_file: None,
+        paired: false,
         listening: false,
         discovery_ok: false,
         smoothing,
@@ -333,6 +376,8 @@ mod tests {
             uri: "wifihid://192.168.2.204:37650/?psk=x&bus=virtual&enc=1".into(),
             psk: [0u8; 32],
             psk_fingerprint: "00010203…1e1f".into(),
+            log_file: None,
+            paired: true,
             listening: true,
             discovery_ok: true,
             smoothing: true,
@@ -354,6 +399,9 @@ mod tests {
         let mut st = status(false);
         st.sessions.clear();
         assert!(st.tooltip().contains("等待配对"));
+        // Linux-only wording (the Windows tooltip text is intentionally kept).
+        #[cfg(target_os = "linux")]
+        assert!(st.linux_tooltip().contains("已配对 · 等待连接"));
         assert!(st.tooltip().contains("192.168.2.204:37650"));
 
         let st = status(false);

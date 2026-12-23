@@ -36,6 +36,8 @@
 //!   --log-file <path>   log file path (default <state-dir>/wifihid-target.log)
 //!   --console           Linux only: log to the terminal instead of the file
 //!   --no-smooth         disable pointer motion smoothing
+//!   --no-inject         validate/count reports without injecting (tests/CI)
+//!   --dump-icons <dir>  write hicolor theme icons (packaging helper) and exit
 //!
 //! The CLI (ping/type/mouse/hold/capture/serve) remains in `wifihid-sender`.
 
@@ -95,6 +97,13 @@ Usage: wifihid-target [options]
   --log-file <path>   log file (default <state-dir>/wifihid-target.log)
   --console           Linux only: log to the terminal instead of the file
   --no-smooth         disable pointer motion smoothing
+  --no-inject         validate/count reports without injecting them
+                      (no /dev/uinput; for packaging tests, CI and diagnosis)
+  --dump-icons <dir>  write the hicolor theme icons (16..256 px, waiting and
+                      connected) under <dir> and exit; used by install.sh and
+                      the .deb builder so the tray/launcher art matches the app
+  --instance <name>   single-instance namespace suffix (Linux): run an isolated
+                      test/debug target next to the tray instance already running
   -h, --help          show this help
 
 Without arguments it starts straight into the system tray. The pairing PSK is
@@ -112,6 +121,12 @@ struct Options {
     psk_hex: Option<String>,
     psk_file: Option<PathBuf>,
     no_smooth: bool,
+    no_inject: bool,
+    dump_icons: Option<PathBuf>,
+    /// Linux-only single-instance namespace; parsed on Windows too so the
+    /// shared argument parser stays identical, but never read there.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    instance: Option<String>,
     console: bool,
     state_dir: Option<PathBuf>,
     log_file: Option<PathBuf>,
@@ -138,9 +153,12 @@ fn parse_args() -> Result<Options> {
             "--state-dir" => opts.state_dir = Some(PathBuf::from(value("--state-dir")?)),
             "--log-file" => opts.log_file = Some(PathBuf::from(value("--log-file")?)),
             "--no-smooth" => opts.no_smooth = true,
+            "--no-inject" => opts.no_inject = true,
+            "--dump-icons" => opts.dump_icons = Some(PathBuf::from(value("--dump-icons")?)),
+            "--instance" => opts.instance = Some(value("--instance")?),
             "--console" => opts.console = true,
             other => bail!(
-                "unknown argument: {other} (supported: --port, --name, --psk-hex, --psk-file, --state-dir, --log-file, --console, --no-smooth)"
+                "unknown argument: {other} (supported: --port, --name, --psk-hex, --psk-file, --state-dir, --log-file, --console, --no-smooth, --no-inject, --dump-icons, --instance)"
             ),
         }
     }
@@ -283,17 +301,28 @@ enum SingleInstance {
 /// Abstract UNIX-socket name, scoped per user: abstract sockets live in the
 /// network namespace, not the filesystem, so no stale socket file can block a
 /// restart and two different users on one machine never collide.
+///
+/// `suffix` (`--instance <name>`) isolates test/debug instances from the tray
+/// instance the user is already running.
 #[cfg(target_os = "linux")]
-fn instance_socket_name() -> String {
+fn instance_socket_name(suffix: &str) -> String {
     let uid = unsafe { libc::geteuid() };
-    format!("wifihid-target-tray-v1-{uid}")
+    let clean: String = suffix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if clean.is_empty() {
+        format!("wifihid-target-tray-v1-{uid}")
+    } else {
+        format!("wifihid-target-tray-v1-{uid}-{clean}")
+    }
 }
 
 /// Binds the abstract socket; a second launch connects to it, asks the running
 /// instance to show its pairing QR and exits 0 (same contract as Windows).
 #[cfg(target_os = "linux")]
-fn acquire_single_instance() -> SingleInstance {
-    let addr = match SocketAddr::from_abstract_name(instance_socket_name().as_bytes()) {
+fn acquire_single_instance(suffix: &str) -> SingleInstance {
+    let addr = match SocketAddr::from_abstract_name(instance_socket_name(suffix).as_bytes()) {
         Ok(addr) => addr,
         Err(_) => return SingleInstance::Unavailable,
     };
@@ -390,6 +419,25 @@ fn linux_error_dialog(message: &str) {
     }
 }
 
+/// True while stderr is still a terminal. The error text is then already on
+/// screen, so a desktop dialog would be redundant (e.g. a typo'd flag typed in
+/// a shell). GUI launches have no TTY, so they still get the dialog.
+#[cfg(target_os = "linux")]
+fn stderr_is_terminal() -> bool {
+    unsafe { libc::isatty(2) == 1 }
+}
+
+/// Writes the hicolor theme icons (`--dump-icons <hicolor-dir>`) and prints
+/// every path. Shared by the packaging helper and `run_app`.
+fn run_dump_icons(dir: &Path) -> Result<()> {
+    let written = target::icon::dump_theme_icons(dir)
+        .with_context(|| format!("write theme icons to {}", dir.display()))?;
+    for path in written {
+        println!("[icons] {}", path.display());
+    }
+    Ok(())
+}
+
 fn report_fatal(message: &str) {
     if LOG_READY.load(Ordering::SeqCst) {
         eprintln!("[target] ERROR: {message}");
@@ -410,7 +458,9 @@ fn report_fatal(message: &str) {
         if !LOG_READY.load(Ordering::SeqCst) {
             eprintln!("[target] ERROR: {message}");
         }
-        linux_error_dialog(message);
+        if !stderr_is_terminal() {
+            linux_error_dialog(message);
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     eprintln!("[target] ERROR: {message}");
@@ -450,22 +500,24 @@ fn hex_of(key: &[u8; 32]) -> String {
 
 /// Resolution order: `--psk-hex`, `--psk-file`, then `<state-dir>/pc_target.psk`
 /// (loaded if present, otherwise a fresh random PSK is generated and saved).
-fn resolve_psk(opts: &Options, state_dir: &Path) -> Result<([u8; 32], String)> {
+/// Returns the key, its source and whether it was already configured
+/// (reused file / explicit key), i.e. a controller may already be paired.
+fn resolve_psk(opts: &Options, state_dir: &Path) -> Result<([u8; 32], String, bool)> {
     if let Some(hex) = &opts.psk_hex {
         let key = uri::parse_psk_hex(hex).context("invalid --psk-hex")?;
-        return Ok((key, "--psk-hex".to_string()));
+        return Ok((key, "--psk-hex".to_string(), true));
     }
     if let Some(path) = &opts.psk_file {
         let key = uri::load_psk_file(path)
             .with_context(|| format!("load PSK file {}", path.display()))?;
-        return Ok((key, format!("file {}", path.display())));
+        return Ok((key, format!("file {}", path.display()), true));
     }
     let path = state_dir.join("pc_target.psk");
     if path.exists() {
         let key = uri::load_psk_file(&path)
             .with_context(|| format!("load PSK file {}", path.display()))?;
         println!("[target] reusing saved PSK: {}", path.display());
-        return Ok((key, format!("file {}", path.display())));
+        return Ok((key, format!("file {}", path.display()), true));
     }
     let mut key = [0u8; 32];
     getrandom::getrandom(&mut key).map_err(|e| anyhow!("getrandom failed: {e}"))?;
@@ -480,11 +532,17 @@ fn resolve_psk(opts: &Options, state_dir: &Path) -> Result<([u8; 32], String)> {
         &hex[..8],
         &hex[hex.len() - 4..]
     );
-    Ok((key, format!("file {}", path.display())))
+    Ok((key, format!("file {}", path.display()), false))
 }
 
-fn run_app(activation: Activation) -> Result<()> {
-    let opts = parse_args()?;
+fn run_app(opts: Options, activation: Activation) -> Result<()> {
+    // Packaging helper: write the hicolor theme icons and exit (no listener,
+    // no tray, no PSK). Usually handled in `main` before the single-instance
+    // check; kept here for the Windows/other-platform entry points.
+    if let Some(dir) = opts.dump_icons.clone() {
+        run_dump_icons(&dir)?;
+        return Ok(());
+    }
     let state_dir = opts.state_dir.clone().unwrap_or_else(default_state_dir);
     std::fs::create_dir_all(&state_dir)
         .with_context(|| format!("create state dir {}", state_dir.display()))?;
@@ -526,13 +584,23 @@ fn run_app(activation: Activation) -> Result<()> {
         std::process::id()
     );
 
-    let (psk, psk_source) = resolve_psk(&opts, &state_dir)?;
+    let (psk, psk_source, paired) = resolve_psk(&opts, &state_dir)?;
     let port = opts.port.unwrap_or(37650);
     let raw_name = opts.name.clone().unwrap_or_else(default_name);
     let name = receiver::sanitize_name(&raw_name);
     let ip = receiver::local_ipv4().map(|ip| ip.to_string());
     let smooth = !opts.no_smooth;
+    let inject_mode = if opts.no_inject {
+        receiver::InjectMode::CountOnly
+    } else {
+        receiver::InjectMode::Real
+    };
     let shared = target::TargetShared::new(target::initial_status(&name, port, &psk, ip, smooth));
+    // Let the Linux tray menu's「打开状态/日志」open this exact file.
+    shared.set_log_file(log_path.clone());
+    // Reused PSK / explicit key => a controller may already be paired; a brand
+    // new key starts as "等待连接" until the first authenticated session.
+    shared.set_paired(paired);
     let status = shared.snapshot();
     println!(
         "[target] name={} port={} smoothing={} psk={} state_dir={}",
@@ -546,11 +614,28 @@ fn run_app(activation: Activation) -> Result<()> {
         "[pc] target {} · PSK {} · URI {}",
         status.name, status.psk_fingerprint, status.uri
     );
-    target::start_platform_ui(Arc::clone(&shared)).context("start system tray UI")?;
-    println!(
-        "[target] tray ready · left-click the tray icon (or menu → 显示配对二维码) to pair · log: {}",
-        log_path.display()
-    );
+    // A missing session bus / StatusNotifierWatcher must not kill the target:
+    // degrade to console mode (the pairing URI is in the log) instead.
+    match target::start_platform_ui(Arc::clone(&shared)) {
+        Ok(()) => println!(
+            "[target] tray ready · left-click the tray icon (or menu → 显示配对二维码) to pair · log: {}",
+            log_path.display()
+        ),
+        Err(e) => {
+            eprintln!(
+                "[target] WARN: system tray unavailable ({e:#}); continuing without a tray · pairing URI is in {}",
+                log_path.display()
+            );
+            shared.mutate(|st| st.last_event = format!("托盘不可用：{e:#}"));
+            // No tray host: make pairing possible from the terminal/log.
+            let uri = shared.snapshot().uri;
+            println!("[target] pairing URI (no tray): {uri}");
+            match target::qr::encode(&uri) {
+                Ok(matrix) => println!("{}", matrix.render_terminal(2)),
+                Err(e) => eprintln!("[target] WARN: cannot render terminal QR: {e}"),
+            }
+        }
+    }
 
     #[cfg(target_os = "linux")]
     if let Some(listener) = activation {
@@ -591,7 +676,7 @@ fn run_app(activation: Activation) -> Result<()> {
                 shutdown.request_shutdown();
             });
         }
-        receiver::run(port, &name, psk, smooth, Arc::clone(&shared)).await
+        receiver::run(port, &name, psk, smooth, inject_mode, Arc::clone(&shared)).await
     })
 }
 
@@ -601,6 +686,22 @@ fn main() {
         .any(|a| a == "-h" || a == "--help")
     {
         print_usage();
+        return;
+    }
+    // Parse before the single-instance check: argument errors (and the
+    // `--dump-icons` packaging helper) must work while a tray instance runs.
+    let opts = match parse_args() {
+        Ok(opts) => opts,
+        Err(e) => {
+            report_fatal(&format!("{e:#}"));
+            std::process::exit(1);
+        }
+    };
+    if let Some(dir) = opts.dump_icons.clone() {
+        if let Err(e) = run_dump_icons(&dir) {
+            eprintln!("[icons] ERROR: {e:#}");
+            std::process::exit(1);
+        }
         return;
     }
     #[cfg(windows)]
@@ -614,20 +715,21 @@ fn main() {
         SingleInstance::Unavailable => (),
     };
     #[cfg(target_os = "linux")]
-    let activation: Activation = match acquire_single_instance() {
-        SingleInstance::AlreadyRunning => {
-            eprintln!(
-                "[target] another instance is already running; asked it to show the pairing QR"
-            );
-            return;
-        }
-        SingleInstance::First(listener) => Some(listener),
-        SingleInstance::Unavailable => None,
-    };
+    let activation: Activation =
+        match acquire_single_instance(opts.instance.as_deref().unwrap_or("")) {
+            SingleInstance::AlreadyRunning => {
+                eprintln!(
+                    "[target] another instance is already running; asked it to show the pairing QR"
+                );
+                return;
+            }
+            SingleInstance::First(listener) => Some(listener),
+            SingleInstance::Unavailable => None,
+        };
     #[cfg(not(any(windows, target_os = "linux")))]
     let activation: Activation = ();
 
-    if let Err(e) = run_app(activation) {
+    if let Err(e) = run_app(opts, activation) {
         report_fatal(&format!("{e:#}"));
         std::process::exit(1);
     }

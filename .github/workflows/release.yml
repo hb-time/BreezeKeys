@@ -40,6 +40,18 @@ jobs:
           mkdir -p dist
           cp sender/target/release/wifihid-target dist/breezekeys-target-linux-x86_64
           cp sender/target/release/wifihid-sender dist/breezekeys-sender-linux-x86_64
+      - name: Build Debian package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          REF="${{ github.event.inputs.tag || github.ref_name }}"
+          ARGS=()
+          case "$REF" in
+            [0-9]* | v[0-9]*) ARGS=(--version "$REF") ;;
+          esac
+          bash packaging/linux/build-deb.sh --no-build \
+            --binary sender/target/release/wifihid-target \
+            --out dist "${ARGS[@]}"
       - name: Stage (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -150,6 +162,7 @@ jobs:
 
             Contents:
             - `breezekeys-target-*` / `breezekeys-sender-*`: Rust desktop target and CLI (unsigned release binaries).
+            - `breezekeys-target_*_amd64.deb`: Debian/Ubuntu package (launcher, tray icon, `/dev/uinput` udev rule; install with `sudo apt install ./breezekeys-target_*_amd64.deb`).
             - `breezekeys-app-debug.apk`: Android bridge app (debug build).
             - `breezekeys-control-release.apk`: Android control terminal (release build, currently signed with the debug key).
             - `breezekeys-firmware-esp32c3.bin`: ESP32-C3 firmware.

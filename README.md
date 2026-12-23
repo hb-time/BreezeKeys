@@ -137,6 +137,41 @@ bash packaging/linux/install.sh
 # 卸载（保留 PSK/日志）：bash packaging/linux/uninstall.sh
 ```
 
+Debian/Ubuntu 安装包（`/usr/bin/wifihid-target` + 应用菜单启动器 + 托盘图标 + `/dev/uinput`
+udev 规则；`postinst` 会重新加载 udev 并把执行 `sudo apt` 的用户加入 `input` 组）：
+
+```bash
+bash packaging/linux/build-deb.sh                    # 产物：dist/breezekeys-target_<ver>_<arch>.deb
+bash packaging/linux/build-deb.sh --version v0.9.0-rc.3   # 版本号会规范成 0.9.0~rc.3
+sudo apt install ./dist/breezekeys-target_0.4.0_amd64.deb
+# 加入 input 组后需重新登录（或在终端里 newgrp input）才能创建设备
+# 卸载：sudo apt remove breezekeys-target（--purge 会连 /etc 下的 udev 规则一起删）
+```
+
+> `install.sh`（用户级 `~/.local`）与 `.deb`（系统级 `/usr`）二选一即可；同时安装会在菜单和
+> 托盘里各出现一份。
+
+托盘菜单与 Windows 目标端一致：状态行、显示配对二维码、复制配对 URI、打开状态/日志、退出；
+左键单击打开菜单（GNOME 需等双击超时，双击=显示二维码；KDE 单击=显示二维码），中键 = 复制 URI。
+托盘图标使用 `design/logo/breezekeys-mark.png` 原图 + 右下角状态点（橙=等待连接，绿=已连接），
+安装包同时写入 16/22/24/32/48/64/128/256 px 的 `hicolor` 主题图标。
+没有会话总线/托盘宿主时不再退出：打印 WARN、配对 URI 与终端二维码后继续监听；`--instance <name>`
+可并排跑一个隔离实例（调试/测试），`--dump-icons <hicolor>` 可手工重建主题图标。
+
+首次启动若日志/对话框提示 `Linux input backend /dev/uinput is not usable`，说明 udev 规则或 `input` 组还没生效（无 TTY 时安装脚本会跳过 sudo 步骤）。手动补齐后重新登录即可：
+
+```bash
+sudo install -m 644 packaging/linux/60-uinput-wifihid.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG input "$USER"
+```
+
+> 控制器端报 `connection closed by host during handshake` 时先查主机
+> `<state-dir>/wifihid-target.log`：握手（HMAC 挑战-应答）可能已经成功，真实原因
+> 通常写在随后的 `session ... error:` 行（例如上面的 uinput 权限）；修复后目标端
+> 会在启动阶段直接拒绝并给出同样的提示，而不是等配对完成才断开。没有 uinput 权限也可以
+> 用 `wifihid-target --console --no-inject` 验证协议链路（只统计、不注入）。
+
 </details>
 
 <details>
@@ -197,7 +232,7 @@ cargo run -- --uri "wifihid://192.0.2.10:37650/?psk=<64hex>&bus=virtual&enc=1" c
 ~/.local/bin/wifihid-target
 ```
 
-- 托盘图标：**橙色点 = 等待配对**，**绿色点 = 已连接**。
+- 托盘图标：**橙色点 = 等待连接**，**绿色点 = 已连接**。
 - Windows：双击托盘图标 / 右键「显示配对二维码」打开二维码窗口；「复制配对 URI」/「退出」。
 - Linux：左键显示二维码（终端 + `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg` + `xdg-open`）；中键复制 URI；菜单退出。
 - 首次启动自动生成 `pc_target.psk`（32 字节）并持久化；删除该文件即轮换 PSK（已配对设备需重新配对）。
