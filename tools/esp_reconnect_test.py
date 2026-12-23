@@ -84,7 +84,7 @@ def main():
                 if m:
                     scans.append(t)
                 m = MATCH_RE.search(line)
-                if m and m.group(1) == "yes":
+                if m and m.group(1) == "yes" and "recovery scan done" in line:
                     matches += 1
                 m = DROP_RE.search(line)
                 if m:

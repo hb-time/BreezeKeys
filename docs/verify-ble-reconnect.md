@@ -124,10 +124,13 @@ window: 60.0 s
 MCU boots observed: 1
 crashes/panics observed: 0
 recovery scans: 3
-identity matches: 2
+identity matches: 1
 failed connect attempts: 0
 auto recoveries: 1 ['25.38 s / 24698 ms']
 ```
+
+（`identity match` 会同时出现在 `recovery scan done` 与 `recovery scan result` 两行；工具按
+一次匹配去重计数。）
 
 解读：
 
