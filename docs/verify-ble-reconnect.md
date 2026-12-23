@@ -139,6 +139,28 @@ auto recoveries: 1 ['25.38 s / 24698 ms']
 - 同一路径适用于键盘休眠/离开范围触发的 `ESP_HIDH_CLOSE_EVENT`（1 s 宽限后开始扫描），
   只是本轮触发源是 ESP 复位而非键盘睡眠。
 
+## 4.2 真机：运行时断链后自动恢复（同一状态机，11.0 s）
+
+用串口测试钩子 `bt drop`（只关闭当前 HID 链路，**不**取消自动恢复意图，模拟键盘休眠时
+的断连事件）在链路正常时断开：
+
+```text
+[bt] auto-recovery armed after boot ... (boot 连接，15342 ms / 2 个扫描窗口)
+[bt] dropping the live link to exercise auto-recovery (intent stays on)
+W (...) BT_HCI: hcif disc complete: hdl 0x3, rsn 0x16
+[bt] link drop handled: reason=0x00 (other) -> state=waiting, auto=on, next scan in 1000 ms
+[bt] recovery scan #3 (3 s window, backoff=0 ms, 9000 ms of scan radio so far)
+[bt] auto-recovery complete in 11040 ms (1 attempt(s), 3 scan window(s), arm/drop recovery)
+```
+
+说明：
+
+- **断链 → 自动恢复输入 11.0 s**，期间没有 App 命令；固件在 1 s 宽限后开始 3 s 扫描，
+  命中保存的身份后立即连接。
+- `reason=0x00` 是因为 `bt drop` 由本机主动关闭（本地 close 的 reason 为 0）；真实键盘
+  休眠/关机时该字段为 `0x13`/`0x16`/`0x08`，日志会显示对应文本。
+- 同一次会话里，开机后的自动恢复为 15.3 s（等待键盘在复位后重新广播），两者都无需 App。
+
 ## 5. 真机：控制 App 兼容性
 
 ### 5.1 既有扫描/连接/断开流程

@@ -1280,7 +1280,7 @@ static void bt_link_on_open(uint64_t now, uint32_t seq)
                    bt_disconnect_reason_str(g_bt_link.last_disconnect_reason));
         } else {
             printf("[bt] auto-recovery complete in %llu ms (%u attempt(s), %u scan window(s), "
-                   "boot/arm recovery)\n",
+                   "arm/drop recovery)\n",
                    (unsigned long long)g_bt_link.last_recovery_ms,
                    (unsigned)g_bt_link.last_recovery_attempts,
                    (unsigned)g_bt_link.scan_windows);
@@ -3222,6 +3222,7 @@ static void print_help(void)
            "  bt disconnect         disconnect and cancel auto-recovery\n"
            "  bt forget             forget the saved keyboard and its auto intent\n"
            "  bt auto [on|off]      show / enable / disable background auto-recovery\n"
+           "  bt drop               drop the live link but keep auto-recovery on (test hook)\n"
            "  key <hex16>           send a raw 8-byte boot keyboard report (debug)\n"
            "  mouse <dx> <dy> [buttons] [wheel] [hwheel]  send a mouse report (debug)\n"
            "  help                  this text\n");
@@ -3388,6 +3389,13 @@ static void handle_command(char *line)
                 (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
             }
             printf("[bt] disconnected; auto-recovery cancelled (bt auto on to re-arm)\n");
+        } else if (argc >= 2 && strcmp(argv[1], "drop") == 0) {
+            if (g_hid_dev == NULL) {
+                printf("[bt] no live keyboard link to drop\n");
+            } else {
+                printf("[bt] dropping the live link to exercise auto-recovery (intent stays on)\n");
+                (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
+            }
         } else if (argc >= 2 && strcmp(argv[1], "forget") == 0) {
             wh_link_disarm(&g_bt_link);
             g_bt_user_scan_queued = false;

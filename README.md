@@ -216,6 +216,7 @@ bt open <index>               # 连接 BLE 键盘（如 B.O.W），并保存身�
 bt auto on|off                # 查看 / 开关后台自动恢复
 bt disconnect                 # 断开并取消自动恢复意图（重启后仍保持关闭）
 bt forget                     # 忘记已保存键盘与自动恢复意图
+bt drop                       # 测试钩子：断开当前链路但保留自动恢复（模拟键盘休眠断连）
 ```
 
 **BLE 键盘休眠自动恢复**：`bt open` 成功后固件把 bonded identity（地址、地址类型、
