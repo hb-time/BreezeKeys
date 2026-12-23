@@ -75,6 +75,15 @@ ready, red double blink = auth failed.
   keyboard + charcoal keys) with the white-ringed status dot: orange =
   waiting for pairing, green = connected.
 
+## Verification
+
+- 2026-12-23 on **farmer-3** (`HUAWEI BKL-AL20`, Android 10 / EMUI 10): both
+  APKs installed via `pm install` and their launcher/recents icons show the
+  uploaded orange sloth/HB artwork (see
+  [`../docs/assets/launcher-icons-verified.png`](../docs/assets/launcher-icons-verified.png)).
+  The EMUI installer required temporarily disabling `com.huawei.appmarket` for
+  the sideload; it was re-enabled afterwards.
+
 ## Editing assets
 
 1. Replace `logo/breezekeys-original.jpg` with a new square 1024×1024 source

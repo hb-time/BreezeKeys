@@ -132,6 +132,7 @@ for rel in (
     "design/android/ic_launcher_foreground.png",
     "design/android/ic_launcher_monochrome.xml",
     "packaging/linux/wifihid-target.png",
+    "docs/assets/launcher-icons-verified.png",
     "design/social-preview.png",
 ):
     check(f"asset {rel} present", (ROOT / rel).is_file())
