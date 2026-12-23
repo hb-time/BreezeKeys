@@ -51,6 +51,7 @@ remaining in the release gate are still pending.
 
 - Project and repository renamed to **BreezeKeys** (`breezekeys`). User-facing labels, tray/QR titles, desktop entries, and the virtual input device name use the new brand; compatibility identifiers (`wifihid://`, Android package IDs, `wifihid-*` binaries, state/log paths, BLE `wifihid-ctrl`) are unchanged.
 - Icons now use the uploaded HB artwork directly: Android launchers get a 432 px padded adaptive foreground (80% artwork on `#FF8000`), Linux/README/social preview use 512/1024 px PNG exports, the old vector logo/foreground SVGs are removed, and `design/tools/make_icons.ps1` regenerates all raster derivatives.
+- The control terminal now uses its own uploaded dark-charcoal artwork (`#1E1E24` background, white sloth, orange HB balloon/toggle); the bridge app keeps the orange variant.
 
 ### Security
 

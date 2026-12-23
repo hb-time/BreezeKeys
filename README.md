@@ -253,13 +253,13 @@ wifihid://<host>:<port>/?psk=<64hex>&bus=<virtual|usb>[&enc=1][&name=<name>]
 | 资产 | 位置 |
 |---|---|
 | 设计令牌（HB v1.0.0：品牌橙 `#FF8000`、强调橙 `#FF9F2A`、炭黑 `#1E1E24`、UI/暗色/语义色、LED 状态） | [`design/tokens.json`](design/tokens.json)、[`design/README.md`](design/README.md) |
-| 图标源图（上传原图）+ 1024/512 PNG 导出 + 1280×640 社交预览 | [`design/logo/`](design/logo)、[`design/social-preview.png`](design/social-preview.png) |
-| Android 自适应前景 PNG + 单色主题图标（两 App 共用） | [`design/android/`](design/android) |
+| 图标源图：桥接 App（橙色）+ 控制终端（深色）1024 PNG/512 导出 + 社交预览 | [`design/logo/`](design/logo)、[`design/social-preview.png`](design/social-preview.png) |
+| Android 自适应前景：桥接（橙色）/ 控制端（炭黑）+ 各自单色主题图标 | [`design/android/`](design/android) |
 | Linux 桌面图标（512×512 PNG） | [`packaging/linux/wifihid-target.png`](packaging/linux/wifihid-target.png) |
 | 托盘图标渲染器 | [`sender/src/target/icon.rs`](sender/src/target/icon.rs) |
 
 ```powershell
-# 更换 design/logo/breezekeys-original.jpg 后重新导出全部图标
+# 更换 design/logo/breezekeys-original.jpg / breezekeys-control-original.jpg 后重新导出全部图标
 powershell -NoProfile -ExecutionPolicy Bypass -File design/tools/make_icons.ps1
 ```
 

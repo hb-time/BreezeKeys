@@ -74,18 +74,23 @@ check(
     and linux_png == (ROOT / "design/logo/breezekeys-mark.png").read_bytes(),
 )
 
-canonical_fg = (ROOT / "design/android/ic_launcher_foreground.png").read_bytes()
-check(
-    "design/android adaptive foreground is a PNG",
-    canonical_fg[:8] == b"\x89PNG\r\n\x1a\n",
-)
-for res in (
-    "android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
-    "android/control/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+for name, canonical, res in (
+    (
+        "bridge (orange)",
+        "design/android/ic_launcher_foreground.png",
+        "android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+    ),
+    (
+        "control (dark)",
+        "design/android/ic_launcher_foreground_control.png",
+        "android/control/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+    ),
 ):
+    canonical_bytes = (ROOT / canonical).read_bytes()
+    check(f"{name} adaptive foreground is a PNG", canonical_bytes[:8] == b"\x89PNG\r\n\x1a\n")
     check(
-        f"{res} matches design/android canonical",
-        (ROOT / res).read_bytes() == canonical_fg,
+        f"{res} matches its canonical foreground",
+        (ROOT / res).read_bytes() == canonical_bytes,
     )
 
 canonical_mono = read("design/android/ic_launcher_monochrome.xml")
@@ -106,11 +111,14 @@ for res in (
         '<monochrome android:drawable="@drawable/ic_launcher_monochrome" />' in read(res),
     )
 
-for res in (
-    "android/app/src/main/res/values/colors.xml",
-    "android/control/src/main/res/values/colors.xml",
-):
-    check(f"{res} launcher background is #FF8000", "#FFFF8000" in read(res).upper())
+check(
+    "bridge launcher background is #FF8000",
+    "#FFFF8000" in read("android/app/src/main/res/values/colors.xml").upper(),
+)
+check(
+    "control launcher background is #1E1E24",
+    "#FF1E1E24" in read("android/control/src/main/res/values/colors.xml").upper(),
+)
 
 icon_rs = read("sender/src/target/icon.rs")
 for value in ("0x1E as f32, 0x1E as f32, 0x24", "0xFF as f32, 0x80 as f32, 0x00", "0x10 as f32, 0xB9 as f32, 0x81"):
@@ -129,7 +137,11 @@ for rel in (
     "design/logo/breezekeys-original.jpg",
     "design/logo/breezekeys-logo.png",
     "design/logo/breezekeys-mark.png",
+    "design/logo/breezekeys-control-original.jpg",
+    "design/logo/breezekeys-control-logo.png",
+    "design/logo/breezekeys-control-mark.png",
     "design/android/ic_launcher_foreground.png",
+    "design/android/ic_launcher_foreground_control.png",
     "design/android/ic_launcher_monochrome.xml",
     "packaging/linux/wifihid-target.png",
     "docs/assets/launcher-icons-verified.png",

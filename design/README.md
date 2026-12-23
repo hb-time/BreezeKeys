@@ -8,10 +8,14 @@ from the HB brand materials (`tokens.json` + the sloth/HB-balloon artwork).
 | Path | Purpose |
 |---|---|
 | `tokens.json` | Canonical HB/BreezeKeys tokens (v1.0.0, verbatim source of truth) |
-| `logo/breezekeys-original.jpg` | Canonical uploaded artwork (1024×1024 JPEG) — do not crop/recolour |
-| `logo/breezekeys-logo.png` | 1024×1024 lossless PNG of the source artwork |
-| `logo/breezekeys-mark.png` | 512×512 icon export |
-| `android/ic_launcher_foreground.png` | 432×432 Android adaptive foreground (108 dp @ xxxhdpi; artwork centered at 80% on `#FF8000`) |
+| `logo/breezekeys-original.jpg` | Canonical uploaded bridge/app artwork (1024×1024 JPEG) — do not crop/recolour |
+| `logo/breezekeys-logo.png` | 1024×1024 lossless PNG of the bridge artwork |
+| `logo/breezekeys-mark.png` | 512×512 bridge/app icon export |
+| `logo/breezekeys-control-original.jpg` | Canonical uploaded **control-terminal** artwork (1024×1024 JPEG) |
+| `logo/breezekeys-control-logo.png` | 1024×1024 lossless PNG of the control artwork |
+| `logo/breezekeys-control-mark.png` | 512×512 control-terminal icon export |
+| `android/ic_launcher_foreground.png` | 432×432 bridge adaptive foreground (108 dp @ xxxhdpi; artwork at 80% on `#FF8000`) |
+| `android/ic_launcher_foreground_control.png` | 432×432 control-terminal adaptive foreground (artwork at 80% on `#1E1E24`) |
 | `android/ic_launcher_monochrome.xml` | Android 13+ themed-icon monochrome layer, copied into both apps |
 | `../packaging/linux/wifihid-target.png` | Linux desktop icon (same 512×512 mark) |
 | `social-preview.html` / `social-preview.png` | 1280×640 GitHub social preview |
@@ -21,9 +25,11 @@ from the HB brand materials (`tokens.json` + the sloth/HB-balloon artwork).
 | `tools/make_icons.ps1` | Regenerates all raster icon derivatives from the source JPG |
 | `tools/check_tokens.py` | CI check that tokens, code colours, and shipped assets stay in sync |
 
-The uploaded JPEG is the icon source of truth. Android uses a padded adaptive
-foreground so the artwork stays inside the launcher safe zone; the Linux
-desktop icon and README/social preview use the square 512px export.
+The bridge/app icon uses the orange uploaded artwork; the control terminal uses
+its dark charcoal variant (orange HB balloon, white sloth, orange toggle). Both
+are padded to Android's adaptive safe zone and shipped as 432px PNG layers.
+The Linux desktop icon and README/social preview use the square 512px bridge
+export.
 
 ## Colour tokens (from `tokens.json`)
 
@@ -63,7 +69,8 @@ ready, red double blink = auth failed.
 
 ## Logo usage
 
-- Use the uploaded orange artwork as the icon; keep its canvas square.
+- Use the uploaded orange artwork as the bridge/app icon, and the dark charcoal
+  variant as the control-terminal icon; keep each canvas square.
 - Android launchers apply their own mask to the padded adaptive foreground;
   do not add extra rounding to `ic_launcher_foreground.png`.
 - Keep clear space of ≈ 8% of the tile around the artwork when placing it in
@@ -78,16 +85,17 @@ ready, red double blink = auth failed.
 ## Verification
 
 - 2026-12-23 on **farmer-3** (`HUAWEI BKL-AL20`, Android 10 / EMUI 10): both
-  APKs installed via `pm install` and their launcher/recents icons show the
-  uploaded orange sloth/HB artwork (see
+  APKs installed via `pm install`; recents shows the bridge app with the orange
+  artwork and the control terminal with its dark charcoal variant (see
   [`../docs/assets/launcher-icons-verified.png`](../docs/assets/launcher-icons-verified.png)).
   The EMUI installer required temporarily disabling `com.huawei.appmarket` for
   the sideload; it was re-enabled afterwards.
 
 ## Editing assets
 
-1. Replace `logo/breezekeys-original.jpg` with a new square 1024×1024 source
-   (or edit it) and update `tokens.json` if colours change.
+1. Replace `logo/breezekeys-original.jpg` (bridge) or
+   `logo/breezekeys-control-original.jpg` (control) with a new square 1024×1024
+   source (or edit it) and update `tokens.json` if colours change.
 2. Regenerate PNG exports, the Linux icon, and the Android adaptive foreground:
 
 ```powershell
