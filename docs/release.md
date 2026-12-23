@@ -6,6 +6,12 @@ artifacts. It intentionally separates **CI** (verification) from **Release**
 
 Remote: **<https://github.com/hb-time/BreezeKeys>** (`git@github.com:hb-time/BreezeKeys.git`).
 
+Current release: **v0.9.0-rc.1** (prerelease, 2026-12-23) —
+<https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.1>. It is a
+development preview: APKs are debug-signed, desktop binaries are unsigned, and
+the release body says so. The release gate below still applies to a stable
+release.
+
 ## Versioning today
 
 The project has no unified release version yet; it ships independent component

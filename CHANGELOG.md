@@ -7,6 +7,23 @@ component version where one exists.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-rc.1] - 2026-12-23
+
+First public release candidate (GitHub prerelease), built and published by the
+tag/manual Release workflow:
+<https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.1>.
+
+### Included
+
+- Windows and Linux desktop target + CLI binaries.
+- Android bridge app debug APK and control terminal release APK (debug-key signed).
+- ESP32-C3 firmware (`firmware.bin`) and `SHA256SUMS`.
+- Design asset kit (HB tokens, logo/mark, Android launcher + monochrome layer, Linux icon, social preview).
+- CI (Rust Windows/Linux, native CTest, Android tests/APKs, ESP32-C3 firmware) and tag/manual Release workflow.
+
+These are development artifacts; stable-release signing and real-device checks
+remaining in the release gate are still pending.
+
 ## [Unreleased]
 
 ### Added
