@@ -6,8 +6,8 @@ artifacts. It intentionally separates **CI** (verification) from **Release**
 
 Remote: **<https://github.com/hb-time/BreezeKeys>** (`git@github.com:hb-time/BreezeKeys.git`).
 
-Current release: **v0.9.0-rc.3** (prerelease, 2026-12-23) —
-<https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.3>. It is a
+Current release: **v0.9.0-rc.4** (prerelease, 2026-12-23) —
+<https://github.com/hb-time/BreezeKeys/releases/tag/v0.9.0-rc.4>. It is a
 development preview: APKs are debug-signed, desktop binaries are unsigned, and
 the release body says so. The release gate below still applies to a stable
 release.
@@ -26,7 +26,7 @@ versions:
 | Repository / product brand | BreezeKeys | `README.md`, `LICENSE` |
 
 For the first public release, use a single project tag (for example
-`v0.9.0-rc.3` for a release candidate, then `v1.0.0`), while keeping the
+`v0.9.0-rc.4` for a release candidate, then `v1.0.0`), while keeping the
 component versions above in release notes. Do not tag until the release gate
 below is satisfied; tags are what trigger `.github/workflows/release.yml`.
 
@@ -85,14 +85,14 @@ mkdir -p tools/verify/.runtime/linux-bin
 wsl -d Debian -u root -- bash -lc \
   'cp ~/wifihid-target/release/wifihid-target ~/wifihid-target/release/wifihid-sender \
       /mnt/d/Project/CodingMe/breezekeys/tools/verify/.runtime/linux-bin/'
-python tools/release/bundle.py --version v0.9.0-rc.3 \
+python tools/release/bundle.py --version v0.9.0-rc.4 \
   --linux-dir tools/verify/.runtime/linux-bin
 
 # Linux host: the native binaries are picked up automatically
-python3 tools/release/bundle.py --version v0.9.0-rc.3
+python3 tools/release/bundle.py --version v0.9.0-rc.4
 
 # Verify the checksums
-cd dist/v0.9.0-rc.3 && sha256sum -c SHA256SUMS
+cd dist/v0.9.0-rc.4 && sha256sum -c SHA256SUMS
 ```
 
 The script refuses to run if an expected artifact is missing; `--build` can
@@ -120,11 +120,11 @@ Before creating a public tag:
 
 ```bash
 # Automatic: push a tag
-git tag v0.9.0-rc.3
-git push origin v0.9.0-rc.3
+git tag v0.9.0-rc.4
+git push origin v0.9.0-rc.4
 
 # Or from GitHub UI: Actions → BreezeKeys Release → Run workflow,
-# fill `tag` (e.g. v0.9.0-rc.3) and optional prerelease flag.
+# fill `tag` (e.g. v0.9.0-rc.4) and optional prerelease flag.
 ```
 
 The publish job creates the tag at the workflow commit when triggered manually.
