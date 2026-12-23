@@ -399,6 +399,8 @@ mod tests {
         let mut st = status(false);
         st.sessions.clear();
         assert!(st.tooltip().contains("等待配对"));
+        // Linux-only wording (the Windows tooltip text is intentionally kept).
+        #[cfg(target_os = "linux")]
         assert!(st.linux_tooltip().contains("已配对 · 等待连接"));
         assert!(st.tooltip().contains("192.168.2.204:37650"));
 

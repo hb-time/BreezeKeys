@@ -123,6 +123,9 @@ struct Options {
     no_smooth: bool,
     no_inject: bool,
     dump_icons: Option<PathBuf>,
+    /// Linux-only single-instance namespace; parsed on Windows too so the
+    /// shared argument parser stays identical, but never read there.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     instance: Option<String>,
     console: bool,
     state_dir: Option<PathBuf>,
