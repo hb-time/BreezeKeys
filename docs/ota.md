@@ -223,7 +223,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | E | 首次 USB 迁移包结构（不擦 NVS） | **PASS（构建）/ BLOCKED（未烧录）** | `usb-migration-0.10.0/`：bootloader/table/otadata/app + `flash_usb.sh`（独立偏移、无 erase_flash） |
 | F | 控制端 JVM 单测 + Release APK | **PASS** | `:control:testDebugUnitTest` 25 tests / 0 failures；`control-release.apk` 4,258,144 B（R8） |
 | G | 固件代码验证 Python 生成的清单签名 | **PASS** | `wh_ed25519_verify`（编译进固件的同一实现）对 `manifest.json` + `.sig` 返回 `verify=0`；清单 SHA-256 与固件一致 |
-| H | CI 全绿（含新增 OTA 步骤） | **PASS** | run <https://github.com/hb-time/BreezeKeys/actions/runs/51505078519>：Rust ubuntu/windows、Native、Android、ESP32-C3 firmware 全部 success；artifact 内含 `dist/ota` 的 CI 签名清单、app-only bin 与 USB 迁移包（临时密钥，仅证明流程，不可安装） |
+| H | CI 全绿（含新增 OTA 步骤） | **PASS** | run <https://github.com/hb-time/BreezeKeys/actions/runs/51507097493>：Rust ubuntu/windows、Native、Android、ESP32-C3 firmware 全部 success；artifact 内含 `dist/ota` 的 CI 签名清单、app-only bin 与 USB 迁移包（临时密钥，仅证明流程，不可安装） |
 | 1 | A→B 正常升级，重启运行 B，BLE/Wi-Fi/配对/切换正常 | **BLOCKED** | 需测试板 + 串口日志；步骤见 §9.1 |
 | 2 | 下载中断网/超时/App 退出，旧固件仍可启动 | **BLOCKED** | 代码路径：HTTP 超时 30 s、3 次重试、`esp_ota_abort`、旧槽未切换 |
 | 3 | 拒绝损坏/截断/错误芯片/超尺寸/坏签名 | **部分 PASS（策略）/ BLOCKED（端到端）** | 主机测试覆盖 chip/hw/size/hash/url/version/signature；固件端 `esp_ota_end` + header chip 检查 |
