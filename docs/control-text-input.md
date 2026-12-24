@@ -170,18 +170,25 @@
 
 ## 8. 验收矩阵
 
-| # | 项目 | 方法 | 判定 |
-| --- | --- | --- | --- |
-| P1 | 协议/主机单测 | `wh_core_tests` | 映射、允许字符、长度、间隔、时序、abort 全通过 |
-| P2 | ESP 构建 | `pio run -e esp32c3` | SUCCESS，RAM/Flash 不超限 |
-| P3 | App 单测/构建 | `:control:testDebugUnitTest`、`:control:assembleRelease` | 全通过，APK 产出 |
-| P4 | 能力发现 | 真机 `get_state` | 根对象含 `text_input.supported=true` |
-| P5 | 短文本真机 | App 发 `Hello\n`，目标主机为活动主机 | 主机记事本出现 `Hello` 且回车；目标日志 `kbd_reports` 增加 |
-| P6 | 长文本/流控 | 300 字符，App 分块 | 每块 `done` 后发下一块，无丢失、无乱序 |
-| P7 | 中止 | 注入中 `text_stop` | 立即停止，最后状态 `aborted`，无卡键 |
-| P8 | 无主机 | 主机离线时发送 | `text_status error reason=no_host`，不注入 |
-| P9 | 切换/断链 | 注入中切主机或关 BLE | 旧主机收到全零，注入取消，无卡键 |
-| P10 | 旧固件 | 未实现该命令的 ESP | App 隐藏入口；直接发送得到 `unknown_cmd` |
+| # | 项目 | 结果 / 证据 |
+| --- | --- | --- |
+| P1 | 协议/主机单测 | **PASS**：`wh_core_tests` **314 checks / 0 failures**（新增 38 项：映射、允许字符、长度、间隔、8 ms 时序、abort、128 字符边界） |
+| P2 | ESP 构建 | **PASS**：`pio run -e esp32c3` SUCCESS，`firmware.bin` 1,553,280 B，RAM 23.0%，Flash 84.6% |
+| P3 | App 单测/构建 | **PASS**：CI run `51665066571` Android job success（`:control:testDebugUnitTest` + `:control:assembleRelease`）；`control-release.apk` 4,274,528 B；control 0.3.0 |
+| P4 | 能力发现（新固件） | **BLOCKED**：新固件尚未烧到设备（USB/COM3 不在，见下） |
+| P5 | 短文本真机 | **BLOCKED**：同上 |
+| P6 | 长文本/流控 | **BLOCKED**：同上 |
+| P7 | 中止 | **BLOCKED**：同上 |
+| P8 | 无主机 | **BLOCKED**：同上 |
+| P9 | 切换/断链 | **BLOCKED**：同上 |
+| P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
 
-P4..P9 需要 ESP32-C3 与至少一台活动主机；当前 USB 串口恢复后按
-[`verify-ble-reconnect.md`](verify-ble-reconnect.md) 的方式记录串口与目标端日志。
+说明：
+
+- P1/P2 在本机执行（WSL CMake 主机测试 + PlatformIO 构建），输出见提交说明；
+- P3 由 GitHub Actions 的 Android job 执行并成功；本机没有 JDK/Android SDK，所以未伪造本地 Gradle 结果；
+- P4..P9 需要先把新固件烧到 ESP32-C3，并让至少一台主机处于活动且已连接。当前设备仍在
+  运行 2026-12-24 烧录的 0.10.0（无 `text_input`），USB 串口只剩 `COM6`/`COM8`；
+- USB 恢复后的步骤：`cd esp && pio run -e esp32c3 -t upload --upload-port COM3`，再用
+  App 键盘页的「远程文字输入」发 `Hello\n`，同时在活动主机记事本与 ESP 串口
+  （`[ctrl] text_input queued/done`）核对。

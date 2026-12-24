@@ -1879,11 +1879,12 @@ static void text_clear_all(void)
 static void text_abort(const char *reason)
 {
     bool active = wh_text_active(&g_text);
+    bool queued = s_text_q != NULL && uxQueueMessagesWaiting(s_text_q) > 0;
     uint16_t sent = wh_text_sent(&g_text);
     uint16_t total = wh_text_total(&g_text);
 
     text_clear_all();
-    if (active) {
+    if (active || queued) {
         text_emit_status("aborted", sent, total, reason);
     }
 }
