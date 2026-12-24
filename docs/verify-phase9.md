@@ -403,7 +403,7 @@ PASS linux desktop packaging verification (49 PASS / 0 FAIL)
 | 菜单打开时不刷新动态状态 | `AboutToShow` 返回 `ai`（空数组），扩展按规范只接受 `(b)` / `()`；`NewStatus` 还带了字符串参数 | `AboutToShow → true`（签名 `b`），`NewStatus` 无参 |
 | 菜单首行状态在菜单已构建后不再变化（用户复验：已连接却仍显示旧状态） | GNOME 的 `DBusMenu.Client._doLayoutUpdate()` 只对**新建**菜单项拉取 label；收到 `LayoutUpdated` 时只重读 `type/children-display`，已存在项的 label 不刷新（`_requestProperties` 仅在 `!newMenuItem` 分支调用） | 状态行文本变化时额外发送 dbusmenu 规范信号 **`ItemsPropertiesUpdated`**（item 5 的 `label/enabled/visible`）；实测重启后捕获 3 次 `ItemsPropertiesUpdated(5)`，携带 `状态：已连接 192.168.2.244:… · 明文 · 待配置`，随后继续更新为 ChaCha20/键盘+鼠标 |
 | 已配对后空闲时菜单仍显示「等待配对」（用户反馈：实际已配对） | 「等待配对」描述的是“还没配对”，但配对是一次性动作；ESP 断线重连的空隙里就显示成未配对，看起来像配对丢失 | 文案改为 **「已配对 · 等待连接」**（从未配对时「等待连接」）；`TargetStatus.paired` 由「复用了保存的 PSK / 显式给 key」或「本次至少一次 `AUTH_OK`」置位，`receiver` 在鉴权成功后调用 `set_paired(true)` |
-| 图标不是 BreezeKeys 品牌 | 旧图标是程序绘制“橙块+键盘”，与启动器 `design/logo/breezekeys-mark.png` 不一致 | `icon.rs` 内嵌该 PNG（`png` crate 解码、面积平均缩放、圆角遮罩、白环+橙/绿状态点），导出 16/22/24/32/48/64 六档 `IconPixmap`；`--dump-icons` 生成同像素的 `hicolor` 主题图标，`IconName` 在已安装时优先使用 |
+| 图标不是 BreezeKeys 品牌 | 旧图标是程序绘制“橙块+键盘”（`docs/assets/breezekeys-tray-icon-legacy-waiting-48.png`），与启动器 `design/logo/breezekeys-mark.png` 不一致 | `icon.rs` 内嵌该 PNG（`png` crate 解码、面积平均缩放、圆角遮罩、白环+橙/绿状态点），导出 16/22/24/32/48/64 六档 `IconPixmap`；`--dump-icons` 生成同像素的 `hicolor` 主题图标，`IconName` 在已安装时优先使用。前后对照（图标级）：`…-legacy-waiting-48.png` → `…-icon-waiting-48.png`，连接态 `…-legacy-connected-48.png` → `…-icon-connected-48.png` |
 
 实测证据（本机真实会话，ESP32-C3 同时在线）：
 
