@@ -757,7 +757,7 @@ class MockEspTransport : BleTransport {
                 }
                 val interval = args?.intOrNull("interval_ms") ?: 12
                 val total = text.length
-                emitResult(id, JSONObject().put("accepted", total).put("interval_ms", interval))
+                emitResult(id, data = JSONObject().put("accepted", total).put("interval_ms", interval))
                 textJob?.cancel()
                 emitEvent(
                     "text_status",
