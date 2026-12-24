@@ -26,6 +26,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests: `QuickSwitchLayoutTest` (6 cases); control unit tests 21/21;
   `:control:assembleRelease` succeeds. Details:
   [`docs/control-quick-switch.md`](docs/control-quick-switch.md).
+- Verified on **farmer-3** (Android 10 / EMUI 10): landscape open, both layouts,
+  in-card switch changes the active host (`活动 02 / 3`), back restores portrait
+  without recreating the BLE link. Screenshots:
+  `docs/assets/control-quick-switch-row.png`, `...-slide.png`.
 
 ## [0.9.0-rc.4] - 2026-12-23
 

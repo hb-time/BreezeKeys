@@ -29,6 +29,12 @@
 
 布局选择写入 `SharedPreferences`（`quick_switch` / `mode`），下次打开保持。
 
+![左右布局](assets/control-quick-switch-row.png)
+
+![单屏滑动](assets/control-quick-switch-slide.png)
+
+截图来自 `farmer-3` 演示模式（Studio-PC / Office-PC / Media-PC 为模拟主机）。
+
 ## 3. 切换路径
 
 面板不发明新的传输：点击卡片最终调用与首页/主机页相同的
@@ -81,18 +87,19 @@ cd android
   左右邻居与边界、单主机无邻居、槽位标签；
 - `:control:testDebugUnitTest` 21 项（15 项既有协议测试 + 6 项新布局测试）全部通过；
 - `:control:assembleRelease` R8 构建成功（约 4.24 MB），新路由/图标未被裁剪；
-- 真机 `farmer-3`（HUAWEI BKL-AL20，Android 10 / EMUI 10）安装 0.2.0：
-  入口按钮可见，面板强制横屏，单屏滑动/左右布局切换、卡片状态/活动高亮、指示器跳转
-  均正常；返回后恢复竖屏，BLE 控制链路不重建。
+- 真机 `farmer-3`（HUAWEI BKL-AL20，Android 10 / EMUI 10）安装最终 0.2.0（2026-12-24 09:43）：
+  首页/主机页入口可见，面板强制横屏；单屏滑动、左右布局、指示器跳转、活动高亮均正常；
+  在左右布局点击 Office-PC 的「切换到这里」后，ESP 主机状态变为 `活动 02 / 3`，返回首页
+  后活动主机同步为 Office-PC；返回键恢复竖屏（1080×2280），BLE 控制链路未重建。
+- 截图（演示模式，三台模拟主机）：
+  [`assets/control-quick-switch-row.png`](assets/control-quick-switch-row.png)、
+  [`assets/control-quick-switch-slide.png`](assets/control-quick-switch-slide.png)。
 
 ### 已知限制
 
 - 主机表上限仍是 ESP 的 8 个槽位；
 - Android 16 大屏设备可能忽略应用的方向请求（面板仍可用，只是不强制横屏）；
-- 贴边切换尚未实现，本版本只提供布局/相邻关系模型和横屏面板；
-- 本轮最终尺寸微调（左右布局按视口比例排两张卡）已在代码与 JVM 测试中通过，
-  但手机上最后一次安装被 EMUI 安装器卡住、随后无线调试断开，需重新开启无线调试后
-  再装一次确认像素效果。
+- 贴边切换尚未实现，本版本只提供布局/相邻关系模型和横屏面板。
 
 ## 7. 改动文件
 
