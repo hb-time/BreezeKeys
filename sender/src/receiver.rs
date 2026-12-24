@@ -965,6 +965,7 @@ async fn handle_connection_inner(
                     report[1] = 0;
                     injector.keyboard(&report);
                 }
+                shared.note_input();
             }
             msg::MOUSE_REPORT => {
                 if payload.len() != 7 {
@@ -976,6 +977,7 @@ async fn handle_connection_inner(
                     report.copy_from_slice(&payload);
                     injector.mouse(&report);
                 }
+                shared.note_input();
             }
             msg::PING => {
                 if payload.len() != 8 {

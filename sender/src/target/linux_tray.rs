@@ -53,6 +53,8 @@ const WATCHER_SERVICE: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 
 const MENU_ITEM_STATUS: i32 = 5;
+const MENU_ITEM_SWITCH_PREV: i32 = 7;
+const MENU_ITEM_SWITCH_NEXT: i32 = 8;
 const MENU_ITEM_SHOW_QR: i32 = 1;
 const MENU_ITEM_COPY_URI: i32 = 2;
 const MENU_ITEM_OPEN_LOG: i32 = 6;
@@ -328,6 +330,16 @@ fn menu_props(item_id: i32, status: &TargetStatus) -> MenuProps {
             props.insert("enabled".into(), oval(false));
             props.insert("visible".into(), oval(true));
         }
+        MENU_ITEM_SWITCH_PREV => {
+            props.insert("label".into(), oval("切换到上一台".to_string()));
+            props.insert("enabled".into(), oval(status.connected()));
+            props.insert("visible".into(), oval(true));
+        }
+        MENU_ITEM_SWITCH_NEXT => {
+            props.insert("label".into(), oval("切换到下一台".to_string()));
+            props.insert("enabled".into(), oval(status.connected()));
+            props.insert("visible".into(), oval(true));
+        }
         MENU_ITEM_SHOW_QR => {
             props.insert("label".into(), oval("显示配对二维码".to_string()));
             props.insert("enabled".into(), oval(true));
@@ -415,6 +427,8 @@ impl MenuIface {
         let status = self.shared.snapshot();
         let children: Vec<i32> = if parent_id != 0
             && parent_id != MENU_ITEM_STATUS
+            && parent_id != MENU_ITEM_SWITCH_PREV
+            && parent_id != MENU_ITEM_SWITCH_NEXT
             && parent_id != MENU_ITEM_SHOW_QR
             && parent_id != MENU_ITEM_COPY_URI
             && parent_id != MENU_ITEM_OPEN_LOG
@@ -425,6 +439,8 @@ impl MenuIface {
         } else if parent_id == 0 {
             vec![
                 MENU_ITEM_STATUS,
+                MENU_ITEM_SWITCH_PREV,
+                MENU_ITEM_SWITCH_NEXT,
                 MENU_ITEM_SHOW_QR,
                 MENU_ITEM_COPY_URI,
                 MENU_ITEM_OPEN_LOG,
@@ -496,6 +512,12 @@ impl MenuIface {
             return;
         }
         match id {
+            MENU_ITEM_SWITCH_PREV => {
+                self.shared.request_host_switch(-1, true);
+            }
+            MENU_ITEM_SWITCH_NEXT => {
+                self.shared.request_host_switch(1, true);
+            }
             MENU_ITEM_SHOW_QR => open_qr(&self.shared),
             MENU_ITEM_COPY_URI => copy_uri(&self.shared),
             MENU_ITEM_OPEN_LOG => open_log(&self.shared),
@@ -991,6 +1013,8 @@ mod tests {
             ids,
             vec![
                 MENU_ITEM_STATUS,
+                MENU_ITEM_SWITCH_PREV,
+                MENU_ITEM_SWITCH_NEXT,
                 MENU_ITEM_SHOW_QR,
                 MENU_ITEM_COPY_URI,
                 MENU_ITEM_OPEN_LOG,

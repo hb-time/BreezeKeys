@@ -21,7 +21,7 @@ versions:
 |---|---|---|
 | Android bridge app | 0.6.1 (`USER_SERVICE_VERSION=6`) | `android/app/build.gradle.kts` |
 | Android control terminal | 0.2.0 | `android/control/build.gradle.kts` |
-| Rust host / desktop target | 0.4.0 | `sender/Cargo.toml` |
+| Rust host / desktop target | 0.5.0 | `sender/Cargo.toml` |
 | ESP32-C3 firmware | 0.10.0 (A/B OTA + Ed25519 manifest) | `esp/platformio.ini` |
 | Repository / product brand | BreezeKeys | `README.md`, `LICENSE` |
 

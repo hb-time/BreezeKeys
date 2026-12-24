@@ -86,6 +86,7 @@ if(WIFI_HID_BUILD_TOOLS)
         ${WH_CORE_DIR}/wh_disc.c
         ${WH_CORE_DIR}/wh_kbd.c
         ${WH_CORE_DIR}/wh_link.c
+        ${WH_CORE_DIR}/wh_switch.c
         ${WH_CORE_DIR}/wh_client.c
         ${WH_CORE_DIR}/wh_ed25519.c
         ${WH_CORE_DIR}/wh_ota.c

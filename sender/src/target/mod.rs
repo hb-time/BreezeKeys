@@ -6,16 +6,21 @@
 //! and go; the platform UI implements [`TargetUi`] and renders the current
 //! status in the system tray.
 
+pub mod edge;
 pub mod icon;
 pub mod qr;
+pub mod switch_intent;
 
 #[cfg(target_os = "linux")]
 pub mod linux_tray;
 #[cfg(windows)]
 pub mod win_tray;
 
+use std::net::UdpSocket;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
@@ -178,6 +183,11 @@ pub struct TargetShared {
     /// `false` -> running, `true` -> shutdown requested. A watch channel lets
     /// both the receiver loop and the tray loop observe the same request.
     shutdown: watch::Sender<bool>,
+    /// Monotonic epoch and the last injected report time (edge-switch guard).
+    switch_epoch: Instant,
+    last_input_ms: AtomicU64,
+    /// At most one target->ESP switch intent per 800 ms.
+    switch_cooldown: Mutex<Option<Instant>>,
 }
 
 impl TargetShared {
@@ -186,6 +196,9 @@ impl TargetShared {
             status: Mutex::new(status),
             ui: Mutex::new(None),
             shutdown: watch::channel(false).0,
+            switch_epoch: Instant::now(),
+            last_input_ms: AtomicU64::new(0),
+            switch_cooldown: Mutex::new(None),
         })
     }
 
@@ -220,6 +233,106 @@ impl TargetShared {
         if let Some(ui) = ui {
             ui.refresh(&self.snapshot());
         }
+    }
+
+    /// Marks that the ESP's input just reached this target. Edge switching only
+    /// fires for a cursor moved through the bridge (a local mouse sitting idle
+    /// must not switch hosts).
+    pub fn note_input(&self) {
+        let ms = self.switch_epoch.elapsed().as_millis() as u64;
+        self.last_input_ms.store(ms.max(1), Ordering::Relaxed);
+    }
+
+    /// Sends a signed "switch to the left/right neighbour" intent to every
+    /// connected client peer (the ESP controller listens on UDP 37653; other
+    /// clients ignore the datagram). `manual` is true for tray menu actions and
+    /// skips the recent-input guard. Returns true when at least one datagram
+    /// was sent.
+    pub fn request_host_switch(&self, delta: i8, manual: bool) -> bool {
+        if delta != 1 && delta != -1 {
+            return false;
+        }
+        let now = Instant::now();
+        {
+            let mut guard = match self.switch_cooldown.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if let Some(last) = *guard {
+                if now.duration_since(last) < Duration::from_millis(800) {
+                    println!("[pc] host-switch ignored (cooldown)");
+                    return false;
+                }
+            }
+            *guard = Some(now);
+        }
+        if !manual {
+            let last = self.last_input_ms.load(Ordering::Relaxed);
+            let elapsed = self.switch_epoch.elapsed().as_millis() as u64;
+            if last == 0 || elapsed.saturating_sub(last) > 1500 {
+                println!("[pc] host-switch ignored (no recent ESP input)");
+                return false;
+            }
+        }
+        let (psk, peers) = {
+            let st = match self.status.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            let mut peers: Vec<String> = Vec::new();
+            for s in &st.sessions {
+                if let Some(ip) = switch_intent::peer_ip(&s.peer) {
+                    if !peers.iter().any(|p| p == ip) {
+                        peers.push(ip.to_string());
+                    }
+                }
+            }
+            (st.psk, peers)
+        };
+        if peers.is_empty() {
+            println!("[pc] host-switch ignored (no connected client); pair the ESP first");
+            return false;
+        }
+        let ts_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let dgram = match switch_intent::build(&psk, ts_ms, delta) {
+            Some(d) => d,
+            None => return false,
+        };
+        let socket = match UdpSocket::bind("0.0.0.0:0") {
+            Ok(s) => s,
+            Err(e) => {
+                println!("[pc] host-switch socket failed: {e}");
+                return false;
+            }
+        };
+        let mut sent = false;
+        for ip in peers {
+            let target = format!("{ip}:{}", switch_intent::PORT);
+            match socket.send_to(&dgram, &target) {
+                Ok(_) => {
+                    sent = true;
+                    println!(
+                        "[pc] host-switch {} -> {target} ({})",
+                        if delta > 0 { "next" } else { "previous" },
+                        if manual { "tray" } else { "edge" }
+                    );
+                }
+                Err(e) => println!("[pc] host-switch to {target} failed: {e}"),
+            }
+        }
+        if sent {
+            self.mutate(|st| {
+                st.last_event = format!(
+                    "已请求切换到{}（{}）",
+                    if delta > 0 { "下一台" } else { "上一台" },
+                    if manual { "托盘" } else { "贴边" }
+                );
+            });
+        }
+        sent
     }
 
     pub fn request_shutdown(&self) {

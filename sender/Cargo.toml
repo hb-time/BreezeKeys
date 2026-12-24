@@ -1,6 +1,6 @@
 [package]
 name = "wifihid-sender"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "BreezeKeys Host Sender: low-latency LAN keyboard/mouse bridge for the Shizuku UserService"
 license = "MIT"
