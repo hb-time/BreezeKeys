@@ -34,9 +34,9 @@
 容量（实际构建，2026-12-24）：
 
 ```
-firmware.bin = 1,559,632 B
+firmware.bin = 1,560,224 B
 slot         = 1,835,008 B   -> 85.0%
-headroom     =   275,376 B   -> 15.0%
+headroom     =   274,784 B   -> 15.0%
 ```
 
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`、`CONFIG_APP_ROLLBACK_ENABLE=y`、
@@ -179,7 +179,7 @@ python3 tools/ota/verify_manifest.py \
 PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 ```
 
-仓库内默认公钥 `0b765ce8…` 仅用于开发/CI，**发布构建必须覆盖**；`ota.yml`
+仓库内默认公钥 `b40209e5…` 仅用于开发/CI，**发布构建必须覆盖**；`ota.yml`
 在没有 `OTA_SIGNING_KEY_B64` / `OTA_PUBKEY_HEX` secrets 时直接失败。私钥不入库、
 不进日志；CI 的普通流水线使用一次性临时密钥，只证明签名流程，产物标记为 CI、不可
 用于设备。
@@ -219,7 +219,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 
 | # | 项目 | 结果 | 证据 |
 |---|---|---|---|
-| A | 固件构建（含 OTA/Ed25519/TLS/coredump） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,559,632 B，RAM 21.6%，Flash 85.0% |
+| A | 固件构建（含 OTA/Ed25519/TLS/coredump） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,560,224 B，RAM 21.6%，Flash 85.0% |
 | B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 85.0% (headroom 275376 B)`；sdkconfig `ROLLBACK=y` |
 | C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略） | **PASS** | `wh_core_tests`：**262 checks / 0 failures** |
 | D | 清单生成 + Ed25519 签名 + 自校验 | **PASS** | `build_manifest.py` 输出 `signature OK`（Python cryptography 复核） |
@@ -235,7 +235,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | 6 | 连续多版本升级，堆/栈/NVS | **PASS** | 0.10.0→0.11.0→0.12.0→0.13.0，槽位交替；`mem` 显示 free 30–44 KB、min 22–36 KB、largest 14–26 KB；NVS 3 主机/13 bond 未丢 |
 | 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **部分 PASS** | `use 1`（192.168.2.204）→加密/RTT→`use 2`（192.168.2.205）切回；键盘多轮 OTA 后自动重连（`recovered=1`）；物理休眠→按键唤醒需人工按键，未做 |
 | 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
-| I | App/GATT 触发的 OTA | **BLOCKED（部分验证）** | 真机重复确认：GATT `ota_start` 先回 `result ok`，主循环执行 `releasing BLE ... BLE released: free=104840 largest=29696`，再 `delayed start -> ESP_OK` 并进入 `upgrading`，堆从 ~40 KB 升到 ~123 KB、连续块 ~28–30 KB。随后从公网 HTTPS 下载失败（Cloudflare quick tunnel 报 `errno=EAGAIN`，raw.githubusercontent/jsDelivr 在设备网络触发 `HTTP_CLIENT: Connection failed`；本地测试 CA 构建在 `mbedtls_ssl_setup` 失败），无法在本环境完成一次完整 GATT 下载。未标记 PASS。设计上 App 会在下载窗口断开，重启后自动重连并读取持久化结果；下载窗口内的实时 `bytes/percent` 只在断开前可见。 |
+| I | App/GATT 触发的 OTA | **PASS** | 真机 GATT `ota_start`：先回 `result ok`，主循环 `releasing BLE ... BLE released: free=104840 largest=29696`，`delayed start -> ESP_OK` → `upgrading`。设备随后从 `https://pm.robotli.cn/ota/` 完整拉取（nginx access log，源 IP 设备侧，`User-Agent: ESP32 HTTP Client/1.0`）：`manifest.json 200 377`、`manifest.json.sig 200 89`、`firmware.bin 200 1560240`；重启后真实运行 **0.16.0 / slot ota_1**，再 `ota clear` + 重启仍停 0.16.0（说明首次启动已被 bootloader 接受，未回滚）。控制端 BLE 在下载窗口主动断开后设备继续完成升级；重连后可从 `get_state/ota_status` 读取真实版本与结果。下载窗口内实时 `bytes/percent` 仅在断开前可见（C3 内存决定的取舍，已在 §4/§8 声明）。 |
 
 ### 9.1 拿到测试板后的执行顺序
 

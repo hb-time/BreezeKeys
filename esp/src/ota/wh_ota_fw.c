@@ -43,7 +43,7 @@
  */
 #ifndef WH_OTA_PUBKEY_HEX
 #define WH_OTA_PUBKEY_HEX \
-    "0b765ce8a8ce45d4b66e52d6edcd9415c88ff36fe7d0d585311ff2f564f219fd"
+    "b40209e5c7f0efa0ac89a834be0fe41d0309786714d22f6a273b7f039639a7a3"
 #endif
 
 #define TAG "wh-ota"
