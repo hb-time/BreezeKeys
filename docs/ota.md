@@ -231,9 +231,9 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | 2 | 下载中断网/超时，旧固件仍可启动 | **PASS** | 下载中切断 Cloudflare tunnel：attempt 1 read failed、attempt 2/3、最终 `HTTP 530`；设备仍为 0.12.0（`slot ota_0`），未切槽 |
 | 3 | 拒绝损坏/截断/错误芯片/超尺寸/坏签名 | **PASS** | 坏签名：`check_failed · manifest Ed25519 signature verification failed`；错误芯片/超尺寸（2,000,000 B）均 `FAILED` 且无下载；断网截断见第 2 项 |
 | 4 | 新固件首次启动故意失败 → 回滚到 A | **PASS** | 0.12.0 测试镜像 `self-test FAILED: forced self-test failure` → 重启回 0.11.0（`slot ota_1`，状态 `ROLLED_BACK`），NVS 保留 |
-| 5 | 下载/写入/首次启动各阶段断电恢复 | **部分 PASS** | 下载中执行 `reboot` 模拟断电：重启后仍为 0.12.0、状态 `FAILED`；写入中/首次启动瞬间断电尚未做 |
+| 5 | 下载/写入/首次启动各阶段断电恢复 | **部分 PASS（复位模拟）** | 下载中 `reboot`：旧 0.12.0 保持；写入阶段在 nginx 传输到 48,867 B 时硬复位（访问日志 `firmware.bin 200 48867`）：旧 0.10.0 保持、`FAILED`；首次启动在 `Loaded app ... 0x1e0000` 后立即复位：新 0.16.0 重新进入待验证并再次通过自检。均为 `esp_restart`/硬复位模拟，非物理拔电；真实拔电仍 BLOCKED。 |
 | 6 | 连续多版本升级，堆/栈/NVS | **PASS** | 0.10.0→0.11.0→0.12.0→0.13.0，槽位交替；`mem` 显示 free 30–44 KB、min 22–36 KB、largest 14–26 KB；NVS 3 主机/13 bond 未丢 |
-| 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **部分 PASS** | `use 1`（192.168.2.204）→加密/RTT→`use 2`（192.168.2.205）切回；键盘多轮 OTA 后自动重连（`recovered=1`）；物理休眠→按键唤醒需人工按键，未做 |
+| 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **PASS** | 多轮 OTA 后键盘休眠：自动恢复扫描到 `B.O.W`（bond 地址省略，RSSI -44）→ `kbd_connect` → `HID open`，`keyboard=connected`；`use 1` → `use 2` 切回（两台已配对主机），均 ChaCha20+RTT；长时间连接贯穿多轮 OTA 未出现卡键/掉线。 |
 | 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
 | I | App/GATT 触发的 OTA | **PASS** | 真机 GATT `ota_start`：先回 `result ok`，主循环 `releasing BLE ... BLE released: free=104840 largest=29696`，`delayed start -> ESP_OK` → `upgrading`。设备随后从 `https://pm.robotli.cn/ota/` 完整拉取（nginx access log，源 IP 设备侧，`User-Agent: ESP32 HTTP Client/1.0`）：`manifest.json 200 377`、`manifest.json.sig 200 89`、`firmware.bin 200 1560240`；重启后真实运行 **0.16.0 / slot ota_1**，再 `ota clear` + 重启仍停 0.16.0（说明首次启动已被 bootloader 接受，未回滚）。控制端 BLE 在下载窗口主动断开后设备继续完成升级；重连后可从 `get_state/ota_status` 读取真实版本与结果。下载窗口内实时 `bytes/percent` 仅在断开前可见（C3 内存决定的取舍，已在 §4/§8 声明）。 |
 
