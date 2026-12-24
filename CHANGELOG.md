@@ -34,6 +34,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in-card switch changes the active host (`活动 02 / 3`), back restores portrait
   without recreating the BLE link. Screenshots:
   `docs/assets/control-quick-switch-row.png`, `...-slide.png`.
+- **PC target → ESP host switching (edge intent), target 0.5.0.** Windows detects
+  the cursor at the virtual-desktop left/right edge and sends a 44-byte
+  HMAC-SHA256-signed UDP datagram (port 37653); the ESP accepts it only from the
+  active paired host, checks the timestamp/rate, releases held keys and switches
+  to the nearest online neighbour. Tray menu items (`切换到上一台/下一台`) on
+  Windows and Linux; `--no-edge-switch` disables the watcher. No Wire Protocol
+  change, so old phones/ESP builds are unaffected. Details:
+  [`docs/target-to-esp.md`](docs/target-to-esp.md).
 
 ## [0.9.0-rc.4] - 2026-12-23
 

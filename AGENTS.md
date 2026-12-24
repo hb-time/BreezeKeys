@@ -37,6 +37,9 @@ those documents.
   `esp/src/core/wh_link.c`; `wh_esp_main.c` only performs the scans/opens it
   asks for. Never add a second reconnect loop and never `esp_restart()` from a
   connect/open timeout (a sleeping keyboard must not cause a reboot loop).
+- PC-target → ESP host switching is a signed **UDP 37653** intent
+  (`wh_switch.c` / `switch_intent.rs`), never a new Wire Protocol frame; the ESP
+  applies it only from the active paired host after HMAC/timestamp/rate checks.
 - Desktop pointer input is coalesced/smoothed at 125 Hz; keyboard typematic
   repeat is 500 ms delay / 33 ms interval.
 - Windows tray/QR code is plain Win32 + GDI (no GUI framework); Linux tray is

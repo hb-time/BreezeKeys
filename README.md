@@ -143,7 +143,7 @@ udev 规则；`postinst` 会重新加载 udev 并把执行 `sudo apt` 的用户�
 ```bash
 bash packaging/linux/build-deb.sh                    # 产物：dist/breezekeys-target_<ver>_<arch>.deb
 bash packaging/linux/build-deb.sh --version v0.9.0-rc.3   # 版本号会规范成 0.9.0~rc.3
-sudo apt install ./dist/breezekeys-target_0.4.0_amd64.deb
+sudo apt install ./dist/breezekeys-target_0.5.0_amd64.deb
 # 加入 input 组后需重新登录（或在终端里 newgrp input）才能创建设备
 # 卸载：sudo apt remove breezekeys-target（--purge 会连 /etc 下的 udev 规则一起删）
 ```
@@ -237,6 +237,11 @@ cargo run -- --uri "wifihid://192.0.2.10:37650/?psk=<64hex>&bus=virtual&enc=1" c
 - Linux：左键显示二维码（终端 + `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg` + `xdg-open`）；中键复制 URI；菜单退出。
 - 首次启动自动生成 `pc_target.psk`（32 字节）并持久化；删除该文件即轮换 PSK（已配对设备需重新配对）。
 - 再次启动不会起第二个服务，而是让已运行实例打开配对二维码。
+- **贴边切换主机（0.2.0 目标）**：Windows 目标端默认开启——把光标移到虚拟桌面左/右边缘，
+  PC 会向 ESP 发送一个 HMAC 签名的 UDP 切换意图（端口 37653），ESP 自动切到相邻在线主机，
+  不需要手机 App；托盘菜单也有「切换到上一台 / 下一台」。`--no-edge-switch` 可关闭。
+  Linux 暂无全局光标检测，只提供托盘菜单项。细节与安全模型：
+  [`docs/target-to-esp.md`](docs/target-to-esp.md)。
 
 ### 3. ESP32-C3 BLE 键盘 → PC / 手机
 
@@ -364,6 +369,7 @@ BreezeKeys/
 | [`docs/protocol-v1.md`](docs/protocol-v1.md) | Wire Protocol v1、会话状态机、超时、安全模型 |
 | [`docs/control-gatt.md`](docs/control-gatt.md) | `wifihid-ctrl` GATT 控制协议 v1 |
 | [`docs/control-quick-switch.md`](docs/control-quick-switch.md) | 控制终端横屏快速切换面板（布局/相邻模型/贴边扩展点） |
+| [`docs/target-to-esp.md`](docs/target-to-esp.md) | PC 目标 → ESP 贴边切换意图（UDP 37653、HMAC、限速与重放） |
 | [`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md) | BLE 键盘休眠自动恢复：根因、状态机、日志与验收清单 |
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |

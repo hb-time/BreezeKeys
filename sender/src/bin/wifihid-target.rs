@@ -98,6 +98,7 @@ Usage: wifihid-target [options]
   --console           Linux only: log to the terminal instead of the file
   --no-smooth         disable pointer motion smoothing
   --no-inject         validate/count reports without injecting them
+  --no-edge-switch    disable screen-edge host switching (Windows)
                       (no /dev/uinput; for packaging tests, CI and diagnosis)
   --dump-icons <dir>  write the hicolor theme icons (16..256 px, waiting and
                       connected) under <dir> and exit; used by install.sh and
@@ -122,6 +123,7 @@ struct Options {
     psk_file: Option<PathBuf>,
     no_smooth: bool,
     no_inject: bool,
+    no_edge_switch: bool,
     dump_icons: Option<PathBuf>,
     /// Linux-only single-instance namespace; parsed on Windows too so the
     /// shared argument parser stays identical, but never read there.
@@ -154,11 +156,12 @@ fn parse_args() -> Result<Options> {
             "--log-file" => opts.log_file = Some(PathBuf::from(value("--log-file")?)),
             "--no-smooth" => opts.no_smooth = true,
             "--no-inject" => opts.no_inject = true,
+            "--no-edge-switch" => opts.no_edge_switch = true,
             "--dump-icons" => opts.dump_icons = Some(PathBuf::from(value("--dump-icons")?)),
             "--instance" => opts.instance = Some(value("--instance")?),
             "--console" => opts.console = true,
             other => bail!(
-                "unknown argument: {other} (supported: --port, --name, --psk-hex, --psk-file, --state-dir, --log-file, --console, --no-smooth, --no-inject, --dump-icons, --instance)"
+                "unknown argument: {other} (supported: --port, --name, --psk-hex, --psk-file, --state-dir, --log-file, --console, --no-smooth, --no-inject, --no-edge-switch, --dump-icons, --instance)"
             ),
         }
     }
@@ -649,6 +652,12 @@ fn run_app(opts: Options, activation: Activation) -> Result<()> {
                 );
             }
         }
+    }
+
+    if opts.no_edge_switch {
+        println!("[edge] screen-edge switching disabled by --no-edge-switch");
+    } else {
+        target::edge::spawn(Arc::clone(&shared));
     }
 
     #[cfg(target_os = "linux")]

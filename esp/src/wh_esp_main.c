@@ -72,6 +72,7 @@
 #include "wh_disc.h"
 #include "wh_kbd.h"
 #include "wh_link.h"
+#include "wh_switch.h"
 
 #include "esp_hid_gap.h"
 
@@ -419,6 +420,13 @@ static volatile bool g_bt_conn_bda_valid;
 
 /* Single BLE link supervisor: every (re)connect decision lives in wh_link.c. */
 static wh_link_t g_bt_link;
+
+/* Target -> ESP host-switch intents (UDP side channel, see wh_switch.h). */
+static int g_switch_fd = -1;
+static uint64_t g_switch_last_ts[WH_MAX_HOSTS];
+static uint64_t g_switch_last_rx_ms;
+static uint32_t g_switch_accepted;
+static uint32_t g_switch_rejected;
 
 typedef enum {
     BT_SCAN_USER = 0,  /* control app / serial "bt scan": results only */
@@ -1411,6 +1419,151 @@ static void bt_link_poll(uint64_t now)
                "radio so far)\n",
                (unsigned)g_bt_link.scan_windows, (unsigned)WH_LINK_SCAN_SECONDS,
                (unsigned)g_bt_link.backoff_ms, (unsigned long long)g_bt_link.scan_radio_ms);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Target -> ESP host-switch intent (UDP 37653, HMAC'd with the host PSK)    */
+/* ------------------------------------------------------------------------- */
+
+static void edge_switch_init(void)
+{
+    struct sockaddr_in addr;
+    int fd;
+    int one = 1;
+
+    if (g_switch_fd >= 0) {
+        return;
+    }
+    fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        printf("[edge] switch intent socket() failed: %s\n", strerror(errno));
+        return;
+    }
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(WH_SWITCH_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        printf("[edge] switch intent bind UDP %u failed: %s\n", WH_SWITCH_PORT, strerror(errno));
+        close(fd);
+        return;
+    }
+    (void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    g_switch_fd = fd;
+    printf("[edge] PC->ESP host-switch intents listening on UDP %u (HMAC-SHA256)\n",
+           WH_SWITCH_PORT);
+}
+
+static int edge_host_by_ip(uint32_t addr_be)
+{
+    for (int i = 0; i < WH_MAX_HOSTS; i++) {
+        const wh_host_entry *e = &g_hosts.hosts[i];
+        struct in_addr in;
+
+        if (!e->used || !e->psk_set || e->ip[0] == '\0') {
+            continue;
+        }
+        if (inet_pton(AF_INET, e->ip, &in) == 1 && in.s_addr == addr_be) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void edge_switch_host(int from, int8_t delta, uint64_t now)
+{
+    int target = -1;
+    char src[20];
+
+    for (int i = from + delta; i >= 0 && i < WH_MAX_HOSTS; i += delta) {
+        if (g_hosts.hosts[i].used && g_hosts.hosts[i].psk_set && g_conns[i].connected) {
+            target = i;
+            break;
+        }
+    }
+    if (target < 0) {
+        printf("[edge] no online host %s of [%d]; staying on [%d]\n",
+               delta > 0 ? "after" : "before", from, from);
+        return;
+    }
+    snprintf(src, sizeof(src), "%s", g_hosts.hosts[from].ip);
+    /* Release any held key/button on the old target before moving input. */
+    release_active_inputs();
+    if (wh_hosts_use(&g_hosts, target) != 0) {
+        printf("[edge] switch to [%d] rejected by host table\n", target);
+        return;
+    }
+    save_hosts();
+    g_switch_accepted++;
+    printf("[edge] PC target %s requested %s -> active host [%d] %s at uptime=%llu ms\n",
+           src, delta > 0 ? "next" : "previous", target, g_hosts.hosts[target].name,
+           (unsigned long long)now);
+}
+
+static void edge_switch_poll(uint64_t now)
+{
+    uint8_t buf[WH_SWITCH_DGRAM_LEN];
+    struct sockaddr_in from;
+
+    if (g_switch_fd < 0) {
+        return;
+    }
+    for (;;) {
+        struct pollfd pfd;
+        socklen_t fl = sizeof(from);
+        ssize_t n;
+
+        pfd.fd = g_switch_fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        if (poll(&pfd, 1, 0) <= 0) {
+            return;
+        }
+        memset(&from, 0, sizeof(from));
+        n = recvfrom(g_switch_fd, buf, sizeof(buf), MSG_DONTWAIT,
+                     (struct sockaddr *)&from, &fl);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return;
+            }
+            return;
+        }
+        if (n != (ssize_t)WH_SWITCH_DGRAM_LEN) {
+            g_switch_rejected++;
+            continue;
+        }
+        {
+            int idx = edge_host_by_ip(from.sin_addr.s_addr);
+            uint64_t ts = 0;
+            int8_t delta = 0;
+            char ip[20];
+
+            inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
+            /* Only the currently active, connected target may move input. */
+            if (idx < 0 || idx != g_hosts.active || !g_conns[idx].connected) {
+                g_switch_rejected++;
+                continue;
+            }
+            if (wh_switch_verify(buf, (size_t)n, g_hosts.hosts[idx].psk, &ts, &delta) != 0) {
+                g_switch_rejected++;
+                printf("[edge] rejected intent from %s (authentication failed)\n", ip);
+                continue;
+            }
+            if (ts <= g_switch_last_ts[idx]) {
+                g_switch_rejected++;
+                printf("[edge] rejected replayed intent from %s\n", ip);
+                continue;
+            }
+            if (g_switch_last_rx_ms != 0 && now - g_switch_last_rx_ms < WH_SWITCH_RATE_MS) {
+                g_switch_rejected++;
+                continue;
+            }
+            g_switch_last_ts[idx] = ts;
+            g_switch_last_rx_ms = now;
+            edge_switch_host(idx, delta, now);
+        }
     }
 }
 
@@ -3207,6 +3360,9 @@ static void print_status(void)
     printf("[status] dropped_inputs=%u reconnects=%u led=0x%02x bt_input_reports=%lu\n",
            (unsigned)g_dropped_keys, (unsigned)g_reconnects, (unsigned)g_last_led,
            (unsigned long)g_bt_frames);
+    printf("[status] pc->esp switch intents: accepted=%u rejected=%u (udp %u)%s\n",
+           (unsigned)g_switch_accepted, (unsigned)g_switch_rejected, WH_SWITCH_PORT,
+           g_switch_fd < 0 ? " listener disabled" : "");
 }
 
 static void print_help(void)
@@ -3655,6 +3811,7 @@ void app_main(void)
     }
 
     wifi_init_once();
+    edge_switch_init();
     if (have_creds) {
         printf("[wifi] connecting to \"%s\"...\n", ssid);
         if (wifi_apply(ssid, pass) != ESP_OK) {
@@ -3784,6 +3941,7 @@ void app_main(void)
         bt_link_poll(now);
         bt_conn_tune(now);
         session_tick(now);
+        edge_switch_poll(now);
         vTaskDelay(1);
     }
 }

@@ -21,6 +21,7 @@
 #include "wh_disc.h"
 #include "wh_kbd.h"
 #include "wh_link.h"
+#include "wh_switch.h"
 #include "wh_proto.h"
 
 static int g_checks = 0;
@@ -914,6 +915,57 @@ static void test_link_manual_connect_ticket(void)
     CHECK(l.recovered == 0, "manual connect is not counted as recovery");
 }
 
+
+static void test_switch_intent(void)
+{
+    uint8_t psk[32];
+    uint8_t dgram[WH_SWITCH_DGRAM_LEN];
+    uint8_t copy[WH_SWITCH_DGRAM_LEN];
+    uint8_t bad_psk[32];
+    uint64_t ts = 0;
+    int8_t delta = 0;
+    char hex[65];
+
+    for (int i = 0; i < 32; i++) {
+        psk[i] = (uint8_t)i;
+        bad_psk[i] = (uint8_t)i;
+    }
+    bad_psk[0] ^= 0x01;
+
+    CHECK(wh_switch_build(1700000000123ull, 1, psk, dgram) == WH_SWITCH_DGRAM_LEN,
+          "intent datagram is 44 bytes");
+    wh_hex_encode(dgram + WH_SWITCH_HEADER_LEN, 32, hex);
+    CHECK(strcmp(hex, "356d9eb5f798eaa7ca57cc350ad03cf6c5b2ccb9b49cb91170a3fc51f4764403") == 0,
+          "intent HMAC matches the shared Rust/C test vector");
+    CHECK(wh_switch_verify(dgram, sizeof(dgram), psk, &ts, &delta) == 0, "valid intent verifies");
+    CHECK(ts == 1700000000123ull && delta == 1, "timestamp/delta roundtrip");
+    CHECK(wh_switch_build(1700000000123ull, -1, psk, dgram) == WH_SWITCH_DGRAM_LEN,
+          "previous-host intent builds");
+    CHECK(wh_switch_verify(dgram, sizeof(dgram), psk, &ts, &delta) == 0, "previous intent verifies");
+    CHECK(delta == -1, "previous delta is -1");
+
+    CHECK(wh_switch_build(1700000000123ull, 0, psk, dgram) == 0, "delta 0 is rejected");
+    CHECK(wh_switch_build(1700000000123ull, 2, psk, dgram) == 0, "delta 2 is rejected");
+
+    memcpy(copy, dgram, sizeof(copy));
+    CHECK(wh_switch_verify(copy, sizeof(copy), bad_psk, &ts, &delta) != 0,
+          "wrong PSK rejected");
+
+    memcpy(copy, dgram, sizeof(copy));
+    copy[3] = 0x01; /* flip -1 -> +1 without recomputing the HMAC */
+    CHECK(wh_switch_verify(copy, sizeof(copy), psk, &ts, &delta) != 0,
+          "tampered delta rejected");
+    memcpy(copy, dgram, sizeof(copy));
+    copy[4] ^= 0x01;
+    CHECK(wh_switch_verify(copy, sizeof(copy), psk, &ts, &delta) != 0,
+          "tampered timestamp rejected");
+    memcpy(copy, dgram, sizeof(copy));
+    copy[0] = 0x00;
+    CHECK(wh_switch_verify(copy, sizeof(copy), psk, &ts, &delta) != 0, "bad magic rejected");
+    CHECK(wh_switch_verify(dgram, sizeof(dgram) - 1, psk, &ts, &delta) != 0,
+          "short datagram rejected");
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -931,6 +983,7 @@ int main(void)
     test_link_disconnect_and_user_cancel();
     test_link_identity_and_wedge_guards();
     test_link_manual_connect_ticket();
+    test_switch_intent();
     printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
     if (g_failures == 0) {
         printf("[wh_core_tests] PASS: %d checks\n", g_checks);
