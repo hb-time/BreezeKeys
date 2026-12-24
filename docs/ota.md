@@ -235,7 +235,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | 6 | 连续多版本升级，堆/栈/NVS | **PASS** | 0.10.0→0.11.0→0.12.0→0.13.0，槽位交替；`mem` 显示 free 30–44 KB、min 22–36 KB、largest 14–26 KB；NVS 3 主机/13 bond 未丢 |
 | 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **部分 PASS** | `use 1`（192.168.2.204）→加密/RTT→`use 2`（192.168.2.205）切回；键盘多轮 OTA 后自动重连（`recovered=1`）；物理休眠→按键唤醒需人工按键，未做 |
 | 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
-| I | App/GATT 触发的 OTA | **BLOCKED（部分验证）** | 真机 GATT `ota_start` 已确认：先回 `result ok`，主循环随后 `releasing BLE ... BLE released: free=104840 largest=29696`，再 `delayed start -> ESP_OK` 并进入 `upgrading`；TLS 输入缓冲提到 16 KB 后需要一次完整下载复测，但测试板 USB 从总线消失（`/dev/ttyACM0` 不存在），无法继续。未标记 PASS。设计上 App 会在下载窗口断开，重启后自动重连并读取持久化结果；下载窗口内的实时 `bytes/percent` 事件只在断开前可见。 |
+| I | App/GATT 触发的 OTA | **BLOCKED（部分验证）** | 真机重复确认：GATT `ota_start` 先回 `result ok`，主循环执行 `releasing BLE ... BLE released: free=104840 largest=29696`，再 `delayed start -> ESP_OK` 并进入 `upgrading`，堆从 ~40 KB 升到 ~123 KB、连续块 ~28–30 KB。随后从公网 HTTPS 下载失败（Cloudflare quick tunnel 报 `errno=EAGAIN`，raw.githubusercontent/jsDelivr 在设备网络触发 `HTTP_CLIENT: Connection failed`；本地测试 CA 构建在 `mbedtls_ssl_setup` 失败），无法在本环境完成一次完整 GATT 下载。未标记 PASS。设计上 App 会在下载窗口断开，重启后自动重连并读取持久化结果；下载窗口内的实时 `bytes/percent` 只在断开前可见。 |
 
 ### 9.1 拿到测试板后的执行顺序
 
