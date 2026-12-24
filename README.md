@@ -155,7 +155,7 @@ sudo apt install ./dist/breezekeys-target_0.4.0_amd64.deb
 左键单击打开菜单（GNOME 需等双击超时，双击=显示二维码；KDE 单击=显示二维码），中键 = 复制 URI。
 托盘图标使用 `design/logo/breezekeys-mark.png` 原图 + 右下角状态点（橙=等待连接，绿=已连接），
 安装包同时写入 16/22/24/32/48/64/128/256 px 的 `hicolor` 主题图标。
-没有会话总线/托盘宿主时不再退出：打印 WARN、配对 URI 与终端二维码后继续监听；`--instance <name>`
+没有会话总线/托盘宿主时不再退出：日志只打印 WARN、配对端点与提示（不写 URI/PSK），`--console` 时在终端打印配对 URI 与二维码；`--instance <name>`
 可并排跑一个隔离实例（调试/测试），`--dump-icons <hicolor>` 可手工重建主题图标。
 
 首次启动若日志/对话框提示 `Linux input backend /dev/uinput is not usable`，说明 udev 规则或 `input` 组还没生效（无 TTY 时安装脚本会跳过 sudo 步骤）。手动补齐后重新登录即可：

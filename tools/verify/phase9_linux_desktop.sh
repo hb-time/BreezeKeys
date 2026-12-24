@@ -415,12 +415,44 @@ if grep -Fq '[target] WARN: system tray unavailable' "$DEG_LOG"; then
 else
     bad "no session bus: degradation WARN missing"
 fi
-if grep -Fq '[target] pairing URI (no tray):' "$DEG_LOG"; then
-    ok "no session bus: pairing URI + terminal QR printed for manual pairing"
+if grep -Fq '[target] tray unavailable: pairing endpoint' "$DEG_LOG"; then
+    ok "no session bus: log prints only endpoint + hint"
 else
-    bad "no session bus: fallback pairing output missing"
+    bad "no session bus: endpoint hint missing"
+fi
+if grep -Fq '[target] pairing URI (no tray):' "$DEG_LOG"; then
+    bad "no session bus: pairing URI leaked into the log file"
+else
+    ok "no session bus: pairing URI/PSK not written to the log"
 fi
 if kill -0 "$DEG_PID" 2>/dev/null; then ok "no session bus: process still alive"; else bad "no session bus: process exited"; fi
+kill -TERM "$DEG_PID" 2>/dev/null
+wait "$DEG_PID" 2>/dev/null
+DEG_PID=""
+
+# 5c. same degradation with --console: URI + terminal QR on the terminal only.
+CONS_LOG="$WORK/deg-console.out"
+CONS_STATE="$WORK/deg-console-state"
+DBUS_SESSION_BUS_ADDRESS="unix:path=$WORK/no-such-bus" "$BIN_DST" \
+    --console --port 37667 --name P9-NoTrayConsole --state-dir "$CONS_STATE" \
+    $INJECT_FLAG --instance "verify-degc-$$" >"$CONS_LOG" 2>&1 &
+DEG_PID=$!
+if wait_log "$CONS_LOG" "[pc] wifihid PC target listening on 0.0.0.0:37667" 10; then
+    ok "--console: target keeps running and listening"
+else
+    bad "--console: target did not start"
+fi
+if grep -Eq '\[target\] pairing URI \(no tray\): wifihid://.*[?&]psk=[0-9a-f]{64}' "$CONS_LOG"; then
+    ok "--console: pairing URI + PSK printed on the terminal"
+else
+    bad "--console: pairing URI missing on the terminal"
+fi
+if grep -Fq '▀' "$CONS_LOG"; then
+    ok "--console: terminal QR rendered"
+else
+    bad "--console: terminal QR missing"
+fi
+if kill -0 "$DEG_PID" 2>/dev/null; then ok "--console: process still alive"; else bad "--console: process exited"; fi
 kill -TERM "$DEG_PID" 2>/dev/null
 wait "$DEG_PID" 2>/dev/null
 DEG_PID=""

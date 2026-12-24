@@ -437,7 +437,7 @@ method call … member=GetGroupProperties
 
 | 场景 | 实测结果 |
 |---|---|
-| **无会话总线**（`DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/<不存在的 socket>`，旧实现会直接退出） | `[target] WARN: system tray unavailable (connect to session D-Bus: …); continuing without a tray`；随后打印 `[target] pairing URI (no tray): wifihid://…` + 终端二维码，并继续 `listening on 0.0.0.0:37664`（进程存活，验收脚本 4 项 PASS） |
+| **无会话总线**（`DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/<不存在的 socket>`，旧实现会直接退出） | `[target] WARN: system tray unavailable (connect to session D-Bus: …); continuing without a tray`；随后继续 `listening on 0.0.0.0:37664`。**默认（日志）模式只写 `[target] tray unavailable: pairing endpoint <ip>:<port>` + 提示，不写 URI/PSK**；只有 `--console` 才在终端打印完整 `pairing URI (no tray): wifihid://…psk=<hex>` 与终端二维码（终端输出不落日志）。验收脚本 9 项 PASS |
 | **有总线但无 StatusNotifierWatcher**（GNOME 扩展被禁用/未安装、无托盘宿主） | `[tray] WARN: StatusNotifierWatcher unavailable … tray item exported as org.kde.StatusNotifierItem-<pid>-1`；对象仍导出，直接查询可见 `Status=Active`、`Menu=/MenuBar(o)`、6 档 `IconPixmap`、菜单 6 项（`[5,1,2,6,3,4]`），`Event` 动作照常执行 |
 | **连续点击（同一菜单项）** | `Event(1)`「显示配对二维码」连续 3 次：三次都执行、重写**同一** `wifihid-pairing-qr-<pid>.svg`（不会生成新文件/多窗口），目标端随后仍能响应 `GetLayout`（`tests/linux_tray.rs` 新增断言） |
 | **安装后图标解析** | 真实安装环境 `Gtk.IconTheme.lookup_icon("breezekeys-target", 22)` → `/usr/share/icons/hicolor/22x22/apps/breezekeys-target.png`；`lookup_icon("breezekeys-target-connected", 32)` → `…/32x32/apps/breezekeys-target-connected.png`；`/usr/share/icons/hicolor/icon-theme.cache` 存在（postinst/`gtk-update-icon-cache` 刷新） |
