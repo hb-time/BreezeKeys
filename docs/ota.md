@@ -223,7 +223,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 |---|---|---|---|
 | A | 固件构建（含 OTA/Ed25519/TLS/coredump） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,560,224 B，RAM 21.6%，Flash 85.0% |
 | B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 85.0% (headroom 275376 B)`；sdkconfig `ROLLBACK=y` |
-| C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略） | **PASS** | `wh_core_tests`：**262 checks / 0 failures** |
+| C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略、PC→ESP 切换意图） | **PASS** | `wh_core_tests`：**276 checks / 0 failures**（合并 edge-switch 后） |
 | D | 清单生成 + Ed25519 签名 + 自校验 | **PASS** | `build_manifest.py` 输出 `signature OK`（Python cryptography 复核） |
 | E | 首次 USB 迁移包结构（不擦 NVS） | **PASS** | 真机 0.9.0 factory → A/B：独立偏移写入 bootloader/table/otadata/app，未 `erase_flash`，NVS（3 主机/PSK/13 bond/Wi-Fi）保留（同第 8 项）；`usb-migration-0.10.0/` 内含 `flash_usb.sh` |
 | F | 控制端 JVM 单测 + Release APK | **PASS** | `:control:testDebugUnitTest` 25 tests / 0 failures；`control-release.apk` 4,258,144 B（R8） |

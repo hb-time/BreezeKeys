@@ -73,6 +73,8 @@ pub const WM_APP_QUIT: u32 = WM_APP + 5;
 const IDM_SHOW_QR: usize = 1;
 const IDM_COPY_URI: usize = 2;
 const IDM_QUIT: usize = 3;
+const IDM_SWITCH_PREV: usize = 4;
+const IDM_SWITCH_NEXT: usize = 5;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -385,6 +387,16 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
     ));
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    let switch_flags = if status.connected() {
+        MF_STRING
+    } else {
+        MF_STRING | MF_GRAYED
+    };
+    let prev = wide("切换到上一台");
+    AppendMenuW(menu, switch_flags, IDM_SWITCH_PREV, prev.as_ptr());
+    let next = wide("切换到下一台");
+    AppendMenuW(menu, switch_flags, IDM_SWITCH_NEXT, next.as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
     let show = wide("显示配对二维码");
     AppendMenuW(menu, MF_STRING, IDM_SHOW_QR, show.as_ptr());
     let copy = wide("复制配对 URI");
@@ -408,6 +420,12 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
     DestroyMenu(menu);
 
     match cmd as usize {
+        IDM_SWITCH_PREV => {
+            state.shared.request_host_switch(-1, true);
+        }
+        IDM_SWITCH_NEXT => {
+            state.shared.request_host_switch(1, true);
+        }
         IDM_SHOW_QR => open_qr_window(state),
         IDM_COPY_URI => {
             let uri = state.shared.snapshot().uri;
