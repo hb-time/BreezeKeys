@@ -10,6 +10,7 @@
 
 #include "cJSON.h"
 #include "esp_app_format.h"
+#include "esp_heap_caps.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -53,8 +54,8 @@
 #define SIG_MAX 256u
 #define IMAGE_CHUNK 4096u
 #define DOWNLOAD_ATTEMPTS 3u
-#define HEALTH_DELAY_MS 8000u
-#define PROGRESS_EVENT_MS 500u
+#define HEALTH_DELAY_MS 20000u
+#define PROGRESS_EVENT_MS 2000u
 
 typedef struct {
     uint32_t magic;
@@ -92,6 +93,7 @@ static uint8_t s_pub[WH_ED25519_PUBLIC_KEY_SIZE];
 static bool s_pub_ok;
 static uint8_t s_manifest[MANIFEST_MAX];
 static uint32_t s_last_progress_ms;
+static uint8_t s_last_progress_pct;
 
 /* ------------------------------------------------------------------------- */
 /* status + persistence                                                      */
@@ -144,6 +146,17 @@ static void rec_save(const wh_ota_status_t *st)
         ESP_LOGW(TAG, "cannot persist OTA result");
     }
     nvs_close(nvs);
+}
+
+static void rec_clear(void)
+{
+    nvs_handle_t nvs;
+
+    if (nvs_open(OTA_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        (void)nvs_erase_key(nvs, "rec");
+        (void)nvs_commit(nvs);
+        nvs_close(nvs);
+    }
 }
 
 static void rec_load(void)
@@ -222,7 +235,9 @@ static void set_progress(uint64_t done, uint64_t total)
     if (s_lock != NULL) {
         xSemaphoreGive(s_lock);
     }
-    if (now - s_last_progress_ms >= PROGRESS_EVENT_MS || copy.percent == 100) {
+    if (copy.percent != s_last_progress_pct &&
+        (now - s_last_progress_ms >= PROGRESS_EVENT_MS || copy.percent == 100)) {
+        s_last_progress_pct = copy.percent;
         s_last_progress_ms = now;
         notify_event(&copy);
     }
@@ -528,6 +543,9 @@ static esp_err_t load_manifest(const char *manifest_url, bool allow_downgrade,
         snprintf(err, errlen, "no inactive OTA slot (factory-only partition table)");
         return ESP_ERR_NOT_SUPPORTED;
     }
+    printf("[ota] heap before manifest: free=%u largest=%u\n",
+           (unsigned)esp_get_free_heap_size(),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     if (http_get_buffer(manifest_url, s_manifest, MANIFEST_MAX, &len, err, errlen) != ESP_OK) {
         return ESP_FAIL;
     }
@@ -549,7 +567,7 @@ static esp_err_t download_image(const manifest_t *m, const esp_partition_t *part
     for (uint32_t attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
         esp_http_client_handle_t c = NULL;
         esp_ota_handle_t otah = 0;
-        uint8_t chunk[IMAGE_CHUNK];
+        static uint8_t chunk[IMAGE_CHUNK];
         uint8_t digest[32];
         wh_sha256_ctx sha;
         uint64_t done = 0;
@@ -574,6 +592,10 @@ static esp_err_t download_image(const manifest_t *m, const esp_partition_t *part
             }
             notify_event(&st);
         }
+        printf("[ota] heap before download: free=%u largest=%u min=%u\n",
+               (unsigned)esp_get_free_heap_size(),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+               (unsigned)esp_get_minimum_free_heap_size());
         if (esp_ota_begin(part, m->size, &otah) != ESP_OK) {
             snprintf(err, errlen, "esp_ota_begin failed (flash write/erase)");
             return ESP_FAIL;
@@ -847,7 +869,24 @@ static void health_task(void *arg)
     char reason[96] = "健康检查超时";
 
     vTaskDelay(pdMS_TO_TICKS(HEALTH_DELAY_MS));
-    if (s_health != NULL && s_health(reason, sizeof(reason))) {
+#ifdef WH_OTA_TEST_FAIL_SELFTEST
+    /* Build-only fault injection for the rollback acceptance test. Never set
+     * in release builds; it is not a runtime command. */
+    snprintf(reason, sizeof(reason), "forced self-test failure (WH_OTA_TEST_FAIL_SELFTEST)");
+    bool healthy = false;
+#else
+    bool healthy = s_health != NULL && s_health(reason, sizeof(reason));
+#endif
+#ifdef WH_OTA_TEST_KEEP_FAILED
+    if (!healthy) {
+        printf("[ota] self-test failed (test build kept in the new image): %s\n", reason);
+        set_error(WH_OTA_FAILED, "self_test_failed", reason);
+        s_health_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+#endif
+    if (healthy) {
         esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
 
         if (e != ESP_OK) {
@@ -937,9 +976,17 @@ static void boot_reconcile(void)
             s_status.pending_verify = true;
         }
         if (rolled) {
-            snprintf(s_status.error_code, sizeof(s_status.error_code), "%s", "rolled_back");
-            snprintf(s_status.error_message, sizeof(s_status.error_message),
-                     "新固件未通过自检，已自动回滚到 %s", wh_ota_current_version());
+            if (s_status.state == WH_OTA_FAILED && s_rec.error_message[0] != '\0') {
+                /* Keep the reason the failed image persisted before rollback. */
+                snprintf(s_status.error_code, sizeof(s_status.error_code), "%s",
+                         s_rec.error_code[0] ? s_rec.error_code : "rolled_back");
+                snprintf(s_status.error_message, sizeof(s_status.error_message), "%s",
+                         s_rec.error_message);
+            } else {
+                snprintf(s_status.error_code, sizeof(s_status.error_code), "%s", "rolled_back");
+                snprintf(s_status.error_message, sizeof(s_status.error_message),
+                         "新固件未通过自检，已自动回滚到 %s", wh_ota_current_version());
+            }
             s_status.state = WH_OTA_ROLLED_BACK;
             s_status.rollback = true;
         } else if (s_status.state == WH_OTA_READY || s_status.state == WH_OTA_REBOOTING) {
@@ -968,7 +1015,7 @@ static void boot_reconcile(void)
                          strcmp(s_status.target_version, wh_ota_current_version()) > 0;
     rec_save(&s_status);
     if (pending && s_health_task == NULL) {
-        xTaskCreate(health_task, "wh_ota_health", 4096, NULL, 3, &s_health_task);
+        xTaskCreate(health_task, "wh_ota_health", 8192, NULL, 3, &s_health_task);
     }
 }
 
@@ -1023,7 +1070,7 @@ esp_err_t wh_ota_init(wh_ota_event_fn on_event, wh_ota_health_fn health,
     s_status.capable = esp_ota_get_next_update_partition(NULL) != NULL;
     boot_reconcile();
     notify_event(&s_status);
-    if (xTaskCreate(ota_task, "wh_ota", 16384, NULL, 4, &s_task) != pdPASS) {
+    if (xTaskCreate(ota_task, "wh_ota", 10240, NULL, 4, &s_task) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     printf("[ota] version %s (build %s, hw %s), slot %s, OTA %s%s\n",
@@ -1075,6 +1122,35 @@ esp_err_t wh_ota_start(const char *manifest_url, bool allow_downgrade)
     s_req.allow_downgrade = allow_downgrade;
     s_req.pending = true;
     xTaskNotifyGive(s_task);
+    return ESP_OK;
+}
+
+esp_err_t wh_ota_clear_result(void)
+{
+    wh_ota_status_t st;
+
+    status_snapshot(&st);
+    if (st.busy) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    rec_clear();
+    if (s_lock != NULL) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+    snprintf(s_status.error_code, sizeof(s_status.error_code), "%s", "");
+    snprintf(s_status.error_message, sizeof(s_status.error_message), "%s", "");
+    s_status.state = WH_OTA_IDLE;
+    s_status.rollback = false;
+    s_status.available = false;
+    s_status.target_version[0] = '\0';
+    s_status.done_bytes = 0;
+    s_status.total_bytes = 0;
+    s_status.percent = 0;
+    s_status.attempt = 0;
+    if (s_lock != NULL) {
+        xSemaphoreGive(s_lock);
+    }
+    notify_event(&s_status);
     return ESP_OK;
 }
 

@@ -78,6 +78,9 @@ esp_err_t wh_ota_start(const char *manifest_url, bool allow_downgrade);
 /* Cancels CHECKING/DOWNLOADING only; returns ESP_ERR_INVALID_STATE otherwise. */
 esp_err_t wh_ota_cancel(void);
 
+/* Clears the persisted last result (support/serial `ota clear`). */
+esp_err_t wh_ota_clear_result(void);
+
 void wh_ota_get_status(wh_ota_status_t *out);
 bool wh_ota_busy(void);
 

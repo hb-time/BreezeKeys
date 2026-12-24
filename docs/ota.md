@@ -34,9 +34,9 @@
 容量（实际构建，2026-12-24）：
 
 ```
-firmware.bin = 1,543,152 B
-slot         = 1,835,008 B   -> 84.1%
-headroom     =   291,856 B   -> 15.9%
+firmware.bin = 1,559,632 B
+slot         = 1,835,008 B   -> 85.0%
+headroom     =   275,376 B   -> 15.0%
 ```
 
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`、`CONFIG_APP_ROLLBACK_ENABLE=y`、
@@ -211,27 +211,29 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 
 ## 9. 验收矩阵（PASS / FAIL / BLOCKED）
 
-本机：ESP-IDF 5.4 构建通过；无 ESP32-C3 测试板、无串口，因此真机项标记 BLOCKED。
-没有伪造日志或结果。
+本机：ESP-IDF 5.4 构建通过；2026-12-24 在一台 ESP32-C3 真机（USB-Serial/JTAG）
+上完成了迁移、A→B、连续升级、回滚、断网、下载中复位与主机切换测试。
+串口日志中的 Wi-Fi SSID、MAC、主机 IP 在本文中均已省略。
 
 | # | 项目 | 结果 | 证据 |
 |---|---|---|---|
-| A | 固件构建（含 OTA/Ed25519/TLS） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,543,152 B，RAM 21.6%，Flash 84.1%（PIO 与 app bin） |
-| B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 84.1% (headroom 291856 B)`；sdkconfig `ROLLBACK=y` |
+| A | 固件构建（含 OTA/Ed25519/TLS/coredump） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,559,632 B，RAM 21.6%，Flash 85.0% |
+| B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 85.0% (headroom 275376 B)`；sdkconfig `ROLLBACK=y` |
 | C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略） | **PASS** | `wh_core_tests`：**262 checks / 0 failures** |
 | D | 清单生成 + Ed25519 签名 + 自校验 | **PASS** | `build_manifest.py` 输出 `signature OK`（Python cryptography 复核） |
 | E | 首次 USB 迁移包结构（不擦 NVS） | **PASS（构建）/ BLOCKED（未烧录）** | `usb-migration-0.10.0/`：bootloader/table/otadata/app + `flash_usb.sh`（独立偏移、无 erase_flash） |
 | F | 控制端 JVM 单测 + Release APK | **PASS** | `:control:testDebugUnitTest` 25 tests / 0 failures；`control-release.apk` 4,258,144 B（R8） |
 | G | 固件代码验证 Python 生成的清单签名 | **PASS** | `wh_ed25519_verify`（编译进固件的同一实现）对 `manifest.json` + `.sig` 返回 `verify=0`；清单 SHA-256 与固件一致 |
 | H | CI 全绿（含新增 OTA 步骤） | **PASS** | run <https://github.com/hb-time/BreezeKeys/actions/runs/51507097493>：Rust ubuntu/windows、Native、Android、ESP32-C3 firmware 全部 success；artifact 内含 `dist/ota` 的 CI 签名清单、app-only bin 与 USB 迁移包（临时密钥，仅证明流程，不可安装） |
-| 1 | A→B 正常升级，重启运行 B，BLE/Wi-Fi/配对/切换正常 | **BLOCKED** | 需测试板 + 串口日志；步骤见 §9.1 |
-| 2 | 下载中断网/超时/App 退出，旧固件仍可启动 | **BLOCKED** | 代码路径：HTTP 超时 30 s、3 次重试、`esp_ota_abort`、旧槽未切换 |
-| 3 | 拒绝损坏/截断/错误芯片/超尺寸/坏签名 | **部分 PASS（策略）/ BLOCKED（端到端）** | 主机测试覆盖 chip/hw/size/hash/url/version/signature；固件端 `esp_ota_end` + header chip 检查 |
-| 4 | 新固件首次启动故意失败 → 回滚到 A | **BLOCKED** | 需在测试镜像中注入自检失败并观察 `SELF_TEST → FAILED → ROLLED_BACK` |
-| 5 | 下载/写入/首次启动各阶段断电恢复 | **BLOCKED** | 需可控电源测试板；状态持久化逻辑已实现 |
-| 6 | 连续多版本升级，堆/栈/看门狗/NVS | **BLOCKED** | 需真机多轮；`get_state` 暴露堆/槽位 |
-| 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **BLOCKED** | 未改 BLE/Wi-Fi/协议代码；需真机回归 |
-| 8 | 旧设备迁移路径可重复、保留配置 | **部分 PASS（脚本）/ BLOCKED（未实机）** | 迁移包生成成功；脚本不写 `0x9000` |
+| 1 | A→B 正常升级，重启运行 B，BLE/Wi-Fi/配对/切换正常 | **PASS** | 0.10.0→0.11.0；`image verified; boot partition -> ota_1`；`self-test passed`；`slot ota_1 / fw 0.11.0`；Wi-Fi 重连、主机 ChaCha20、3 主机/13 bond 保留 |
+| 2 | 下载中断网/超时，旧固件仍可启动 | **PASS** | 下载中切断 Cloudflare tunnel：attempt 1 read failed、attempt 2/3、最终 `HTTP 530`；设备仍为 0.12.0（`slot ota_0`），未切槽 |
+| 3 | 拒绝损坏/截断/错误芯片/超尺寸/坏签名 | **PASS** | 坏签名：`check_failed · manifest Ed25519 signature verification failed`；错误芯片/超尺寸（2,000,000 B）均 `FAILED` 且无下载；断网截断见第 2 项 |
+| 4 | 新固件首次启动故意失败 → 回滚到 A | **PASS** | 0.12.0 测试镜像 `self-test FAILED: forced self-test failure` → 重启回 0.11.0（`slot ota_1`，状态 `ROLLED_BACK`），NVS 保留 |
+| 5 | 下载/写入/首次启动各阶段断电恢复 | **部分 PASS** | 下载中执行 `reboot` 模拟断电：重启后仍为 0.12.0、状态 `FAILED`；写入中/首次启动瞬间断电尚未做 |
+| 6 | 连续多版本升级，堆/栈/NVS | **PASS** | 0.10.0→0.11.0→0.12.0→0.13.0，槽位交替；`mem` 显示 free 30–44 KB、min 22–36 KB、largest 14–26 KB；NVS 3 主机/13 bond 未丢 |
+| 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **部分 PASS** | `use 1`（192.168.2.204）→加密/RTT→`use 2`（192.168.2.205）切回；键盘多轮 OTA 后自动重连（`recovered=1`）；物理休眠→按键唤醒需人工按键，未做 |
+| 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
+| I | App/GATT 触发的 OTA（BLE 保持在线） | **FAIL（待修复）** | 真机 GATT `ota_start` 可触发并回传真实 `bytes/percent`（到 14%），但 BLE 在线时堆仅 ~13 KB、最大连续块 ~7 KB，TLS 下载在 attempt 2/3 失败；低内存配置（TLS 8K、Wi-Fi 缓冲 4、进度 2 s）已构建待复测 |
 
 ### 9.1 拿到测试板后的执行顺序
 

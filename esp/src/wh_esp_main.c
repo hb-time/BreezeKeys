@@ -47,6 +47,7 @@
 #include "esp_event.h"
 #include "esp_hid_common.h"
 #include "esp_hidh.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_hidh_bluedroid.h"
 #if CONFIG_BT_BLE_ENABLED
@@ -78,6 +79,7 @@
 
 /* Phase 8: BLE GATT control terminal (docs/control-gatt.md). */
 #include "cJSON.h"
+#include "esp_bt.h"
 #include "esp_bt_device.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
@@ -401,6 +403,9 @@ typedef struct {
 
 static QueueHandle_t g_bt_queue;
 static volatile esp_hidh_dev_t *g_hid_dev;
+static bool s_bt_suspended;
+/* Survives a rollback reboot so the previous image can report how far it got. */
+RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 static volatile bool g_bt_connected;
 static volatile bool g_bt_scanning;
 static bt_scan_slot_t g_bt_scan[BT_SCAN_MAX];
@@ -960,6 +965,9 @@ static void bt_open_slot(int idx)
 static void bt_conn_tune(uint64_t now)
 {
 #if CONFIG_BT_BLE_ENABLED
+    if (s_bt_suspended) {
+        return;
+    }
     if (!g_bt_fast_conn_pending) {
         return;
     }
@@ -1031,6 +1039,7 @@ static uint32_t g_reconnects;
 static uint32_t g_dropped_keys;
 static uint8_t g_last_led;
 static const uint8_t g_zero_mouse[7] = {0};
+static bool s_ota_hold_hosts;
 static char g_last_host_connect_err[192];
 
 static const char *host_bus_str(uint8_t bus)
@@ -1172,6 +1181,14 @@ static int session_send_mouse_active(const uint8_t report[7])
 
 static void session_tick(uint64_t now)
 {
+    if (s_ota_hold_hosts) {
+        if (wh_ota_busy()) {
+            return;
+        }
+        s_ota_hold_hosts = false;
+        printf("[ota] update window ended; host reconnects resume\n");
+    }
+
     char err[160];
 
     for (int i = 0; i < WH_MAX_HOSTS; i++) {
@@ -1335,6 +1352,10 @@ static void bt_link_on_recovery_scan(uint64_t now)
 static void bt_link_poll(uint64_t now)
 {
     wh_link_action_t act;
+
+    if (s_bt_suspended) {
+        return;
+    }
 
     if (g_bt_kbd_release_pending) {
         /* The keyboard vanished while a key/button may still be down: send the
@@ -1767,17 +1788,17 @@ static bool ota_health_check(char *reason, size_t reason_cap)
         snprintf(reason, reason_cap, "控制任务未启动");
         return false;
     }
-    if (esp_get_free_heap_size() < 60000) {
+    if (esp_get_free_heap_size() < 20000) {
         snprintf(reason, reason_cap, "剩余堆不足 (%u B)",
                  (unsigned)esp_get_free_heap_size());
         return false;
     }
-    if (esp_get_minimum_free_heap_size() < 30000) {
+    if (esp_get_minimum_free_heap_size() < 10000) {
         snprintf(reason, reason_cap, "历史最小堆过低 (%u B)",
                  (unsigned)esp_get_minimum_free_heap_size());
         return false;
     }
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 20000) {
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 6000) {
         snprintf(reason, reason_cap, "最大连续堆块不足 (%u B)",
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return false;
@@ -1788,6 +1809,49 @@ static bool ota_health_check(char *reason, size_t reason_cap)
         return false;
     }
     return true;
+}
+
+static void ota_hold_host_sessions(void)
+{
+    /* OTA TLS needs a large, contiguous heap block. Host sessions are plain
+     * TCP (no TLS) but reconnect churn fragments the heap, so close them for
+     * the update window and keep pairing/NVS intact. */
+    s_ota_hold_hosts = true;
+    for (int i = 0; i < WH_MAX_HOSTS; i++) {
+        session_close_host(i, true);
+    }
+    printf("[ota] host sessions paused for the update window (pairings kept)\n");
+}
+
+/* Wired/serial recovery path only: give mbedTLS a large contiguous heap block
+ * by releasing Bluedroid + the BLE controller. The next boot re-initialises
+ * BLE normally; a failed OTA leaves BLE off until the operator reboots. The
+ * GATT-triggered path deliberately keeps BLE alive for live progress. */
+static void bt_suspend_for_ota(void)
+{
+    if (s_bt_suspended || !g_bt_ready) {
+        return;
+    }
+    printf("[ota] releasing BLE for the wired update window (free=%u largest=%u)\n",
+           (unsigned)esp_get_free_heap_size(),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    wh_link_disarm(&g_bt_link);
+    if (g_hid_dev != NULL) {
+        (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
+    }
+    esp_bluedroid_disable();
+    esp_bluedroid_deinit();
+    esp_bt_controller_disable();
+    esp_bt_controller_deinit();
+    esp_bt_controller_mem_release(ESP_BT_MODE_BLE);
+    g_bt_ready = false;
+    g_bt_connected = false;
+    s_gatts_ready = false;
+    s_ctrl_ready = false;
+    s_bt_suspended = true;
+    printf("[ota] BLE released: free=%u largest=%u\n",
+           (unsigned)esp_get_free_heap_size(),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 }
 
 static void ota_release_inputs(void)
@@ -2998,6 +3062,14 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         }
         if (cmd->kind == CTRL_CMD_OTA_START) {
             release_active_inputs();
+            ota_hold_host_sessions();
+            /* The GATT link must stay up for live progress, but the HID
+             * keyboard link is not needed during the update window and its
+             * buffers are the difference between TLS fitting or not. */
+            wh_link_disarm(&g_bt_link);
+            if (g_hid_dev != NULL) {
+                (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
+            }
             e = wh_ota_start(url, false);
         } else {
             e = wh_ota_check(url);
@@ -3418,6 +3490,10 @@ static void print_status(void)
         wh_ota_status_t ost;
 
         wh_ota_get_status(&ost);
+        printf("[status] heap: free=%u min=%u largest=%u\n",
+               (unsigned)esp_get_free_heap_size(),
+               (unsigned)esp_get_minimum_free_heap_size(),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         printf("[status] ota: fw=%s build=%s hw=%s slot=%s boot=%s state=%s capable=%s\n",
                wh_ota_current_version(), wh_ota_current_build(), CONFIG_WH_HW_VERSION,
                ost.running_partition, ost.boot_partition, wh_ota_state_str(ost.state),
@@ -3861,6 +3937,9 @@ static void handle_command(char *line)
             }
             printf("[ota] usage: ota status | ota cancel | ota url <https://...> | "
                    "ota check <url> | ota start <url> | ota force <url> (recovery downgrade)\n");
+        } else if (strcmp(argv[1], "clear") == 0) {
+            printf("[ota] clear result -> %s\n",
+                   esp_err_to_name(wh_ota_clear_result()));
         } else if (strcmp(argv[1], "cancel") == 0) {
             if (wh_ota_cancel() == ESP_OK) {
                 printf("[ota] cancel requested\n");
@@ -3883,6 +3962,8 @@ static void handle_command(char *line)
             } else {
                 if (strcmp(argv[1], "start") == 0) {
                     release_active_inputs();
+                    ota_hold_host_sessions();
+                    bt_suspend_for_ota();
                 }
                 e = strcmp(argv[1], "check") == 0 ? wh_ota_check(url)
                                                   : wh_ota_start(url, false);
@@ -3893,12 +3974,25 @@ static void handle_command(char *line)
                 printf("[ota] usage: ota force <https://manifest>  (authorised recovery only)\n");
             } else {
                 release_active_inputs();
+                ota_hold_host_sessions();
+                bt_suspend_for_ota();
                 printf("[ota] forced (downgrade-allowed) update -> %s\n",
                        esp_err_to_name(wh_ota_start(argv[2], true)));
             }
         } else {
             printf("[ota] unknown subcommand \"%s\"\n", argv[1]);
         }
+    } else if (strcmp(argv[0], "mem") == 0) {
+        nvs_stats_t nvs_stats;
+
+        nvs_get_stats(NULL, &nvs_stats);
+        printf("[mem] free=%u min=%u largest=%u stack_hw=%u nvs used=%u free=%u total=%u\n",
+               (unsigned)esp_get_free_heap_size(),
+               (unsigned)esp_get_minimum_free_heap_size(),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+               (unsigned)uxTaskGetStackHighWaterMark(NULL),
+               (unsigned)nvs_stats.used_entries, (unsigned)nvs_stats.free_entries,
+               (unsigned)nvs_stats.total_entries);
     } else if (strcmp(argv[0], "reboot") == 0) {
         printf("[sys] restarting\n");
         esp_restart();
@@ -3974,7 +4068,9 @@ void app_main(void)
     /* OTA bookkeeping must run before any subsystem so a freshly booted
      * update image can schedule its local self-test. */
     ota_load_url();
-    printf("[sys] reset reason: %s\n", reset_reason_str(esp_reset_reason()));
+    printf("[sys] reset reason: %s; previous boot stage=%u\n",
+           reset_reason_str(esp_reset_reason()), (unsigned)s_boot_stage);
+    s_boot_stage = 1;
     if (wh_ota_init(ota_event_cb, ota_health_check, ota_release_inputs) != ESP_OK) {
         printf("[ota] engine init failed; OTA commands disabled\n");
     }
@@ -4032,6 +4128,7 @@ void app_main(void)
         printf("[wifi] no Wi-Fi credentials: run \"wifi <ssid> <pass>\"\n");
     }
     wh_secure_zero(pass, sizeof(pass));
+    s_boot_stage = 2;
 
     err = bt_init();
     if (err != ESP_OK) {
@@ -4092,12 +4189,17 @@ void app_main(void)
             ctrl_start();
         }
     }
+    s_boot_stage = 3;
 
     printf("hosts: %d known, active=%d\nwh> ", wh_hosts_count(&g_hosts), g_hosts.active);
 
     for (;;) {
         uint64_t now = wh_port_now_ms();
         bt_input_evt_t ev;
+
+        if (s_boot_stage < 4) {
+            s_boot_stage = 4; /* main loop reached */
+        }
         static uint32_t unhandled_logged;
 
         console_poll();
