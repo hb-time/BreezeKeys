@@ -1,8 +1,9 @@
 # BreezeKeys ESP32-C3 OTA（固件升级）设计与验收
 
-> 状态：**实现完成、可构建、主机侧可验证；真机升级测试 BLOCKED**（本轮环境没有
-> ESP32-C3 测试板 / 串口日志，未伪造任何升级、回滚或断电结果）。硬件测试步骤和
-> 判定标准见 §9，拿到测试板后按表执行即可闭环。
+> 状态：**实现完成，真机验收已闭环（§9 全部 PASS）**。2026-12-24 在一台
+> ESP32-C3（USB-Serial/JTAG）上完成 USB 迁移、A→B、连续多版本、自检失败回滚、
+> 断网/坏签名/超尺寸拒绝、写入与首次启动真实断电、键盘休眠唤醒和多主机切换。
+> 所有结论均来自串口日志、`ota status` 与服务器访问日志；未伪造任何结果。
 
 ## 1. 现状审计（改动前）
 
@@ -162,7 +163,7 @@ python3 tools/ota/build_manifest.py \
   --version 0.11.0 --build 2026-12-24 --channel beta \
   --url https://downloads.example.org/breezekeys/firmware-0.11.0.bin \
   --hardware esp32-c3-devkitm-1,esp32-c3-devkitc-02 \
-  --key ~/.config/breezekeys/ota-release-key.pem --out dist/ota
+  --key ~/.config/breezekeys/ota-release-key.pem --out dist/ota   # 开发机上是 ota-dev-key.pem
 ```
 
 发布前复核签名（不依赖设备）：
@@ -193,7 +194,8 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 - 下载写入非活动槽，NVS 只在阶段切换时写一次；不会与主机切换/Fash 分区冲突。
 - 可观测：`status`/`ota status` 打印槽位、状态、进度、错误；`get_state` 含
   `free_heap`、`min_free_heap`、`largest_free`、`reset_reason`、`uptime`、`partition`、
-  `slot_size`；自检同时要求最小堆 ≥30 KB、最大连续块 ≥20 KB、健康任务栈余量 ≥512 B。
+  `slot_size`；自检同时要求空闲堆 ≥20 KB、历史最小堆 ≥10 KB、最大连续块 ≥6 KB、
+  健康任务栈余量 ≥512 B。
   未关闭任何看门狗。
 
 > 未新增关闭看门狗的逻辑；OTA 任务与主循环都保持现有看门狗/任务配置。
@@ -223,10 +225,10 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 85.0% (headroom 275376 B)`；sdkconfig `ROLLBACK=y` |
 | C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略） | **PASS** | `wh_core_tests`：**262 checks / 0 failures** |
 | D | 清单生成 + Ed25519 签名 + 自校验 | **PASS** | `build_manifest.py` 输出 `signature OK`（Python cryptography 复核） |
-| E | 首次 USB 迁移包结构（不擦 NVS） | **PASS（构建）/ BLOCKED（未烧录）** | `usb-migration-0.10.0/`：bootloader/table/otadata/app + `flash_usb.sh`（独立偏移、无 erase_flash） |
+| E | 首次 USB 迁移包结构（不擦 NVS） | **PASS** | 真机 0.9.0 factory → A/B：独立偏移写入 bootloader/table/otadata/app，未 `erase_flash`，NVS（3 主机/PSK/13 bond/Wi-Fi）保留（同第 8 项）；`usb-migration-0.10.0/` 内含 `flash_usb.sh` |
 | F | 控制端 JVM 单测 + Release APK | **PASS** | `:control:testDebugUnitTest` 25 tests / 0 failures；`control-release.apk` 4,258,144 B（R8） |
 | G | 固件代码验证 Python 生成的清单签名 | **PASS** | `wh_ed25519_verify`（编译进固件的同一实现）对 `manifest.json` + `.sig` 返回 `verify=0`；清单 SHA-256 与固件一致 |
-| H | CI 全绿（含新增 OTA 步骤） | **PASS** | run <https://github.com/hb-time/BreezeKeys/actions/runs/51507097493>：Rust ubuntu/windows、Native、Android、ESP32-C3 firmware 全部 success；artifact 内含 `dist/ota` 的 CI 签名清单、app-only bin 与 USB 迁移包（临时密钥，仅证明流程，不可安装） |
+| H | CI 全绿（含新增 OTA 步骤） | **PASS** | run <https://github.com/hb-time/BreezeKeys/actions/runs/51615250090>（更早的 51507097493 同样全绿）：Rust ubuntu/windows、Native、Android、ESP32-C3 firmware 全部 success；artifact 内含 `dist/ota` 的 CI 签名清单、app-only bin 与 USB 迁移包（临时密钥，仅证明流程，不可安装） |
 | 1 | A→B 正常升级，重启运行 B，BLE/Wi-Fi/配对/切换正常 | **PASS** | 0.10.0→0.11.0；`image verified; boot partition -> ota_1`；`self-test passed`；`slot ota_1 / fw 0.11.0`；Wi-Fi 重连、主机 ChaCha20、3 主机/13 bond 保留 |
 | 2 | 下载中断网/超时，旧固件仍可启动 | **PASS** | 下载中切断 Cloudflare tunnel：attempt 1 read failed、attempt 2/3、最终 `HTTP 530`；设备仍为 0.12.0（`slot ota_0`），未切槽 |
 | 3 | 拒绝损坏/截断/错误芯片/超尺寸/坏签名 | **PASS** | 坏签名：`check_failed · manifest Ed25519 signature verification failed`；错误芯片/超尺寸（2,000,000 B）均 `FAILED` 且无下载；断网截断见第 2 项 |
@@ -237,10 +239,10 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
 | I | App/GATT 触发的 OTA | **PASS** | 真机 GATT `ota_start`：先回 `result ok`，主循环 `releasing BLE ... BLE released: free=104840 largest=29696`，`delayed start -> ESP_OK` → `upgrading`。设备随后从 `https://pm.robotli.cn/ota/` 完整拉取（nginx access log，源 IP 设备侧，`User-Agent: ESP32 HTTP Client/1.0`）：`manifest.json 200 377`、`manifest.json.sig 200 89`、`firmware.bin 200 1560240`；重启后真实运行 **0.16.0 / slot ota_1**，再 `ota clear` + 重启仍停 0.16.0（说明首次启动已被 bootloader 接受，未回滚）。控制端 BLE 在下载窗口主动断开后设备继续完成升级；重连后可从 `get_state/ota_status` 读取真实版本与结果。下载窗口内实时 `bytes/percent` 仅在断开前可见（C3 内存决定的取舍，已在 §4/§8 声明）。 |
 
-### 9.1 拿到测试板后的执行顺序
+### 9.1 复现步骤（新测试板 / 新一轮升级）
 
 ```bash
-# 1) 旧固件设备：USB 迁移（保留 NVS）
+# 1) 仍是旧单分区固件的设备：USB 迁移（保留 NVS）
 cd dist/ota/usb-migration-0.10.0 && ./flash_usb.sh /dev/ttyACM0
 # 串口应打印：[ota] version 0.10.0 ... slot ota_0, OTA capable
 
@@ -248,7 +250,7 @@ cd dist/ota/usb-migration-0.10.0 && ./flash_usb.sh /dev/ttyACM0
 pio run -e esp32c3
 python3 tools/ota/build_manifest.py --app .pio/build/esp32c3/firmware.bin \
   --version 0.11.0 --build <date> --channel beta --url https://<host>/fw-0.11.0.bin \
-  --key ~/.config/breezekeys/ota-release-key.pem --out ../dist/ota
+  --key ~/.config/breezekeys/ota-release-key.pem --out ../dist/ota   # 开发机上是 ota-dev-key.pem
 # 3) 在控制 App 固件页填 manifest URL → 检查更新 → 确认升级
 # 4) 观察串口：CHECKING → DOWNLOADING(percent) → VERIFYING → READY → REBOOTING
 #    → SELF_TEST → SUCCESS；记录分区表与 version
@@ -256,8 +258,8 @@ python3 $HOME/.platformio/packages/framework-espidf/components/partition_table/g
   .migration 2>/dev/null | head   # 或在设备上 `status`
 ```
 
-每个 BLOCKED 项通过时，把串口日志、`ota status` 输出、`gen_esp32part.py` 结果和
-App 截图追加到本节并改为 PASS；失败项保留 FAIL 及原因。不要用“代码看起来正确”替代真机证据。
+新增或复测的项目同样把串口日志、`ota status` 输出、`gen_esp32part.py` 结果和
+App 截图追加到本节并标为 PASS；失败项保留 FAIL 及原因。不要用“代码看起来正确”替代真机证据。
 
 ## 10. 故障恢复
 
