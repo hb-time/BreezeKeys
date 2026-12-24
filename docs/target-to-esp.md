@@ -116,7 +116,44 @@ PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP �
 - `cargo test`（Windows 62+1、Linux 72+集成）通过；ESP32-C3 固件编译通过
   （A/B OTA 的 0.10.0 固件，RAM 22.9%，Flash 84.4%），`wh_core_tests` 合并 OTA
   测试后 276 checks / 0 failures。
-- **真机 PC→ESP 切换待补**：ESP 当前不在本机（COM3 断开）。需要 ESP 与 PC 在同一 LAN
-  且 ESP 为活动主机，把光标移到屏幕边缘（或点托盘菜单），ESP 串口应出现
-  `[edge] PC target ... requested next -> active host ...`，`status` 的
-  `pc->esp switch intents: accepted` 增加，App 活动主机同步变化。
+- **真机闭环（ESP32-C3 / COM3，2026-12-24）**：USB 烧录合并后的 0.10.0 固件
+  （`Wrote 1549376 bytes ... at 0x00020000`，即 `ota_0`），启动后串口出现
+  `[edge] PC->ESP host-switch intents listening on UDP 37653 (HMAC-SHA256)`。
+
+  PC（`192.168.2.204`）为活动主机 `[1]`，ESP（`192.168.2.244`）同时连接主机 `[2]`，
+  从 ESP 发一个鼠标报告后再把光标移到虚拟桌面右边缘：
+
+  ```text
+  [edge] PC target 192.168.2.204 requested next -> active host [2] PC at uptime=9749 ms
+  [status] active host [2] 192.168.2.205:37650 name=PC paired=yes
+  [status] connected hosts: [1](encrypted) [2]*(encrypted)
+  [status] pc->esp switch intents: accepted=1 rejected=0 (udp 37653)
+  ```
+
+  PC 目标日志对应：
+
+  ```text
+  [pc] host-switch next -> 192.168.2.244:37653 (edge)
+  [edge] cursor at screen edge -> switch next (intent sent)
+  ```
+
+  左边缘（`delta=-1`）同样被固件验签接受，但主机 `[0]` 未配对、`[1]` 之前没有
+  在线邻居，因此按设计不切换：
+
+  ```text
+  [edge] no online host before of [1]; staying on [1]
+  ```
+
+  伪造/重放/限速均被拒绝（同一次会话内发送 4 个数据报）：
+
+  ```text
+  [edge] rejected intent from 192.168.2.204 (authentication failed)   # 错误 PSK
+  [edge] no online host before of [1]; staying on [1]                  # 合法上一台
+  [edge] rejected replayed intent from 192.168.2.204                  # 同一时间戳重放
+  [status] pc->esp switch intents: accepted=0 rejected=3 (udp 37653)  # +300 ms 限速
+  ```
+
+  说明：`rejected=3` = 错误 PSK 1 + 重放 1 + 300 ms 限速 1（限速分支不打印日志）。
+  测试脚本只使用本机配对 PSK，日志未输出密钥；`[2]` 是同一 LAN 的另一台已配对 PC，
+  仅用于提供“下一台在线主机”。
+
