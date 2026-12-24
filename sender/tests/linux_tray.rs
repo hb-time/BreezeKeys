@@ -913,6 +913,43 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     );
     println!("[test] menu events verified: copy URI + show QR (SVG recreated) + open log");
 
+    // 7c. Rapid repeated "show QR" activations (double/triple click): every
+    // click must rewrite the *same* SVG path (so the viewer activates one
+    // window instead of stacking new files) and the target must stay serving.
+    let svg_before = std::fs::read(&svg_path).expect("read svg before rapid clicks");
+    let qr_lines_before = out_logs.count("[tray] pairing URI:");
+    for _ in 0..3 {
+        client_conn
+            .call_method(
+                Some(expected_bus_name.as_str()),
+                "/MenuBar",
+                Some("com.canonical.dbusmenu"),
+                "Event",
+                &(1i32, "clicked", OwnedValue::from(0i32), 0u32),
+            )
+            .await
+            .expect("rapid dbusmenu Event(show qr)");
+    }
+    assert!(
+        wait_for(2000, || out_logs.count("[tray] pairing URI:")
+            >= qr_lines_before + 3),
+        "rapid QR clicks were not all handled\nstdout:\n{}",
+        out_logs.join()
+    );
+    let svg_after = std::fs::read(&svg_path).expect("read svg after rapid clicks");
+    assert_eq!(
+        svg_before, svg_after,
+        "repeated activations must rewrite the same SVG (one window, not new files)"
+    );
+    let still_serving = get_layout(&client_conn, &expected_bus_name).await;
+    assert!(
+        status_line(&still_serving).contains("已配对")
+            || status_line(&still_serving).contains("已连接"),
+        "target stopped serving after rapid clicks: {}",
+        status_line(&still_serving)
+    );
+    println!("[test] rapid QR activations: 3 clicks on the same SVG, target still serving");
+
     // 8. dbusmenu 退出 event stops the target cleanly.
     client_conn
         .call_method(
