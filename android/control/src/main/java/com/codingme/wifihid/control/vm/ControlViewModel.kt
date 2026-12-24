@@ -26,6 +26,7 @@ import com.codingme.wifihid.control.model.KeyboardPhase
 import com.codingme.wifihid.control.model.LogDir
 import com.codingme.wifihid.control.model.MockScenarios
 import com.codingme.wifihid.control.model.OfflinePrompt
+import com.codingme.wifihid.control.model.OtaPhase
 import com.codingme.wifihid.control.model.PairDone
 import com.codingme.wifihid.control.model.PairUiState
 import com.codingme.wifihid.control.model.ToastEvent
@@ -265,7 +266,9 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             return null
         }
         viewModelScope.launch {
-            delay(12_000)
+            // OTA commands answer only after an HTTPS manifest fetch; the
+            // download/verification progress arrives as async ota_status events.
+            delay(if (cmd.startsWith("ota_")) 45_000 else 12_000)
             if (pending.remove(id) != null) {
                 _state.update { it.copy(inFlight = pending.size) }
                 addLog(LogDir.Sys, "#$id $cmd 响应超时")
@@ -347,6 +350,11 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onCommandOk(cmd: String, args: Map<String, Any?>, data: JSONObject?) {
         when (cmd) {
+            "ota_check", "ota_start", "ota_cancel", "ota_status" -> {
+                val ota = StateCodec.parseOta(data)
+                _state.update { it.copy(device = it.device.copy(ota = ota)) }
+                if (cmd == "ota_cancel") toast("已取消升级")
+            }
             "host_pair" -> {
                 val index = data?.intOrNull("index") ?: return
                 val name = data.stringOrNull("name")
@@ -375,6 +383,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onCommandError(cmd: String, args: Map<String, Any?>, error: String?, message: String) {
         when (cmd) {
+            "ota_check", "ota_start" -> toast("升级请求失败：$message")
+            "ota_cancel" -> toast(message)
             "wifi_scan" -> {
                 _state.update { it.copy(wifiScanning = false, wifiScanDone = true) }
                 toast(message)
@@ -532,6 +542,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
     private fun onEvent(event: String, data: JSONObject) {
         when (event) {
             "state" -> applySnapshot(data)
+
+            "ota_status" -> handleOtaStatus(data)
 
             "wifi_scan_started" -> _state.update {
                 it.copy(wifiScanning = true, wifiScanDone = false, wifiNetworks = emptyList())
@@ -750,6 +762,55 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 toast(msg)
             }
         }
+    }
+
+    private fun handleOtaStatus(data: JSONObject) {
+        val ota = StateCodec.parseOta(data)
+        val prev = _state.value.device.ota
+        _state.update { it.copy(device = it.device.copy(ota = ota)) }
+        if (ota.available && !prev.available) {
+            toast("发现新版本 ${ota.targetVersion ?: ""}（${ota.channel ?: "-"}）")
+        }
+        if (prev.state == OtaPhase.Checking && ota.state == OtaPhase.Idle && !ota.available &&
+            ota.errorCode == null
+        ) {
+            toast("当前已是最新版本")
+        }
+        if (ota.state != prev.state) {
+            when (ota.state) {
+                OtaPhase.Success -> toast("升级成功：${ota.currentVersion.ifBlank { "新固件" }} 已通过自检")
+                OtaPhase.RolledBack -> toast("升级失败，已自动回滚到 ${ota.currentVersion.ifBlank { "旧固件" }}")
+                OtaPhase.Failed -> toast("升级失败：${ota.errorMessage ?: ota.errorCode ?: "未知原因"}")
+                OtaPhase.Ready -> toast("镜像校验通过，设备即将重启")
+                OtaPhase.SelfTest -> toast("新固件首次启动，正在自检…")
+                else -> Unit
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- OTA actions
+
+    fun otaManifestUrl(): String = prefs.getString("ota_manifest_url", "").orEmpty()
+
+    fun setOtaManifestUrl(url: String) {
+        prefs.edit().putString("ota_manifest_url", url.trim()).apply()
+    }
+
+    /** Empty URL -> the device uses its own configured manifest (`ota url`). */
+    fun checkFirmware(url: String = otaManifestUrl()) {
+        setOtaManifestUrl(url)
+        val args = if (url.isBlank()) emptyMap() else mapOf("url" to url.trim())
+        sendCommand("ota_check", args)
+    }
+
+    fun startFirmware(url: String = otaManifestUrl()) {
+        setOtaManifestUrl(url)
+        val args = if (url.isBlank()) emptyMap() else mapOf("url" to url.trim())
+        sendCommand("ota_start", args)
+    }
+
+    fun cancelFirmware() {
+        sendCommand("ota_cancel")
     }
 
     private fun applySnapshot(data: JSONObject) {

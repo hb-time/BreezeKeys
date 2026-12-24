@@ -65,6 +65,7 @@ BreezeKeys 把 **手机、PC 与 ESP32-C3** 变成一套低延迟的无线键鼠
 | ⌨️ **桌面发送端 / CLI** | `wifihid-sender`：Windows 捕获 / Linux evdev 捕获，或脚本化 `ping/type/mouse/test/hold/capture`；100–125 Hz 鼠标合并与平滑；typematic 500 ms/33 ms 重复 |
 | 🎛️ **独立控制终端** | `com.codingme.wifihid.control`：BLE GATT 配网、键盘扫描/连接、主机发现/配对、`use` 即时切换、诊断与演示模式 |
 | 📡 **ESP32-C3 硬件控制器** | BLE HID Host 配对 BLE 键盘/触控板 → Wi-Fi 转发；UDP 37652 发现；最多 8 个持久目标；串口控制台（USB Serial/JTAG + UART） |
+| ⬆️ **A/B OTA 固件升级** | HTTPS 清单 + Ed25519 验签、SHA-256/芯片/硬件校验、流式写入非活动槽、自检通过才标记有效、失败自动回滚；控制端固件页显示真实进度；旧单分区设备提供保留 NVS 的一次性 USB 迁移包（[docs/ota.md](docs/ota.md)） |
 | 🔐 **安全** | HMAC-SHA256 挑战应答；可选 ChaCha20-Poly1305 记录层（每连接独立密钥、严格序号、头部 AAD、篡改即全零释放） |
 | 🎨 **品牌与设计系统** | HB Design Tokens v1.0.0、矢量 Logo/图标、Android 自适应 + 单色主题图标、Linux 图标、托盘图标、CI Token 同步检查 |
 | ⚙️ **发布工程** | GitHub Actions CI；Tag / 手动触发 Release；桌面二进制、APK、固件、`SHA256SUMS` 自动发布 |
@@ -194,6 +195,10 @@ cd android
 cd esp
 pio run -e esp32c3
 pio run -e esp32c3 -t upload --upload-port COM3
+
+# A/B 分区 + OTA（首次迁移/签名清单/状态机见 docs/ota.md）
+python3 ../tools/ota/check_layout.py
+python3 ../tools/ota/make_usb_package.py --version 0.10.0 --out ../dist/ota
 ```
 
 </details>

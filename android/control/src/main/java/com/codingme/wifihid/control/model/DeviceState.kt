@@ -80,14 +80,78 @@ enum class HostTab(val route: String, val label: String) {
     Manage("manage", "切换与管理"),
 }
 
+/** OTA lifecycle as reported by the device (docs/ota.md). */
+enum class OtaPhase(val wire: String, val label: String) {
+    Idle("IDLE", "空闲"),
+    Checking("CHECKING", "检查更新"),
+    Downloading("DOWNLOADING", "下载中"),
+    Verifying("VERIFYING", "校验镜像"),
+    Ready("READY", "等待重启"),
+    Rebooting("REBOOTING", "重启中"),
+    SelfTest("SELF_TEST", "新固件自检"),
+    Success("SUCCESS", "升级成功"),
+    Failed("FAILED", "升级失败"),
+    RolledBack("ROLLED_BACK", "已回滚");
+
+    companion object {
+        fun fromWire(value: String?): OtaPhase =
+            entries.firstOrNull { it.wire == value } ?: Idle
+    }
+}
+
+data class OtaInfo(
+    val state: OtaPhase = OtaPhase.Idle,
+    val currentVersion: String = "",
+    val targetVersion: String? = null,
+    val previousVersion: String? = null,
+    val channel: String? = null,
+    val notes: String? = null,
+    val errorCode: String? = null,
+    val errorMessage: String? = null,
+    val bytes: Long = 0,
+    val totalBytes: Long = 0,
+    val percent: Int = 0,
+    val attempt: Int = 0,
+    val available: Boolean = false,
+    val rollback: Boolean = false,
+    val pendingVerify: Boolean = false,
+    val capable: Boolean = true,
+    val busy: Boolean = false,
+    val partition: String? = null,
+    val slotSize: Long = 0,
+) {
+    val inProgress: Boolean
+        get() = busy || state == OtaPhase.Checking || state == OtaPhase.Downloading ||
+            state == OtaPhase.Verifying || state == OtaPhase.Ready || state == OtaPhase.Rebooting ||
+            state == OtaPhase.SelfTest
+
+    /** Cancellation is offered only in the safe (pre-switch) phases. */
+    val canCancel: Boolean
+        get() = state == OtaPhase.Checking || state == OtaPhase.Downloading
+
+    val percentLabel: String get() = "$percent%"
+
+    val progressLabel: String
+        get() = when {
+            totalBytes > 0 -> "${bytes / 1024} / ${totalBytes / 1024} KB"
+            else -> ""
+        }
+}
+
 data class DeviceInfo(
     val name: String = "wifihid-ctrl",
     val firmware: String = "0.8.0-ctrl",
+    val build: String? = null,
+    val hardware: String? = null,
+    val chip: String? = null,
+    val partition: String? = null,
+    val slotSize: Long = 0,
     val mac: String = "02:00:00:00:00:00",
     val ip: String? = null,
     val freeFlashBytes: Int? = 785_680,
     val freeHeapBytes: Int? = 148_512,
     val uptimeSec: Long = 0,
+    val ota: OtaInfo = OtaInfo(),
 )
 
 data class WifiInfo(
@@ -211,12 +275,20 @@ enum class HostScanOutcome(val label: String) { Normal("正常发现主机"), Em
 
 enum class HostAuthOutcome(val label: String) { Normal("认证正常"), RotatedPsk("PSK 已轮换") }
 
+enum class OtaOutcome(val label: String) {
+    Success("升级成功"),
+    DownloadFailure("下载失败"),
+    Rollback("自检失败并回滚"),
+    NoUpdate("已是最新版本"),
+}
+
 data class MockScenarios(
     val wifiOutcome: WifiOutcome = WifiOutcome.Success,
     val kbdScanOutcome: KbdScanOutcome = KbdScanOutcome.Normal,
     val kbdConnectOutcome: KbdConnectOutcome = KbdConnectOutcome.Success,
     val hostScanOutcome: HostScanOutcome = HostScanOutcome.Normal,
     val hostAuthOutcome: HostAuthOutcome = HostAuthOutcome.Normal,
+    val otaOutcome: OtaOutcome = OtaOutcome.Success,
 )
 
 data class PairUiState(

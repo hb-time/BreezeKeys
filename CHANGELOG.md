@@ -11,6 +11,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **ESP32-C3 firmware 0.10.0 — production OTA.** A/B partition table
+  (`ota_0`/`ota_1`, 1.75 MB each, otadata), bootloader rollback, HTTPS manifest
+  download with CA-bundle TLS, detached Ed25519 signature verification, streamed
+  `esp_ota_write` with SHA-256/length/chip checks, `READY → REBOOTING →
+  SELF_TEST → SUCCESS` state machine, local health check before
+  `esp_ota_mark_app_valid_cancel_rollback()`, and automatic bootloader rollback
+  on a failed self-test. NVS (Wi-Fi, keyboard bond, host table + PSK) is kept.
+- Control GATT commands `ota_check` / `ota_start` / `ota_cancel` / `ota_status`
+  plus an `ota_status` event with real bytes/percent; downgrades are rejected
+  from GATT and only the serial console `ota force` can authorise one.
+- Android control terminal firmware page: current version/partition, manifest
+  URL, check/confirm/cancel, real progress, persisted success/failure/rollback
+  result; demo mode simulates all four outcomes.
+- OTA tooling: `tools/ota/build_manifest.py` (Ed25519 detached signature),
+  `check_layout.py`, `make_usb_package.py` (individual-offset migration that
+  preserves `0x9000` NVS), `ci_artifacts.py`, and the manual
+  `.github/workflows/ota.yml` signing workflow (no release is published).
+- Docs: [`docs/ota.md`](docs/ota.md) — partitions, state machine, manifest,
+  security, migration, recovery and the PASS/FAIL/BLOCKED test matrix; release
+  guide updated.
+
 - **Control terminal 0.2.0 — landscape quick-switch panel.** Two modes over the
   ESP host table: a one-machine-per-page pager (swipe left/right) and a
   left-to-right layout of all paired machines. Cards show slot, name,

@@ -15,6 +15,7 @@ sources; check the upstream terms before redistributing a built artifact.
 |---|---|---|
 | `esp/src/bt/esp_hid_gap.c`, `esp/src/bt/esp_hid_gap.h` (adapted from the ESP-IDF `esp_hid_host` example) | ESP-IDF 5.4 era, Copyright 2021-2024 Espressif Systems (Shanghai) CO LTD | `Unlicense OR CC0-1.0` (SPDX headers in the files); texts: `LICENSES/Unlicense.txt`, `LICENSES/CC0-1.0.txt` |
 | ESP-IDF framework, `esp_hid` component, RISC-V toolchain | downloaded by PlatformIO (`platform = espressif32@6.10.0`, `framework = espidf`) | Apache-2.0 / other upstream terms (not vendored here) |
+| `esp/src/core/wh_ed25519.c` (trimmed TweetNaCl: SHA-512 + Ed25519 verify) | TweetNaCl 20140427 (Daniel J. Bernstein et al.) | Public domain (<https://tweetnacl.cr.yp.to/>); attribution retained in the file header |
 
 ## Android apps
 

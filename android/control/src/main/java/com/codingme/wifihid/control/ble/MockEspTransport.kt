@@ -10,6 +10,8 @@ import com.codingme.wifihid.control.model.KbdScanOutcome
 import com.codingme.wifihid.control.model.KeyboardInfo
 import com.codingme.wifihid.control.model.KeyboardPhase
 import com.codingme.wifihid.control.model.MockScenarios
+import com.codingme.wifihid.control.model.OtaOutcome
+import com.codingme.wifihid.control.model.OtaPhase
 import com.codingme.wifihid.control.model.WifiInfo
 import com.codingme.wifihid.control.model.WifiNetwork
 import com.codingme.wifihid.control.model.WifiOutcome
@@ -83,10 +85,24 @@ class MockEspTransport : BleTransport {
     private var wantConnected = false
     private var scanJob: Job? = null
     private var connectJob: Job? = null
+    private var otaJob: Job? = null
 
     private var uptimeStart = System.currentTimeMillis()
     private var uptimeBaseSec = 3725L
     private var deviceIp: String? = null
+    private var otaVersion = "0.10.0"
+    private var otaState = OtaPhase.Idle
+    private var otaTarget: String? = null
+    private var otaChannel: String? = null
+    private var otaNotes: String? = null
+    private var otaError: String? = null
+    private var otaMessage: String? = null
+    private var otaBytes = 0L
+    private var otaTotal = 0L
+    private var otaPercent = 0
+    private var otaAttempt = 0
+    private var otaAvailable = false
+    private var otaRollback = false
     private var wifi = WifiInfo()
     private var keyboard = KeyboardInfo()
     private val mockHosts = mutableListOf<MockHost>()
@@ -210,6 +226,7 @@ class MockEspTransport : BleTransport {
 
     override fun dispose() {
         disconnect()
+        otaJob?.cancel()
         scope.cancel()
     }
 
@@ -665,6 +682,67 @@ class MockEspTransport : BleTransport {
                 }
             }
 
+            "ota_check" -> {
+                emitResult(id, data = otaJson())
+                otaJob?.cancel()
+                otaState = OtaPhase.Checking
+                otaAvailable = false
+                otaError = null
+                otaMessage = null
+                emitEvent("ota_status", otaJson())
+                otaJob = scope.launch {
+                    delay(650)
+                    when (scenarios.value.otaOutcome) {
+                        OtaOutcome.NoUpdate -> {
+                            otaTarget = null
+                            otaChannel = null
+                            otaNotes = null
+                            otaAvailable = false
+                            otaState = OtaPhase.Idle
+                            otaError = null
+                            otaMessage = null
+                        }
+                        else -> {
+                            otaTarget = "0.11.0"
+                            otaChannel = "beta"
+                            otaNotes = "修复：OTA 自检、BLE 重连退避；新增固件版本页。"
+                            otaAvailable = true
+                            otaTotal = 1_540_096
+                            otaState = OtaPhase.Idle
+                            otaError = null
+                            otaMessage = null
+                        }
+                    }
+                    emitEvent("ota_status", otaJson())
+                }
+            }
+
+            "ota_start" -> {
+                if (otaState != OtaPhase.Idle && otaState != OtaPhase.Failed &&
+                    otaState != OtaPhase.RolledBack && otaState != OtaPhase.Success
+                ) {
+                    emitResult(id, ok = false, error = "busy", message = "升级正在进行中")
+                } else {
+                    emitResult(id, data = otaJson())
+                    startMockOta()
+                }
+            }
+
+            "ota_cancel" -> {
+                if (otaState == OtaPhase.Checking || otaState == OtaPhase.Downloading) {
+                    otaJob?.cancel()
+                    otaState = OtaPhase.Failed
+                    otaError = "cancelled"
+                    otaMessage = "升级已取消（旧固件仍在运行）"
+                    emitResult(id, data = otaJson())
+                    emitEvent("ota_status", otaJson())
+                } else {
+                    emitResult(id, ok = false, error = "not_cancellable", message = "当前阶段不允许取消")
+                }
+            }
+
+            "ota_status" -> emitResult(id, data = otaJson())
+
             "device_reboot" -> {
                 emitResult(id)
                 scope.launch {
@@ -739,6 +817,100 @@ class MockEspTransport : BleTransport {
         return 16 + (lastOctet % 19)
     }
 
+    private fun otaJson(): JSONObject = JSONObject().apply {
+        put("state", otaState.wire)
+        put("current", otaVersion)
+        put("version", otaTarget ?: JSONObject.NULL)
+        put("previous", if (otaTarget != null) otaVersion else JSONObject.NULL)
+        put("channel", otaChannel ?: JSONObject.NULL)
+        put("notes", otaNotes ?: JSONObject.NULL)
+        put("error", otaError ?: JSONObject.NULL)
+        put("message", otaMessage ?: JSONObject.NULL)
+        put("bytes", otaBytes)
+        put("total", otaTotal)
+        put("percent", otaPercent)
+        put("attempt", otaAttempt)
+        put("available", otaAvailable)
+        put("rollback", otaRollback)
+        put("pending_verify", otaState == OtaPhase.SelfTest)
+        put("capable", true)
+        put("busy", otaState == OtaPhase.Checking || otaState == OtaPhase.Downloading ||
+            otaState == OtaPhase.Verifying || otaState == OtaPhase.Ready || otaState == OtaPhase.Rebooting)
+        put("partition", "ota_0")
+        put("slot_size", 1_835_008)
+    }
+
+    private fun startMockOta() {
+        val outcome = scenarios.value.otaOutcome
+        if (outcome == OtaOutcome.NoUpdate) {
+            otaError = "no_update"
+            otaMessage = "当前已是最新版本"
+            otaState = OtaPhase.Failed
+            emitEvent("ota_status", otaJson())
+            return
+        }
+        otaTarget = "0.11.0"
+        otaChannel = "beta"
+        otaNotes = "修复：OTA 自检、BLE 重连退避；新增固件版本页。"
+        otaAvailable = false
+        otaError = null
+        otaMessage = null
+        otaRollback = false
+        otaTotal = 1_540_096
+        otaBytes = 0
+        otaPercent = 0
+        otaAttempt = 1
+        otaState = OtaPhase.Downloading
+        otaJob?.cancel()
+        otaJob = scope.launch {
+            emitEvent("ota_status", otaJson())
+            val steps = 10
+            for (i in 1..steps) {
+                delay(260)
+                otaBytes = otaTotal * i / steps
+                otaPercent = i * 100 / steps
+                emitEvent("ota_status", otaJson())
+                if (outcome == OtaOutcome.DownloadFailure && i == 6) {
+                    otaState = OtaPhase.Failed
+                    otaError = "download_failed"
+                    otaMessage = "下载中断（已保留旧固件，可重试）"
+                    emitEvent("ota_status", otaJson())
+                    return@launch
+                }
+            }
+            otaState = OtaPhase.Verifying
+            emitEvent("ota_status", otaJson())
+            delay(700)
+            otaState = OtaPhase.Ready
+            emitEvent("ota_status", otaJson())
+            delay(500)
+            otaState = OtaPhase.Rebooting
+            emitEvent("ota_status", otaJson())
+            delay(900)
+            otaState = OtaPhase.SelfTest
+            emitEvent("ota_status", otaJson())
+            delay(1200)
+            if (outcome == OtaOutcome.Rollback) {
+                otaState = OtaPhase.RolledBack
+                otaRollback = true
+                otaError = "self_test_failed"
+                otaMessage = "新固件自检失败，已自动回滚到 $otaVersion"
+                otaAvailable = false
+                emitEvent("ota_status", otaJson())
+            } else {
+                otaVersion = "0.11.0"
+                otaState = OtaPhase.Success
+                otaRollback = false
+                otaError = null
+                otaMessage = null
+                otaAvailable = false
+                otaPercent = 100
+                emitEvent("ota_status", otaJson())
+                emitEvent("state", snapshotJson())
+            }
+        }
+    }
+
     private fun snapshotJson(): JSONObject {
         val uptime = uptimeBaseSec + (System.currentTimeMillis() - uptimeStart) / 1000
         return JSONObject().apply {
@@ -746,12 +918,18 @@ class MockEspTransport : BleTransport {
                 "device",
                 JSONObject().apply {
                     put("name", "wifihid-ctrl")
-                    put("fw", "0.8.0-ctrl")
+                    put("fw", "$otaVersion-ctrl")
+                    put("fw_build", otaVersion)
+                    put("hw", "esp32-c3-devkitm-1")
+                    put("chip", "esp32c3")
+                    put("partition", "ota_0")
+                    put("slot_size", 1_835_008)
                     put("mac", "02:00:00:00:00:00")
                     put("ip", deviceIp ?: JSONObject.NULL)
-                    put("free_flash", 785_680)
+                    put("free_flash", 296_000)
                     put("free_heap", 148_512)
                     put("uptime", uptime)
+                    put("ota", otaJson())
                 },
             )
             put(

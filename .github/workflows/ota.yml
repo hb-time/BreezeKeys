@@ -1,0 +1,106 @@
+name: BreezeKeys OTA package
+
+# Manual, signing-only OTA packaging. It never publishes a GitHub Release and
+# never flashes a device. Artifacts are downloaded from the Actions run and
+# attached to a release only after the release gate in docs/release.md passes.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "stable or beta"
+        type: choice
+        options: [beta, stable]
+        default: beta
+      manifest_url:
+        description: "Public HTTPS URL that will serve the app-only .bin"
+        required: true
+        type: string
+      notes:
+        description: "Release notes embedded in the signed manifest"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: ota-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build signed OTA package
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require signing credentials
+        env:
+          OTA_SIGNING_KEY_B64: ${{ secrets.OTA_SIGNING_KEY_B64 }}
+          OTA_PUBKEY_HEX: ${{ secrets.OTA_PUBKEY_HEX }}
+        run: |
+          test -n "$OTA_SIGNING_KEY_B64" || { echo "::error::OTA_SIGNING_KEY_B64 secret is required"; exit 1; }
+          test -n "$OTA_PUBKEY_HEX" || { echo "::error::OTA_PUBKEY_HEX secret is required"; exit 1; }
+          test "${#OTA_PUBKEY_HEX}" -eq 64 || { echo "::error::OTA_PUBKEY_HEX must be 64 hex chars"; exit 1; }
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            esp/.pio
+          key: ${{ runner.os }}-pio-ota-${{ hashFiles('esp/platformio.ini', 'esp/sdkconfig.defaults', 'esp/partitions.csv') }}
+      - name: Install PlatformIO and manifest tooling
+        run: python -m pip install --upgrade platformio cryptography
+      - name: Build firmware with the release public key
+        working-directory: esp
+        env:
+          OTA_PUBKEY_HEX: ${{ secrets.OTA_PUBKEY_HEX }}
+        run: |
+          PLATFORMIO_BUILD_FLAGS="-DWH_OTA_PUBKEY_HEX=\\\"${OTA_PUBKEY_HEX}\\\"" pio run -e esp32c3
+      - name: Check A/B layout and image size
+        run: python3 tools/ota/check_layout.py
+      - name: Build signed manifest
+        env:
+          OTA_SIGNING_KEY_B64: ${{ secrets.OTA_SIGNING_KEY_B64 }}
+          MANIFEST_URL: ${{ inputs.manifest_url }}
+          NOTES: ${{ inputs.notes }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 tools/ota/firmware_version.py)"
+          umask 077
+          printf '%s' "$OTA_SIGNING_KEY_B64" | base64 -d > /tmp/ota-release-key.pem
+          python3 tools/ota/build_manifest.py \
+            --app esp/.pio/build/esp32c3/firmware.bin \
+            --version "$VERSION" \
+            --build "${GITHUB_SHA::8}" \
+            --channel "$CHANNEL" \
+            --url "$MANIFEST_URL" \
+            --notes "$NOTES" \
+            --key /tmp/ota-release-key.pem \
+            --out esp/dist/ota
+          python3 tools/ota/make_usb_package.py --version "$VERSION" --out esp/dist/ota
+          rm -f /tmp/ota-release-key.pem
+      - name: Verify the release public key matches the signature
+        env:
+          OTA_PUBKEY_HEX: ${{ secrets.OTA_PUBKEY_HEX }}
+        run: |
+          test "$(cat esp/dist/ota/manifest.pub)" = "$OTA_PUBKEY_HEX" || {
+            echo "::error::manifest.pub does not match OTA_PUBKEY_HEX"; exit 1; }
+          python3 - <<'PY'
+          import base64, pathlib
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+          m = pathlib.Path("esp/dist/ota/manifest.json").read_bytes()
+          sig = base64.b64decode(pathlib.Path("esp/dist/ota/manifest.json.sig").read_text())
+          pub = Ed25519PublicKey.from_public_bytes(
+              bytes.fromhex(pathlib.Path("esp/dist/ota/manifest.pub").read_text().strip()))
+          pub.verify(sig, m)
+          print("release manifest signature verified")
+          PY
+      - name: Upload OTA package (no release is published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: breezekeys-ota-${{ inputs.channel }}
+          path: esp/dist/ota/**

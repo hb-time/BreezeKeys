@@ -1,5 +1,9 @@
-# Custom partition table for the wifi-hid ESP32-C3 controller (4 MB flash).
+# BreezeKeys ESP32-C3 partition table (4 MB flash) with A/B OTA slots.
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x6000,
-phy_init, data, phy,     0xf000,   0x1000,
-factory,  app,  factory, 0x10000,  0x1F0000,
+otadata,  data, ota,     0xf000,   0x2000,
+phy_init, data, phy,     0x11000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x1C0000,
+ota_1,    app,  ota_1,   0x1E0000, 0x1C0000,
+# 0x3A0000..0x400000 (384 KB) is intentionally left unallocated for a future
+# data partition (logs / crash dumps). OTA must never resize these slots.

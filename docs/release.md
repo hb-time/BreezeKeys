@@ -22,7 +22,7 @@ versions:
 | Android bridge app | 0.6.1 (`USER_SERVICE_VERSION=6`) | `android/app/build.gradle.kts` |
 | Android control terminal | 0.2.0 | `android/control/build.gradle.kts` |
 | Rust host / desktop target | 0.4.0 | `sender/Cargo.toml` |
-| ESP32-C3 firmware | 0.9.0 | `esp/platformio.ini` |
+| ESP32-C3 firmware | 0.10.0 (A/B OTA + Ed25519 manifest) | `esp/platformio.ini` |
 | Repository / product brand | BreezeKeys | `README.md`, `LICENSE` |
 
 For the first public release, use a single project tag (for example
@@ -38,7 +38,7 @@ below is satisfied; tags are what trigger `.github/workflows/release.yml`.
 | Artifact | Contents |
 |---|---|
 | `android-apks` | `app-debug.apk`, `control-release.apk` |
-| `esp32c3-firmware` | `firmware.bin` |
+| `esp32c3-firmware` | `firmware.bin`, `dist/ota/breezekeys-firmware-<ver>-app.bin`, signed CI manifest (`manifest.json`/`.sig`/`.pub`; ephemeral key, not for devices), USB migration package (`usb-migration-<ver>/`) |
 
 The Rust and native jobs build/test but do not upload artifacts. The Linux Rust
 leg additionally runs `packaging/linux/build-deb.sh --no-build` as a packaging
@@ -59,15 +59,20 @@ GitHub Release containing:
 | `breezekeys-sender-windows-x86_64.exe` | Windows CLI / `serve` |
 | `breezekeys-app-debug.apk` | Android bridge app (debug build) |
 | `breezekeys-control-release.apk` | Android control terminal (release build, debug-key signed) |
-| `breezekeys-firmware-esp32c3.bin` | ESP32-C3 firmware |
+| `breezekeys-firmware-esp32c3.bin` | ESP32-C3 app-only firmware (also the OTA image) |
+| `breezekeys-firmware-<ver>-usb-migration.zip` | First-time USB migration package for old factory-only devices (bootloader + table + otadata + app; preserves NVS) — attach only for migration |
 | `SHA256SUMS` | SHA-256 checksums for every file above |
 
 GitHub additionally attaches auto-generated source archives and release notes.
 Manual dispatch with an empty `tag` only builds Actions artifacts and does not
 publish a Release. `prerelease` can be set for manual runs.
 
-**Not included:** signed APKs, Windows installers/MSI, Linux `.deb`/AppImage,
-ESP merged flash images, OTA/auto-update. These require additional signing or
+**Not included in the automatic release:** automatic/unattended OTA rollout,
+merged 0x0 ESP flash images, and any OTA manifest signed with an ephemeral key.
+OTA packages are produced manually by `.github/workflows/ota.yml` with the
+release key and are attached after the gate; see [`docs/ota.md`](ota.md) for
+manifest, signature, migration and rollback rules. Signed APKs, Windows
+installers/MSI and AppImage also require additional signing or
 packaging work.
 
 ## Build a local bundle (no publishing)

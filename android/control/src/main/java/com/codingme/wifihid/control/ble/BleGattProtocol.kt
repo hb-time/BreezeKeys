@@ -6,6 +6,8 @@ import com.codingme.wifihid.control.model.HostEntry
 import com.codingme.wifihid.control.model.KbdCandidate
 import com.codingme.wifihid.control.model.KeyboardInfo
 import com.codingme.wifihid.control.model.KeyboardPhase
+import com.codingme.wifihid.control.model.OtaInfo
+import com.codingme.wifihid.control.model.OtaPhase
 import com.codingme.wifihid.control.model.WifiInfo
 import com.codingme.wifihid.control.model.WifiNetwork
 import com.codingme.wifihid.control.model.WifiPhase
@@ -206,11 +208,17 @@ object StateCodec {
             DeviceInfo(
                 name = d.stringOrNull("name") ?: "wifihid-ctrl",
                 firmware = d.stringOrNull("fw") ?: d.stringOrNull("firmware") ?: "0.8.0-ctrl",
+                build = d.stringOrNull("fw_build"),
+                hardware = d.stringOrNull("hw"),
+                chip = d.stringOrNull("chip"),
+                partition = d.stringOrNull("partition"),
+                slotSize = d.longOrNull("slot_size") ?: 0L,
                 mac = d.stringOrNull("mac") ?: "—",
                 ip = ip,
                 freeFlashBytes = d.intOrNull("free_flash"),
                 freeHeapBytes = d.intOrNull("free_heap"),
                 uptimeSec = d.longOrNull("uptime") ?: 0L,
+                ota = parseOta(d.optJSONObject("ota")),
             )
         }
         val wifi = data.optJSONObject("wifi")?.let { w ->
@@ -280,6 +288,32 @@ object StateCodec {
             )
         }
         return out
+    }
+
+    /** OTA status carried inside `device.ota` and every `ota_status` event. */
+    fun parseOta(json: JSONObject?): OtaInfo {
+        if (json == null) return OtaInfo()
+        return OtaInfo(
+            state = OtaPhase.fromWire(json.stringOrNull("state")),
+            currentVersion = json.stringOrNull("current").orEmpty(),
+            targetVersion = json.stringOrNull("version"),
+            previousVersion = json.stringOrNull("previous"),
+            channel = json.stringOrNull("channel"),
+            notes = json.stringOrNull("notes"),
+            errorCode = json.stringOrNull("error"),
+            errorMessage = json.stringOrNull("message"),
+            bytes = json.longOrNull("bytes") ?: 0L,
+            totalBytes = json.longOrNull("total") ?: 0L,
+            percent = json.intOrNull("percent") ?: 0,
+            attempt = json.intOrNull("attempt") ?: 0,
+            available = json.boolOrNull("available") ?: false,
+            rollback = json.boolOrNull("rollback") ?: false,
+            pendingVerify = json.boolOrNull("pending_verify") ?: false,
+            capable = json.boolOrNull("capable") ?: true,
+            busy = json.boolOrNull("busy") ?: false,
+            partition = json.stringOrNull("partition"),
+            slotSize = json.longOrNull("slot_size") ?: 0L,
+        )
     }
 
     fun parseWifiNetwork(data: JSONObject): WifiNetwork? {

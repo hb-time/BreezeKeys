@@ -123,7 +123,26 @@ jobs:
       - name: Build firmware
         working-directory: esp
         run: pio run -e esp32c3
+      - name: Install OTA manifest tooling
+        run: python -m pip install cryptography
+      - name: Check A/B layout and app size
+        run: python3 tools/ota/check_layout.py
+      - name: Build USB migration package (preserves NVS)
+        run: |
+          VERSION="$(python3 tools/ota/firmware_version.py)"
+          python3 tools/ota/make_usb_package.py --version "$VERSION" --out esp/dist/ota
+      - name: Build CI OTA manifest with an ephemeral key
+        run: |
+          VERSION="$(python3 tools/ota/firmware_version.py)"
+          python3 tools/ota/ci_artifacts.py \
+            --app esp/.pio/build/esp32c3/firmware.bin \
+            --version "$VERSION" --build "ci-${GITHUB_SHA::8}" \
+            --out esp/dist/ota
+      - name: List OTA artifacts
+        run: find esp/dist/ota -type f -printf '%P %s bytes\n' | sort
       - uses: actions/upload-artifact@v4
         with:
           name: esp32c3-firmware
-          path: esp/.pio/build/esp32c3/firmware.bin
+          path: |
+            esp/.pio/build/esp32c3/firmware.bin
+            esp/dist/ota/**

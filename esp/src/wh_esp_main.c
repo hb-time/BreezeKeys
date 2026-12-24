@@ -82,6 +82,7 @@
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "wh_gatts.h"
+#include "wh_ota_fw.h"
 
 #define TAG "wifihid-esp"
 #define WIFI_CONNECTED_BIT BIT0
@@ -1559,6 +1560,10 @@ typedef enum {
     CTRL_CMD_USE,
     CTRL_CMD_DEVICE_REBOOT,
     CTRL_CMD_FACTORY_RESET,
+    CTRL_CMD_OTA_CHECK,
+    CTRL_CMD_OTA_START,
+    CTRL_CMD_OTA_CANCEL,
+    CTRL_CMD_OTA_STATUS,
 } ctrl_cmd_kind_t;
 
 typedef struct {
@@ -1571,6 +1576,7 @@ typedef struct {
     char a[64]; /* ssid | host | keyboard address */
     char b[72]; /* password | psk */
     char c[48]; /* name */
+    char d[WH_OTA_URL_LEN]; /* OTA manifest URL */
 } ctrl_cmd_msg_t;
 
 static QueueHandle_t s_ctrl_cmd_q;
@@ -1642,6 +1648,162 @@ static void ctrl_emit_event(const char *event, cJSON *data)
     cJSON_AddStringToObject(o, "event", event);
     cJSON_AddItemToObject(o, "data", data != NULL ? data : cJSON_CreateObject());
     ctrl_json_send(o);
+}
+
+/* ---- OTA: status JSON, control events, boot health check ---- */
+
+static bool s_gatts_ready;
+static bool s_ctrl_ready;
+static char s_ota_url[WH_OTA_URL_LEN];
+
+static cJSON *ota_status_json_ex(const wh_ota_status_t *st, bool with_progress)
+{
+    cJSON *o = cJSON_CreateObject();
+
+    cJSON_AddStringToObject(o, "state", wh_ota_state_str(st->state));
+    cJSON_AddStringToObject(o, "current", st->current_version);
+    cJSON_AddStringToObject(o, "version", st->target_version);
+    cJSON_AddStringToObject(o, "previous", st->previous_version);
+    cJSON_AddStringToObject(o, "channel", st->channel);
+    cJSON_AddStringToObject(o, "notes", st->notes);
+    if (st->error_code[0]) {
+        cJSON_AddStringToObject(o, "error", st->error_code);
+    } else {
+        cJSON_AddNullToObject(o, "error");
+    }
+    if (st->error_message[0]) {
+        cJSON_AddStringToObject(o, "message", st->error_message);
+    } else {
+        cJSON_AddNullToObject(o, "message");
+    }
+    if (with_progress) {
+        /* Volatile fields belong in ota_status events only: putting them in the
+         * structural snapshot would emit a full `state` frame every 100 ms
+         * while the download progresses. */
+        cJSON_AddNumberToObject(o, "bytes", (double)st->done_bytes);
+        cJSON_AddNumberToObject(o, "total", (double)st->total_bytes);
+        cJSON_AddNumberToObject(o, "percent", st->percent);
+        cJSON_AddNumberToObject(o, "attempt", st->attempt);
+        cJSON_AddBoolToObject(o, "pending_verify", st->pending_verify);
+        cJSON_AddBoolToObject(o, "busy", st->busy);
+    }
+    cJSON_AddBoolToObject(o, "available", st->available);
+    cJSON_AddBoolToObject(o, "rollback", st->rollback);
+    cJSON_AddBoolToObject(o, "capable", st->capable);
+    cJSON_AddStringToObject(o, "partition", st->running_partition);
+    cJSON_AddNumberToObject(o, "slot_size", (double)st->partition_size);
+    return o;
+}
+
+static cJSON *ota_status_json(const wh_ota_status_t *st)
+{
+    return ota_status_json_ex(st, true);
+}
+
+static void ota_event_cb(const wh_ota_status_t *st)
+{
+    ctrl_emit_event("ota_status", ota_status_json(st));
+}
+
+static bool ota_health_check(char *reason, size_t reason_cap)
+{
+    nvs_handle_t nvs;
+    esp_err_t err;
+    size_t blob_len = 0;
+
+    /* NVS must open and the host-table key must be readable (NOT_FOUND is a
+     * perfectly healthy empty table). */
+    err = nvs_open(NVS_NS, NVS_READONLY, &nvs);
+    if (err != ESP_OK) {
+        snprintf(reason, reason_cap, "NVS 不可读 (%s)", esp_err_to_name(err));
+        return false;
+    }
+    err = nvs_get_blob(nvs, "hosts", NULL, &blob_len);
+    nvs_close(nvs);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        snprintf(reason, reason_cap, "NVS 主机表损坏 (%s)", esp_err_to_name(err));
+        return false;
+    }
+    if (!g_wifi_started) {
+        snprintf(reason, reason_cap, "Wi-Fi 子系统未启动");
+        return false;
+    }
+    if (!g_bt_ready) {
+        snprintf(reason, reason_cap, "BLE 子系统未启动");
+        return false;
+    }
+    if (!s_gatts_ready) {
+        snprintf(reason, reason_cap, "BLE 控制服务未注册");
+        return false;
+    }
+    if (!s_ctrl_ready) {
+        snprintf(reason, reason_cap, "控制任务未启动");
+        return false;
+    }
+    if (esp_get_free_heap_size() < 60000) {
+        snprintf(reason, reason_cap, "剩余堆不足 (%u B)",
+                 (unsigned)esp_get_free_heap_size());
+        return false;
+    }
+    if (uxTaskGetStackHighWaterMark(NULL) < 512) {
+        snprintf(reason, reason_cap, "健康检查任务栈余量不足 (%u B)",
+                 (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        return false;
+    }
+    return true;
+}
+
+static void ota_release_inputs(void)
+{
+    /* Called from the OTA task: never touch host sessions here. The main loop
+     * releases held keys synchronously before wh_ota_start(), where it is the
+     * only writer of g_last_kbd/g_last_mouse. */
+    printf("[ota] update window starting (held input was released by the main loop)\n");
+}
+
+static void ota_save_url(const char *url)
+{
+    nvs_handle_t nvs;
+
+    snprintf(s_ota_url, sizeof(s_ota_url), "%s", url);
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        (void)nvs_set_str(nvs, "ota_url", s_ota_url);
+        (void)nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+}
+
+static void ota_load_url(void)
+{
+    nvs_handle_t nvs;
+    size_t len = sizeof(s_ota_url);
+
+    if (nvs_open(NVS_NS, NVS_READONLY, &nvs) != ESP_OK) {
+        s_ota_url[0] = '\0';
+        return;
+    }
+    if (nvs_get_str(nvs, "ota_url", s_ota_url, &len) != ESP_OK) {
+        s_ota_url[0] = '\0';
+    }
+    nvs_close(nvs);
+}
+
+static const char *ota_start_err(esp_err_t e)
+{
+    switch (e) {
+    case ESP_OK:
+        return "ok";
+    case ESP_ERR_INVALID_STATE:
+        return "busy";
+    case ESP_ERR_INVALID_ARG:
+        return "bad_url";
+    case ESP_ERR_NOT_SUPPORTED:
+        return "no_ota_partition";
+    case ESP_ERR_NOT_ALLOWED:
+        return "downgrade_blocked";
+    default:
+        return "ota_error";
+    }
 }
 
 static const char *ctrl_arg_str(const cJSON *args, const char *key)
@@ -1885,6 +2047,7 @@ static cJSON *ctrl_build_snapshot(bool real)
     char ip[20];
     char ssid[33];
     char pass[65];
+    wh_ota_status_t ota;
     bool prov = load_wifi_creds(ssid, sizeof(ssid), pass, sizeof(pass));
     bool connected = wifi_is_connected();
     bool have_ip = connected && wifi_ip_string(ip, sizeof(ip));
@@ -1897,6 +2060,13 @@ static cJSON *ctrl_build_snapshot(bool real)
     ctrl_mac_str(mac);
     cJSON_AddStringToObject(dev, "name", "wifihid-ctrl");
     cJSON_AddStringToObject(dev, "fw", CONFIG_WH_FW_VERSION "-ctrl");
+    cJSON_AddStringToObject(dev, "fw_build", wh_ota_current_build());
+    cJSON_AddStringToObject(dev, "hw", CONFIG_WH_HW_VERSION);
+    cJSON_AddStringToObject(dev, "chip", "esp32c3");
+    wh_ota_get_status(&ota);
+    cJSON_AddStringToObject(dev, "partition", ota.running_partition);
+    cJSON_AddNumberToObject(dev, "slot_size", (double)ota.partition_size);
+    cJSON_AddItemToObject(dev, "ota", ota_status_json_ex(&ota, false));
     cJSON_AddStringToObject(dev, "mac", mac);
     if (have_ip) {
         cJSON_AddStringToObject(dev, "ip", ip);
@@ -2771,6 +2941,63 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         break;
     }
 
+    case CTRL_CMD_OTA_CHECK:
+    case CTRL_CMD_OTA_START: {
+        const char *url = cmd->d[0] ? cmd->d : s_ota_url;
+        esp_err_t e;
+        wh_ota_status_t st;
+
+        if (url[0] == '\0') {
+            ctrl_reply_err(cmd->id, "no_url", "未配置更新地址（控制端请填写 manifest URL）");
+            break;
+        }
+        if (cmd->kind == CTRL_CMD_OTA_START) {
+            release_active_inputs();
+            e = wh_ota_start(url, false);
+        } else {
+            e = wh_ota_check(url);
+        }
+        wh_ota_get_status(&st);
+        if (e != ESP_OK) {
+            const char *code = ota_start_err(e);
+
+            ctrl_reply_err(cmd->id, code,
+                           e == ESP_ERR_NOT_ALLOWED
+                               ? "禁止降级"
+                               : (e == ESP_ERR_INVALID_STATE
+                                      ? "升级正在进行中或没有可用的 OTA 分区"
+                                      : (e == ESP_ERR_NOT_SUPPORTED
+                                             ? "设备没有 OTA 分区，需要一次 USB 串口迁移"
+                                             : "更新请求被拒绝（地址必须是 HTTPS）")));
+            break;
+        }
+        ctrl_reply_ok(cmd->id, ota_status_json(&st));
+        printf("[ctrl] %s requested: %.120s\n",
+               cmd->kind == CTRL_CMD_OTA_START ? "ota_start" : "ota_check", url);
+        break;
+    }
+
+    case CTRL_CMD_OTA_CANCEL: {
+        esp_err_t e = wh_ota_cancel();
+        wh_ota_status_t st;
+
+        wh_ota_get_status(&st);
+        if (e != ESP_OK) {
+            ctrl_reply_err(cmd->id, "not_cancellable", "当前阶段不允许取消（仅检查/下载中可取消）");
+            break;
+        }
+        ctrl_reply_ok(cmd->id, ota_status_json(&st));
+        break;
+    }
+
+    case CTRL_CMD_OTA_STATUS: {
+        wh_ota_status_t st;
+
+        wh_ota_get_status(&st);
+        ctrl_reply_ok(cmd->id, ota_status_json(&st));
+        break;
+    }
+
     case CTRL_CMD_DEVICE_REBOOT:
         ctrl_reply_ok(cmd->id, NULL);
         release_active_inputs();
@@ -2927,6 +3154,29 @@ static void ctrl_handle_line(char *line)
                 }
                 msg.index = (int16_t)index;
             }
+        } else if (strcmp(cmd, "ota_check") == 0 || strcmp(cmd, "ota_start") == 0) {
+            const char *url = ctrl_arg_str(args, "url");
+
+            if (ctrl_arg_bool(args, "allow_downgrade", false)) {
+                ctrl_reply_err(id, "downgrade_blocked",
+                               "控制端不允许降级；如确需恢复，请在串口控制台使用 ota force");
+                cJSON_Delete(root);
+                return;
+            }
+            if (url != NULL && url[0] != '\0' && strlen(url) >= WH_OTA_URL_LEN) {
+                amsg = "更新地址过长";
+                ok = false;
+            } else {
+                msg.kind = strcmp(cmd, "ota_check") == 0 ? CTRL_CMD_OTA_CHECK
+                                                          : CTRL_CMD_OTA_START;
+                if (url != NULL) {
+                    snprintf(msg.d, sizeof(msg.d), "%s", url);
+                }
+            }
+        } else if (strcmp(cmd, "ota_cancel") == 0) {
+            msg.kind = CTRL_CMD_OTA_CANCEL;
+        } else if (strcmp(cmd, "ota_status") == 0) {
+            msg.kind = CTRL_CMD_OTA_STATUS;
         } else if (strcmp(cmd, "device_reboot") == 0) {
             msg.kind = CTRL_CMD_DEVICE_REBOOT;
         } else if (strcmp(cmd, "factory_reset") == 0) {
@@ -3056,6 +3306,7 @@ static void ctrl_start(void)
         printf("[ctrl] task creation failed; control terminal disabled\n");
         return;
     }
+    s_ctrl_ready = true;
     s_ctrl_state_last[0] = '\0';
     s_ctrl_last_tick_ms = 0;
     s_last_state_ms = 0;
@@ -3118,6 +3369,15 @@ static void print_status(void)
 
     wh_secure_zero(pass, sizeof(pass));
     printf("[status] uptime=%llu ms\n", (unsigned long long)wh_port_now_ms());
+    {
+        wh_ota_status_t ost;
+
+        wh_ota_get_status(&ost);
+        printf("[status] ota: fw=%s build=%s hw=%s slot=%s boot=%s state=%s capable=%s\n",
+               wh_ota_current_version(), wh_ota_current_build(), CONFIG_WH_HW_VERSION,
+               ost.running_partition, ost.boot_partition, wh_ota_state_str(ost.state),
+               ost.capable ? "yes" : "no");
+    }
     printf("[status] wifi: %s%s%s ssid=%s ip=%s\n", wifi_is_connected() ? "connected" : "disconnected",
            have_ssid ? "" : " (no credentials; use: wifi <ssid> <pass>)",
            "", have_ssid ? ssid : "-", wifi_ip_string(ip, sizeof(ip)) ? ip : "-");
@@ -3214,6 +3474,7 @@ static void print_help(void)
     printf("wifi-hid ESP32-C3 BLE controller commands:\n"
            "  wifi <ssid> <pass>    join Wi-Fi (saved to NVS)   | wifi = show\n"
            "  scan [ip]             UDP discover wifi-hid bridges (default broadcast)\n"
+           "  ota status|cancel|check|start|url <https>|force <https>  OTA firmware update\n"
            "  list                  list known hosts and pairing state\n"
            "  pair <idx> <pskhex>   save 64-hex PSK for a discovered host\n"
            "  use <idx>             switch active target (instant; other sessions stay connected)\n"
@@ -3539,6 +3800,60 @@ static void handle_command(char *line)
         printf("[ctrl] GATT control terminal (wifihid-ctrl): %s, mtu=%u\n",
                wh_gatts_connected() ? "connected" : "advertising / waiting",
                (unsigned)wh_gatts_mtu());
+    } else if (strcmp(argv[0], "ota") == 0) {
+        wh_ota_status_t st;
+
+        wh_ota_get_status(&st);
+        if (argc < 2 || strcmp(argv[1], "status") == 0) {
+            printf("[ota] state=%s current=%s target=%s slot=%s boot=%s capable=%s "
+                   "progress=%u%% (%llu/%llu) attempt=%u\n",
+                   wh_ota_state_str(st.state), st.current_version, st.target_version,
+                   st.running_partition, st.boot_partition, st.capable ? "yes" : "no",
+                   (unsigned)st.percent, (unsigned long long)st.done_bytes,
+                   (unsigned long long)st.total_bytes, (unsigned)st.attempt);
+            if (st.error_code[0]) {
+                printf("[ota] last error: %s (%s)\n", st.error_code, st.error_message);
+            }
+            printf("[ota] usage: ota status | ota cancel | ota url <https://...> | "
+                   "ota check <url> | ota start <url> | ota force <url> (recovery downgrade)\n");
+        } else if (strcmp(argv[1], "cancel") == 0) {
+            if (wh_ota_cancel() == ESP_OK) {
+                printf("[ota] cancel requested\n");
+            } else {
+                printf("[ota] cannot cancel in state %s\n", wh_ota_state_str(st.state));
+            }
+        } else if (strcmp(argv[1], "url") == 0) {
+            if (argc < 3 || strncmp(argv[2], "https://", 8) != 0) {
+                printf("[ota] usage: ota url <https://manifest>\n");
+            } else {
+                ota_save_url(argv[2]);
+                printf("[ota] manifest URL saved\n");
+            }
+        } else if (strcmp(argv[1], "check") == 0 || strcmp(argv[1], "start") == 0) {
+            const char *url = argc >= 3 ? argv[2] : s_ota_url;
+            esp_err_t e;
+
+            if (url[0] == '\0') {
+                printf("[ota] no manifest URL: use \"ota url <https://...>\"\n");
+            } else {
+                if (strcmp(argv[1], "start") == 0) {
+                    release_active_inputs();
+                }
+                e = strcmp(argv[1], "check") == 0 ? wh_ota_check(url)
+                                                  : wh_ota_start(url, false);
+                printf("[ota] %s -> %s\n", argv[1], esp_err_to_name(e));
+            }
+        } else if (strcmp(argv[1], "force") == 0) {
+            if (argc < 3 || strncmp(argv[2], "https://", 8) != 0) {
+                printf("[ota] usage: ota force <https://manifest>  (authorised recovery only)\n");
+            } else {
+                release_active_inputs();
+                printf("[ota] forced (downgrade-allowed) update -> %s\n",
+                       esp_err_to_name(wh_ota_start(argv[2], true)));
+            }
+        } else {
+            printf("[ota] unknown subcommand \"%s\"\n", argv[1]);
+        }
     } else if (strcmp(argv[0], "reboot") == 0) {
         printf("[sys] restarting\n");
         esp_restart();
@@ -3610,6 +3925,13 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+
+    /* OTA bookkeeping must run before any subsystem so a freshly booted
+     * update image can schedule its local self-test. */
+    ota_load_url();
+    if (wh_ota_init(ota_event_cb, ota_health_check, ota_release_inputs) != ESP_OK) {
+        printf("[ota] engine init failed; OTA commands disabled\n");
+    }
 
     uart_config_t ucfg = {
         .baud_rate = 115200,
@@ -3717,6 +4039,7 @@ void app_main(void)
                 printf("[ctrl] BLE GATT control service init failed (%d); control terminal disabled\n",
                        (int)err);
             } else {
+                s_gatts_ready = true;
                 printf("[ctrl] BLE GATT control service \"%s\" advertising (service 77696669-6869-6400-6374-726c00000001)\n",
                        gatts_name);
             }

@@ -22,6 +22,8 @@
 #include "wh_kbd.h"
 #include "wh_link.h"
 #include "wh_proto.h"
+#include "wh_ed25519.h"
+#include "wh_ota.h"
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -914,6 +916,137 @@ static void test_link_manual_connect_ticket(void)
     CHECK(l.recovered == 0, "manual connect is not counted as recovery");
 }
 
+
+static void test_ed25519(void)
+{
+    /* RFC 8032 section 7.1 test vectors (message is a byte, not ASCII). */
+    static const uint8_t pk1[32] = {
+        0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3,
+        0xc9, 0x64, 0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25,
+        0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
+    };
+    static const uint8_t sig1[64] = {
+        0xe5, 0x56, 0x43, 0x00, 0xc3, 0x60, 0xac, 0x72, 0x90, 0x86, 0xe2, 0xcc,
+        0x80, 0x6e, 0x82, 0x8a, 0x84, 0x87, 0x7f, 0x1e, 0xb8, 0xe5, 0xd9, 0x74,
+        0xd8, 0x73, 0xe0, 0x65, 0x22, 0x49, 0x01, 0x55, 0x5f, 0xb8, 0x82, 0x15,
+        0x90, 0xa3, 0x3b, 0xac, 0xc6, 0x1e, 0x39, 0x70, 0x1c, 0xf9, 0xb4, 0x6b,
+        0xd2, 0x5b, 0xf5, 0xf0, 0x59, 0x5b, 0xbe, 0x24, 0x65, 0x51, 0x41, 0x43,
+        0x8e, 0x7a, 0x10, 0x0b,
+    };
+    static const uint8_t pk2[32] = {
+        0x3d, 0x40, 0x17, 0xc3, 0xe8, 0x43, 0x89, 0x5a, 0x92, 0xb7, 0x0a, 0xa7,
+        0x4d, 0x1b, 0x7e, 0xbc, 0x9c, 0x98, 0x2c, 0xcf, 0x2e, 0xc4, 0x96, 0x8c,
+        0xc0, 0xcd, 0x55, 0xf1, 0x2a, 0xf4, 0x66, 0x0c,
+    };
+    static const uint8_t sig2[64] = {
+        0x92, 0xa0, 0x09, 0xa9, 0xf0, 0xd4, 0xca, 0xb8, 0x72, 0x0e, 0x82, 0x0b,
+        0x5f, 0x64, 0x25, 0x40, 0xa2, 0xb2, 0x7b, 0x54, 0x16, 0x50, 0x3f, 0x8f,
+        0xb3, 0x76, 0x22, 0x23, 0xeb, 0xdb, 0x69, 0xda, 0x08, 0x5a, 0xc1, 0xe4,
+        0x3e, 0x15, 0x99, 0x6e, 0x45, 0x8f, 0x36, 0x13, 0xd0, 0xf1, 0x1d, 0x8c,
+        0x38, 0x7b, 0x2e, 0xae, 0xb4, 0x30, 0x2a, 0xee, 0xb0, 0x0d, 0x29, 0x16,
+        0x12, 0xbb, 0x0c, 0x00,
+    };
+    uint8_t msg2[1] = {0x72};
+    uint8_t hash[64];
+    CHECK(wh_ed25519_verify(pk1, NULL, 0, sig1) == 0, "RFC 8032 vector 1 verifies");
+    CHECK(wh_ed25519_verify(pk2, msg2, sizeof(msg2), sig2) == 0,
+          "RFC 8032 vector 2 verifies");
+    CHECK(wh_ed25519_verify(pk2, msg2, sizeof(msg2), sig1) != 0,
+          "signature from another key is rejected");
+    {
+        uint8_t bad[64];
+
+        memcpy(bad, sig2, sizeof(bad));
+        bad[0] ^= 0x01;
+        CHECK(wh_ed25519_verify(pk2, msg2, sizeof(msg2), bad) != 0,
+              "tampered signature is rejected");
+    }
+    wh_sha512((const uint8_t *)"abc", 3, hash);
+    check_hex("sha512(abc)", hash, sizeof(hash),
+              "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+              "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
+}
+
+static void test_ota_policy(void)
+{
+    wh_ota_check_t c;
+    int vc;
+
+    vc = wh_ota_semver_cmp("0.10.0", "0.9.0");
+    CHECK(vc > 0, "0.10.0 > 0.9.0 (numeric, not lexical)");
+    CHECK(wh_ota_semver_cmp("0.9.0", "0.9.0") == 0, "equal versions compare 0");
+    CHECK(wh_ota_semver_cmp("0.9.0-beta.1", "0.9.0") < 0, "prerelease sorts before release");
+    CHECK(wh_ota_semver_cmp("0.9.0-beta.2", "0.9.0-beta.10") < 0,
+          "prerelease numeric identifiers compare numerically");
+    CHECK(wh_ota_semver_cmp("v1.2.3", "1.2.3") == 0, "leading v is accepted");
+    CHECK(wh_ota_semver_cmp("banana", "1.0.0") == -2, "invalid version rejected");
+
+    memset(&c, 0, sizeof(c));
+    c.schema = "breezekeys.ota.v1";
+    c.chip = "esp32c3";
+    c.hardware = "esp32-c3-devkitm-1";
+    c.compatible = "esp32-c3-devkitm-1,esp32-c3-devkitc-02";
+    c.size = 1500000;
+    c.partition_size = 0x1C0000;
+    c.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    c.url = "https://example.test/fw.bin";
+    c.version = "0.10.0";
+    c.running_version = "0.9.0";
+    c.channel = "beta";
+    c.signature_ok = true;
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_ACCEPT, "valid manifest accepted");
+
+    c.chip = "esp32s3";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_CHIP, "wrong chip rejected");
+    c.chip = "esp32c3";
+    c.hardware = "esp32-c3-devkitc-02";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_ACCEPT, "hardware list entry accepted");
+    c.hardware = "esp32s3-devkitc-1";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_HARDWARE, "wrong hardware rejected");
+    c.hardware = "esp32-c3-devkitm-1";
+    c.size = 0x1C0000 + 1;
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_SIZE, "oversized image rejected");
+    c.size = 1500000;
+    c.partition_size = c.size + 4096 - 1;
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_SIZE, "no safety margin rejected");
+    c.partition_size = 0x1C0000;
+    c.sha256 = "zz";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_HASH, "bad sha256 rejected");
+    c.sha256 = "1111111111111111111111111111111111111111111111111111111111111111";
+    c.url = "http://example.test/fw.bin";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_INSECURE_URL, "http URL rejected");
+    c.url = "https://example.test/fw.bin";
+    c.signature_ok = false;
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_SIGNATURE, "missing signature rejected");
+    c.signature_ok = true;
+    c.schema = "other";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_SCHEMA, "unknown schema rejected");
+    c.schema = "breezekeys.ota.v1";
+    c.channel = "nightly";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_CHANNEL, "unknown channel rejected");
+    c.channel = "stable";
+    c.version = "0.9.0";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_SAME_VERSION, "same version rejected");
+    c.version = "0.8.0";
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_REJECT_DOWNGRADE, "downgrade blocked by default");
+    c.allow_downgrade = true;
+    CHECK(wh_ota_check_fields(&c) == WH_OTA_ACCEPT, "serial recovery can force a downgrade");
+
+    CHECK(strcmp(wh_ota_state_str(WH_OTA_DOWNLOADING), "DOWNLOADING") == 0,
+          "state string helper");
+    CHECK(wh_ota_state_from_str("ROLLED_BACK") == WH_OTA_ROLLED_BACK, "state parse helper");
+    CHECK(wh_ota_state_from_str("nope") == -1, "unknown state rejected");
+    CHECK(wh_ota_state_busy(WH_OTA_DOWNLOADING), "download counts as busy");
+    CHECK(!wh_ota_state_busy(WH_OTA_SUCCESS), "success is not busy");
+    CHECK(wh_ota_state_may_cancel(WH_OTA_DOWNLOADING), "cancel allowed while downloading");
+    CHECK(!wh_ota_state_may_cancel(WH_OTA_READY), "cancel forbidden after switching slots");
+    CHECK(wh_ota_state_needs_health_check(WH_OTA_SELF_TEST), "self-test survives reboot");
+    CHECK(wh_ota_percent(0, 100) == 0, "percent before data is 0");
+    CHECK(wh_ota_percent(50, 100) == 50, "percent half");
+    CHECK(wh_ota_percent(100, 100) == 100, "percent complete");
+    CHECK(wh_ota_percent(1, 0) == 0, "unknown total does not divide by zero");
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -931,6 +1064,8 @@ int main(void)
     test_link_disconnect_and_user_cancel();
     test_link_identity_and_wedge_guards();
     test_link_manual_connect_ticket();
+    test_ed25519();
+    test_ota_policy();
     printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
     if (g_failures == 0) {
         printf("[wh_core_tests] PASS: %d checks\n", g_checks);

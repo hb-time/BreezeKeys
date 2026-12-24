@@ -1,5 +1,9 @@
 # Phase 8 — BreezeKeys Control Terminal（独立 Android 控制终端）
 
+> 后续变更：固件 0.10.0 已改为 A/B OTA（双 1.75 MB 槽位、otadata、回滚），
+> 本文记录的 1,328,992 B / factory 2 MB 分区为 **0.9.0 当时** 的验证快照。
+> 当前分区、迁移与 OTA 验收见 [`docs/ota.md`](ota.md)。
+
 > 目标：在不依赖 Wi-Fi、SoftAP、板载屏幕/编码器的前提下，用一台 Android 手机通过 **BLE GATT** 控制 ESP32-C3：
 > 连接控制设备 → 配网（2.4G）→ 连接 BLE 键盘 → 发现/配对主机 → 即时切换 → 维护。
 > 交付形态：**选项 B —— 独立 Android App（Kotlin + Jetpack Compose Material 3 + MVVM/StateFlow）** + GATT 协议规范。

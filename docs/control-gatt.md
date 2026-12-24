@@ -2,7 +2,7 @@
 
 > 适用：Android 控制终端 `com.codingme.wifihid.control` ↔ ESP32-C3 固件 GATTS 控制服务。
 > 本协议为 **Phase 8** 定义；控制 App 已按本协议实现真实 BLE GATT Client 与协议级模拟器（`MockEspTransport`），
-> ESP 侧 GATTS 服务为下一步固件工作（复用现有 `wifi_apply` / `discovery_scan` / `wh_hosts_*` / `session_connect_host` / `bt scan/open` 等内部接口）。
+> ESP 侧 GATTS 服务已实现（`esp/src/ctrl/wh_gatts.c`），并新增固件 OTA 命令（`ota_check/ota_start/ota_cancel/ota_status`，见 [`docs/ota.md`](ota.md)）。
 
 ## 1. GATT 服务定义
 
@@ -54,6 +54,10 @@
 | `use` | `index` | — | 要求目标在线且已配对：先释放旧主机键鼠→瞬时切换；`host_status {index, phase:"switching", name}` → 约 300 ms 内 `host_status {index, phase:"switched", name, rtt_ms}` + `state`（所有主机 `active` 仅目标为 true）。目标离线返回 `error:"offline"`；认证失效返回 `error:"auth_failed"` |
 | `device_reboot` | — | — | 释放会话并 `esp_restart()`；BLE 断开，重启后 App 自动重连并 `get_state`（NVS 保留） |
 | `factory_reset` | — | — | 释放会话、清空 NVS（Wi-Fi / 主机表+PSK / 键盘记录）并重启；重连后 `get_state` 返回 S1 空状态 |
+| `ota_check` | `url`（可选，缺省用设备 `ota url`） | `ota_status` 快照 | 异步拉取/验签 manifest，完成后 `ota_status`（`available=true/false`）；不写 flash |
+| `ota_start` | `url`（可选） | `ota_status` 快照 | `CHECKING→DOWNLOADING→VERIFYING→READY→REBOOTING` 的 `ota_status`，含真实 `bytes/total/percent`；GATT 禁止降级 |
+| `ota_cancel` | — | `result ok` | 仅 `CHECKING/DOWNLOADING` 可取消，之后 `FAILED,error="cancelled"`；其他阶段 `not_cancellable` |
+| `ota_status` | — | `ota_status` 快照 | 断线重连后查询真实升级状态 |
 
 > `autoConnect` 是 App 侧本地字段（用于「配对并连接」后自动发 `host_connect`），**不会**发送给 ESP。
 
@@ -92,8 +96,15 @@
 ```json
 {
   "device": {
-    "name": "wifihid-ctrl", "fw": "0.9.0-ctrl", "mac": "02:00:00:00:00:00",
-    "ip": "192.168.2.244", "free_flash": 785680, "free_heap": 148512, "uptime": 3725
+    "name": "wifihid-ctrl", "fw": "0.10.0-ctrl", "fw_build": "0.10.0",
+    "hw": "esp32-c3-devkitm-1", "chip": "esp32c3", "partition": "ota_0",
+    "slot_size": 1835008, "mac": "02:00:00:00:00:00",
+    "ip": "192.168.2.244", "free_flash": 292912, "free_heap": 148512, "uptime": 3725,
+    "ota": {"state": "IDLE", "current": "0.10.0", "version": null, "previous": null,
+            "channel": null, "notes": null, "error": null, "message": null,
+            "bytes": 0, "total": 0, "percent": 0, "attempt": 0, "available": false,
+            "rollback": false, "pending_verify": false, "capable": true,
+            "busy": false, "partition": "ota_0", "slot_size": 1835008}
   },
   "wifi": {"provisioned": true, "connected": true, "ssid": "LabNet-2.4", "ip": "192.168.2.244", "rssi": -55, "phase": "connected"},
   "keyboard": {"connected": true, "name": "B.O.W", "address": "C5:6C:8A:1F:20:9A", "rssi": -45, "battery": 86, "phase": "connected",
@@ -111,6 +122,11 @@
 ```
 
 字段约定：
+- `device.ota` / `ota_status` 事件：`state` 为
+  `IDLE/CHECKING/DOWNLOADING/VERIFYING/READY/REBOOTING/SELF_TEST/SUCCESS/FAILED/ROLLED_BACK`；
+  `bytes`/`total`/`percent` 是设备真实下载进度；`available` 表示上次检查发现新版本；
+  `rollback` 表示最近一次升级已回滚；`capable=false` 表示旧单分区设备需要 USB 迁移。
+  完整状态机、manifest 与安全规则见 [`docs/ota.md`](ota.md)。
 - `wifi.phase`：`unprovisioned` / `connecting` / `obtaining_ip` / `connected` / `failed`；`wifi.provisioned` 表示 NVS 中已有有效凭据（S2/S3 判定依据）。
 - `keyboard.phase`：`disconnected` / `connecting` / `connected` / `failed`。
 - `keyboard.auto_reconnect` 与 `keyboard.reconnect`：固件后台自动恢复状态，App 可忽略；

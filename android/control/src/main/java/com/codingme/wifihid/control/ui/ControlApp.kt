@@ -63,6 +63,7 @@ import com.codingme.wifihid.control.ui.components.BleReconnectBanner
 import com.codingme.wifihid.control.ui.components.ConfirmDialog
 import com.codingme.wifihid.control.ui.components.ToastHost
 import com.codingme.wifihid.control.ui.screens.DashboardScreen
+import com.codingme.wifihid.control.ui.screens.FirmwareScreen
 import com.codingme.wifihid.control.ui.screens.HostsScreen
 import com.codingme.wifihid.control.ui.screens.KeyboardScreen
 import com.codingme.wifihid.control.ui.screens.QuickSwitchScreen
@@ -82,6 +83,7 @@ object Routes {
     const val HOSTS_PATTERN = "hosts?tab={tab}"
     const val QUICK_SWITCH = "quick-switch"
     const val SETTINGS = "settings"
+    const val FIRMWARE = "firmware"
 
     fun hosts(tab: HostTab): String = "hosts?tab=${tab.route}"
 }
@@ -320,6 +322,21 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                                 onSetScenarios = { vm.setMockScenarios(it) },
                                 onSimulateDrop = { vm.simulateBleDrop() },
                                 onClearLogs = { vm.clearLogs() },
+                                onOpenFirmware = { navController.navigate(Routes.FIRMWARE) { launchSingleTop = true } },
+                            )
+                        }
+
+                        composable(Routes.FIRMWARE) {
+                            FirmwareScreen(
+                                state = state,
+                                manifestUrl = vm.otaManifestUrl(),
+                                onBack = { navController.popBackStack() },
+                                onCheck = { vm.checkFirmware(it) },
+                                onStart = { vm.startFirmware(it) },
+                                onCancel = { vm.cancelFirmware() },
+                                onSetOutcome = {
+                                    vm.setMockScenarios(state.mockScenarios.copy(otaOutcome = it))
+                                },
                             )
                         }
                     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Refresh
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onSetScenarios: (MockScenarios) -> Unit,
     onSimulateDrop: () -> Unit,
     onClearLogs: () -> Unit,
+    onOpenFirmware: () -> Unit = {},
 ) {
     var showRebootConfirm by remember { mutableStateOf(false) }
     var showFactoryConfirm by remember { mutableStateOf(false) }
@@ -153,6 +155,45 @@ fun SettingsScreen(
             )
         }
 
+        // ---- Firmware / OTA ----
+        Spacer(Modifier.height(16.dp))
+        SectionLabel("固件与升级")
+        Spacer(Modifier.height(10.dp))
+        HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "当前固件 ${state.device.firmware}",
+                        fontFamily = NotoScFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = HbColors.Charcoal,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    val ota = state.device.ota
+                    Text(
+                        when (ota.state) {
+                            com.codingme.wifihid.control.model.OtaPhase.Success -> "最近升级成功"
+                            com.codingme.wifihid.control.model.OtaPhase.RolledBack -> "最近升级已回滚"
+                            com.codingme.wifihid.control.model.OtaPhase.Failed -> "最近升级失败"
+                            com.codingme.wifihid.control.model.OtaPhase.Idle ->
+                                if (ota.available) "可升级到 ${ota.targetVersion ?: "新版本"}" else "已是最新 / 未检查"
+                            else -> ota.state.label
+                        },
+                        fontFamily = NotoScFamily,
+                        fontSize = 12.sp,
+                        color = HbColors.Graphite,
+                    )
+                }
+                SecondaryButton(
+                    text = "固件页面",
+                    onClick = onOpenFirmware,
+                    height = 38.dp,
+                    icon = Icons.Rounded.SystemUpdate,
+                )
+            }
+        }
+
         // ---- Diagnostics ----
         Spacer(Modifier.height(16.dp))
         SectionLabel("诊断信息")
@@ -165,7 +206,7 @@ fun SettingsScreen(
             InfoRow("当前 IP", state.device.ip ?: "—", mono = true)
             InfoRow(
                 label = "剩余 Flash",
-                value = state.device.freeFlashBytes?.let { "%,d KB 可用（app 分区 2 MB）".format(it / 1024) } ?: "—",
+                value = state.device.freeFlashBytes?.let { "%,d KB 可用（${state.device.partition ?: "app"} 槽位）".format(it / 1024) } ?: "—",
                 mono = true,
             )
             InfoRow(

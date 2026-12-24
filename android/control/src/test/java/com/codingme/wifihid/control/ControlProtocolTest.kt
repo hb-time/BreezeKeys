@@ -261,4 +261,82 @@ class ControlProtocolTest {
         assertEquals(37650, host.port)
         assertNotNull(host.host)
     }
+    // ---------------------------------------------------------------- OTA
+
+    @Test
+    fun otaStatusParsesRealDevicePayload() {
+        val json = JSONObject(
+            """{"state":"DOWNLOADING","current":"0.10.0","version":"0.11.0",
+               "previous":"0.10.0","channel":"beta","notes":"fix ota",
+               "error":null,"message":null,"bytes":540000,"total":1540096,
+               "percent":35,"attempt":2,"available":false,"rollback":false,
+               "pending_verify":false,"capable":true,"busy":true,
+               "partition":"ota_0","slot_size":1835008}"""
+        )
+        val ota = StateCodec.parseOta(json)
+        assertEquals(com.codingme.wifihid.control.model.OtaPhase.Downloading, ota.state)
+        assertEquals("0.10.0", ota.currentVersion)
+        assertEquals("0.11.0", ota.targetVersion)
+        assertEquals("beta", ota.channel)
+        assertEquals(540000L, ota.bytes)
+        assertEquals(1540096L, ota.totalBytes)
+        assertEquals(35, ota.percent)
+        assertEquals(2, ota.attempt)
+        assertTrue(ota.canCancel)
+        assertTrue(ota.busy)
+        assertTrue(ota.inProgress)
+        assertEquals("ota_0", ota.partition)
+    }
+
+    @Test
+    fun otaTerminalStatesMapAndAllowNoCancel() {
+        for (pair in listOf(
+            "SUCCESS" to com.codingme.wifihid.control.model.OtaPhase.Success,
+            "FAILED" to com.codingme.wifihid.control.model.OtaPhase.Failed,
+            "ROLLED_BACK" to com.codingme.wifihid.control.model.OtaPhase.RolledBack,
+            "SELF_TEST" to com.codingme.wifihid.control.model.OtaPhase.SelfTest,
+        )) {
+            val ota = StateCodec.parseOta(JSONObject("{\"state\":\"${pair.first}\"}"))
+            assertEquals(pair.second, ota.state)
+            assertFalse(ota.canCancel)
+        }
+        assertEquals(
+            com.codingme.wifihid.control.model.OtaPhase.Idle,
+            StateCodec.parseOta(JSONObject("{\"state\":\"UNKNOWN\"}")).state,
+        )
+    }
+
+    @Test
+    fun snapshotCarriesDeviceOtaBlock() {
+        val snap = StateCodec.parseSnapshot(
+            JSONObject(
+                """{"device":{"name":"wifihid-ctrl","fw":"0.10.0-ctrl","fw_build":"0.10.0",
+                   "hw":"esp32-c3-devkitm-1","chip":"esp32c3","partition":"ota_1",
+                   "slot_size":1835008,"ota":{"state":"ROLLED_BACK","current":"0.10.0",
+                   "version":"0.11.0","rollback":true,"error":"self_test_failed",
+                   "message":"self test failed","capable":true}}}"""
+            )
+        )
+        val dev = snap.device!!
+        assertEquals("ota_1", dev.partition)
+        assertEquals(1835008L, dev.slotSize)
+        assertEquals("esp32-c3-devkitm-1", dev.hardware)
+        assertEquals(com.codingme.wifihid.control.model.OtaPhase.RolledBack, dev.ota.state)
+        assertTrue(dev.ota.rollback)
+        assertEquals("self_test_failed", dev.ota.errorCode)
+    }
+
+    @Test
+    fun otaCommandsEncodeManifestUrl() {
+        val withUrl = CommandCodec.encode(
+            7,
+            "ota_start",
+            mapOf("url" to "https://example.test/breezekeys/manifest.json"),
+        )
+        assertTrue(withUrl.contains("\"cmd\":\"ota_start\""))
+        assertTrue(withUrl.contains("https://example.test/breezekeys/manifest.json"))
+        val noUrl = CommandCodec.encode(8, "ota_check")
+        assertEquals("{\"id\":8,\"cmd\":\"ota_check\"}\n", noUrl)
+    }
+
 }
