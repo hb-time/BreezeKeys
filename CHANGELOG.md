@@ -18,6 +18,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calls the existing `use` command. The panel opens in forced landscape and
   returns to portrait on exit without recreating the BLE control link.
 - The chosen mode persists in `SharedPreferences` (`quick_switch/mode`).
+- Footer **上一台 / 下一台** chips switch to the active host's left/right
+  neighbour via `quickSwitchNeighbor` (disabled at the ends), so the same
+  adjacent-host definition already drives a one-tap switch and will drive the
+  future edge gesture.
 - `quickSwitchHosts` / `quickSwitchInitialPage` / `quickSwitchNeighbor` in
   `model/QuickSwitch.kt` define the host order and left/right neighbours for the
   planned "mouse at the screen edge -> switch" feature.

@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -66,6 +68,7 @@ import com.codingme.wifihid.control.model.QuickSwitchMode
 import com.codingme.wifihid.control.model.QuickSwitchStore
 import com.codingme.wifihid.control.model.quickSwitchHosts
 import com.codingme.wifihid.control.model.quickSwitchInitialPage
+import com.codingme.wifihid.control.model.quickSwitchNeighbor
 import com.codingme.wifihid.control.model.quickSwitchSlotLabel
 import com.codingme.wifihid.control.ui.components.EmptyState
 import com.codingme.wifihid.control.ui.components.PillBadge
@@ -157,7 +160,19 @@ fun QuickSwitchScreen(
                 }
             }
 
-            PanelFooter(mode = mode, hostCount = hosts.size, activeIndex = activeIndex)
+            val activeHost = hosts.getOrNull(activeIndex)
+            val prevHost = activeHost?.let { quickSwitchNeighbor(hosts, it.index, -1) }
+            val nextHost = activeHost?.let { quickSwitchNeighbor(hosts, it.index, 1) }
+
+            PanelFooter(
+                mode = mode,
+                hostCount = hosts.size,
+                activeIndex = activeIndex,
+                prevEnabled = prevHost != null,
+                nextEnabled = nextHost != null,
+                onPrev = { prevHost?.let { onUse(it.index) } },
+                onNext = { nextHost?.let { onUse(it.index) } },
+            )
         }
     }
 }
@@ -594,7 +609,15 @@ private fun PhasePill(host: HostEntry) {
 }
 
 @Composable
-private fun PanelFooter(mode: QuickSwitchMode, hostCount: Int, activeIndex: Int) {
+private fun PanelFooter(
+    mode: QuickSwitchMode,
+    hostCount: Int,
+    activeIndex: Int,
+    prevEnabled: Boolean,
+    nextEnabled: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -616,19 +639,83 @@ private fun PanelFooter(mode: QuickSwitchMode, hostCount: Int, activeIndex: Int)
             fontFamily = JakartaFamily,
             fontSize = 11.sp,
             color = HbColors.Graphite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        NeighborChip(
+            label = "上一台",
+            leading = true,
+            enabled = prevEnabled,
+            onClick = onPrev,
+        )
+        Spacer(Modifier.width(6.dp))
+        NeighborChip(
+            label = "下一台",
+            leading = false,
+            enabled = nextEnabled,
+            onClick = onNext,
+        )
+        Spacer(Modifier.width(12.dp))
         if (hostCount > 0) {
             Text(
                 text = if (activeIndex >= 0) {
                     "活动 ${quickSwitchSlotLabel(activeIndex)} / $hostCount"
                 } else {
-                    "未选择活动主机 · $hostCount 台可用"
+                    "未选择 · $hostCount 台"
                 },
                 fontFamily = JakartaFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
                 color = if (activeIndex >= 0) HbColors.BrandOrange else HbColors.Muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NeighborChip(
+    label: String,
+    leading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    val fg = if (enabled) HbColors.Charcoal else HbColors.Muted
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (enabled) HbColors.White else Color(0xFFF1F1F4))
+            .border(1.dp, HbColors.Border, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronLeft,
+                contentDescription = null,
+                tint = if (enabled) HbColors.BrandOrange else HbColors.Muted,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(
+            text = label,
+            fontFamily = NotoScFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp,
+            color = fg,
+            maxLines = 1,
+        )
+        if (!leading) {
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = if (enabled) HbColors.BrandOrange else HbColors.Muted,
+                modifier = Modifier.size(14.dp),
             )
         }
     }
