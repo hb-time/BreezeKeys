@@ -206,7 +206,9 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
   - 检查更新 / 确认升级 / 取消（仅 CHECKING/DOWNLOADING）；
   - 真实 `bytes/total/percent`、重试次数、阶段文案；
   - 结果区分 `SUCCESS / FAILED / ROLLED_BACK`，失败显示错误码与原因；
-  - 升级中断线重连后由 `get_state`/`ota_status` 恢复真实状态，不本地伪造进度。
+  - App/GATT 触发时，设备确认命令后会短暂释放 BLE 以完成 TLS 下载（ESP32-C3 的堆无法同时容纳 BLE + Wi-Fi + 16 KB TLS 记录），
+    因此 App 会看到一次断线；设备重启后自动重连，再用 `get_state`/`ota_status` 读取真实 `SUCCESS/FAILED/ROLLED_BACK`、最终字节数和原因。
+    断开前的 `ota_status` 事件仍携带真实进度；不伪造断线后的进度。
 - 演示模式模拟四种结果（成功/下载失败/自检回滚/无新版本），使用与真机相同的 JSON。
 
 ## 9. 验收矩阵（PASS / FAIL / BLOCKED）
@@ -233,7 +235,7 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 | 6 | 连续多版本升级，堆/栈/NVS | **PASS** | 0.10.0→0.11.0→0.12.0→0.13.0，槽位交替；`mem` 显示 free 30–44 KB、min 22–36 KB、largest 14–26 KB；NVS 3 主机/13 bond 未丢 |
 | 7 | OTA 前后键盘休眠唤醒、多主机切换、长时间连接 | **部分 PASS** | `use 1`（192.168.2.204）→加密/RTT→`use 2`（192.168.2.205）切回；键盘多轮 OTA 后自动重连（`recovered=1`）；物理休眠→按键唤醒需人工按键，未做 |
 | 8 | 旧设备迁移路径可重复、保留配置 | **PASS** | 旧 0.9.0 factory 布局 → 独立偏移迁移；启动 `0x20000`、`slot ota_0`；3 主机/PSK/键盘 bond/Wi-Fi 保留 |
-| I | App/GATT 触发的 OTA（BLE 保持在线） | **FAIL（待修复）** | 真机 GATT `ota_start` 可触发并回传真实 `bytes/percent`（到 14%），但 BLE 在线时堆仅 ~13 KB、最大连续块 ~7 KB，TLS 下载在 attempt 2/3 失败；低内存配置（TLS 8K、Wi-Fi 缓冲 4、进度 2 s）已构建待复测 |
+| I | App/GATT 触发的 OTA | **BLOCKED（部分验证）** | 真机 GATT `ota_start` 已确认：先回 `result ok`，主循环随后 `releasing BLE ... BLE released: free=104840 largest=29696`，再 `delayed start -> ESP_OK` 并进入 `upgrading`；TLS 输入缓冲提到 16 KB 后需要一次完整下载复测，但测试板 USB 从总线消失（`/dev/ttyACM0` 不存在），无法继续。未标记 PASS。设计上 App 会在下载窗口断开，重启后自动重连并读取持久化结果；下载窗口内的实时 `bytes/percent` 事件只在断开前可见。 |
 
 ### 9.1 拿到测试板后的执行顺序
 

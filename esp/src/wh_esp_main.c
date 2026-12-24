@@ -404,6 +404,12 @@ typedef struct {
 static QueueHandle_t g_bt_queue;
 static volatile esp_hidh_dev_t *g_hid_dev;
 static bool s_bt_suspended;
+static bool s_gatt_ota_pending;
+static char s_gatt_ota_url[WH_OTA_URL_LEN];
+static uint64_t s_gatt_ota_at;
+static bool s_ota_gatt_origin;
+static bool s_ota_was_busy;
+static uint64_t s_ota_reboot_check_at;
 /* Survives a rollback reboot so the previous image can report how far it got. */
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 static volatile bool g_bt_connected;
@@ -1182,7 +1188,7 @@ static int session_send_mouse_active(const uint8_t report[7])
 static void session_tick(uint64_t now)
 {
     if (s_ota_hold_hosts) {
-        if (wh_ota_busy()) {
+        if (wh_ota_busy() || s_gatt_ota_pending) {
             return;
         }
         s_ota_hold_hosts = false;
@@ -3063,14 +3069,22 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         if (cmd->kind == CTRL_CMD_OTA_START) {
             release_active_inputs();
             ota_hold_host_sessions();
-            /* The GATT link must stay up for live progress, but the HID
-             * keyboard link is not needed during the update window and its
-             * buffers are the difference between TLS fitting or not. */
             wh_link_disarm(&g_bt_link);
             if (g_hid_dev != NULL) {
                 (void)esp_hidh_dev_close((esp_hidh_dev_t *)g_hid_dev);
             }
-            e = wh_ota_start(url, false);
+            /* Reply first, then let the main loop release BLE and start the
+             * worker with a large contiguous heap. The App reconnects after
+             * the device reboot and reads the persisted result. */
+            snprintf(s_gatt_ota_url, sizeof(s_gatt_ota_url), "%s", url);
+            s_gatt_ota_pending = true;
+            s_ota_gatt_origin = true;
+            s_ota_was_busy = false;
+            s_gatt_ota_at = wh_port_now_ms() + 400;
+            wh_ota_get_status(&st);
+            ctrl_reply_ok(cmd->id, ota_status_json(&st));
+            printf("[ctrl] ota_start queued; BLE will pause for download\n");
+            break;
         } else {
             e = wh_ota_check(url);
         }
@@ -4199,6 +4213,21 @@ void app_main(void)
 
         if (s_boot_stage < 4) {
             s_boot_stage = 4; /* main loop reached */
+        }
+        if (s_gatt_ota_pending && now >= s_gatt_ota_at) {
+            s_gatt_ota_pending = false;
+            printf("[ota] GATT update: releasing BLE before worker start\n");
+            bt_suspend_for_ota();
+            esp_err_t oe = wh_ota_start(s_gatt_ota_url, false);
+            printf("[ota] GATT delayed start -> %s\n", esp_err_to_name(oe));
+            s_ota_was_busy = true;
+            s_ota_reboot_check_at = now + 3000;
+        }
+        if (s_ota_gatt_origin && s_bt_suspended && s_ota_was_busy &&
+            now >= s_ota_reboot_check_at && !wh_ota_busy()) {
+            printf("[ota] GATT update failed/cancelled; restarting to restore BLE\n");
+            vTaskDelay(pdMS_TO_TICKS(800));
+            esp_restart();
         }
         static uint32_t unhandled_logged;
 
