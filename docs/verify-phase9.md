@@ -431,6 +431,8 @@ method call … member=GetGroupProperties
 
 图标渲染（`--dump-icons` 产物，48 px）：橙底原图 + 右下白环；等待=橙点、连接=绿点。启动器 `wifihid-target.png`（512 px）保持同一原图。
 
+**真实 GNOME 菜单截图（用户用 Print 键截取，菜单保持打开）**：`docs/assets/breezekeys-tray-gnome-menu.png` —— 首行只读状态为「已连接 192.168.2.244:60593 · ChaCha20 加密 · 键盘+鼠标」，随后是「显示配对二维码」「复制配对 URI」「打开状态/日志（监听地址、连接、错误）」、分隔线与「退出」，与上面的 `GetLayout` 结构逐项一致。
+
 > **KDE 未验证（用户决定跳过）**：本机未安装 KDE Plasma（安装 `plasma-desktop`/`plasma-workspace`/`kwin-x11` + Xvfb 需要 root，本轮按用户要求不做），**没有真实 KDE 面板右键/点击/截图**。作为替代，`Menu` 类型（`o`，KDE 的 XML 同样如此声明）、`AboutToShow`（`b`）、`IconPixmap`/`IconName`、`Menu`/`ItemIsMenu`、菜单 item `type=standard/separator` 均按 KDE StatusNotifierItem + dbusmenu 规范导出，并由 `tests/linux_tray.rs`（Mock `StatusNotifierWatcher` + 真实 D-Bus 客户端）逐项断言；若后续需要 KDE 实机结论，按 §10 的 KDE 步骤执行即可。
 
 ### 5.6 降级体验与状态指示实测（2026-12-23 补测）
@@ -443,7 +445,7 @@ method call … member=GetGroupProperties
 | **安装后图标解析** | 真实安装环境 `Gtk.IconTheme.lookup_icon("breezekeys-target", 22)` → `/usr/share/icons/hicolor/22x22/apps/breezekeys-target.png`；`lookup_icon("breezekeys-target-connected", 32)` → `…/32x32/apps/breezekeys-target-connected.png`；`/usr/share/icons/hicolor/icon-theme.cache` 存在（postinst/`gtk-update-icon-cache` 刷新） |
 | **图标状态切换（同一实例，真实 SNI 属性）** | 空闲：`Title=BreezeKeys PC · 已配对 · 等待连接`、`IconName=breezekeys-target`、橙色点；本地客户端 `hold` 接入时：`Title=… 已连接`、`IconName=breezekeys-target-connected`、绿色点，并收到 `NewTitle`/`NewIcon`/`NewStatus`；会话结束后恢复橙色点与「已配对 · 等待连接」（线上 pixmap 解码图：`docs/assets/breezekeys-tray-live-waiting-64.png` / `…-connected-64.png`） |
 
-> 说明：状态点的“橙→绿→橙”证据来自线上 `IconPixmap` 解码与 `IconName` 切换（仓库内留存）：
+> 说明：真实 GNOME 菜单截图已由用户提供（`docs/assets/breezekeys-tray-gnome-menu.png`）；状态点的“橙→绿→橙”证据来自线上 `IconPixmap` 解码与 `IconName` 切换（仓库内留存）：
 > `docs/assets/breezekeys-tray-live-waiting-64.png`（橙点）、
 > `docs/assets/breezekeys-tray-live-connected-64.png`（绿点）、
 > `docs/assets/breezekeys-tray-icon-waiting-48.png` / `…-connected-48.png`（`--dump-icons` 主题图标）、
@@ -534,7 +536,7 @@ ESP 串口侧对应输出：
 
 1. **Android 端**：按用户要求本阶段沿用现有 `com.codingme.wifihid` 桥接 App（无新增 Android 目标端/托盘/二维码改动）；Android 控制终端 `com.codingme.wifihid.control` 仍作为配对发起方。
 2. **Windows 真实鼠标交互**：本机自动化会话处于非交互桌面（`CopyFromScreen` 全黑），无法用真实鼠标点击任务栏托盘图标/资源管理器右键菜单；已验证 `Shell_NotifyIconGetRect` 返回成功（图标存在）、托盘窗口/QR 窗口、同一处理函数对应的 hook、剪贴板、ZXing 解码、状态日志与退出清理。托盘右键菜单/双击/点击的 UI 手感与 Windows 11「隐藏的图标」溢出面板行为需在交互桌面上人工确认一次。
-3. **Linux 真实桌面面板（GNOME 已验证 / KDE 未验证）**：GNOME 50.1（Wayland，ubuntu-appindicators）已由用户本人真实操作验证：右键菜单出现、首行状态随连接更新、`Event(1)`「显示配对二维码」与 `Event(6)`「打开状态/日志」均生效（`dbus-monitor` + 应用日志交叉验证）。**KDE Plasma 未安装、未实测（用户决定跳过）**；其规范兼容性由 KDE 同源 XML 对齐 + `tests/linux_tray.rs` 的 Mock `StatusNotifierWatcher`/D-Bus 客户端断言覆盖，复现步骤见 §10 末尾。真实面板像素截图受 Wayland 权限限制（`org.gnome.Shell.Screenshot` `AccessDenied`；`xdg-desktop-portal` 拒绝后台进程弹授权框），以线上 `IconPixmap` 解码图（`docs/assets/breezekeys-tray-live-waiting-64.png` / `…-connected-64.png`）替代。
+3. **Linux 真实桌面面板（GNOME 已验证 / KDE 未验证）**：GNOME 50.1（Wayland，ubuntu-appindicators）已由用户本人真实操作验证：右键菜单出现、首行状态随连接更新、`Event(1)`「显示配对二维码」与 `Event(6)`「打开状态/日志」均生效（`dbus-monitor` + 应用日志交叉验证）。**KDE Plasma 未安装、未实测（用户决定跳过）**；其规范兼容性由 KDE 同源 XML 对齐 + `tests/linux_tray.rs` 的 Mock `StatusNotifierWatcher`/D-Bus 客户端断言覆盖，复现步骤见 §10 末尾。真实 **菜单** 截图已由用户在真实 GNOME 会话中用 Print 键取得（`docs/assets/breezekeys-tray-gnome-menu.png`）；**面板图标像素**截图仍受 Wayland 权限限制（`org.gnome.Shell.Screenshot` `AccessDenied`；`xdg-desktop-portal` 拒绝后台进程弹授权框），以线上 `IconPixmap` 解码图（`docs/assets/breezekeys-tray-live-waiting-64.png` / `…-connected-64.png`）与主题图标 PNG 替代。
 4. **Linux 图形会话注入**：uinput 回读在 WSL 内核真实 `/dev/input/event0` 上以 root 完成（键盘/平滑鼠标/点击/设备生命周期/typematic 单测），未在 X11/Wayland 合成器中验证光标/文本的实际呈现；uinput 属内核输入子系统，不依赖显示服务器，但桌面环境的输入设备热插拔识别（libinput 热添加）建议在目标发行版实测一次。
 5. **Windows 注入**：`SendInput` 注入路径沿用 Phase 7 已验收实现（本轮仅改 `Injector::new()` 返回 `Result` 与并发会话处理），本轮未重复 BOW 实体键盘打字；真实 ESP 会话已完成 `DEV_CONFIG keyboard=on mouse=on`，本地客户端会话计数 `kbd_reports/mouse_reports` 正常。
 6. **手机相机扫码**：二维码经离线 ZXing 解码验证等于 URI，且解码出的 URI 已被本地客户端成功用于鉴权/加密连接；控制 App 相机二维码扫描（`QrScanner`）与粘贴 URI 流程沿用 Phase 8 实现，本轮未用实体手机摄像头对准 PC 屏幕重测（Phase 8 已实测 URI 粘贴配对路径）。
