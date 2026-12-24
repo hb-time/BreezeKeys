@@ -34,9 +34,9 @@
 容量（实际构建，2026-12-24）：
 
 ```
-firmware.bin = 1,542,496 B
+firmware.bin = 1,543,152 B
 slot         = 1,835,008 B   -> 84.1%
-headroom     =   292,512 B   -> 15.9%
+headroom     =   291,856 B   -> 15.9%
 ```
 
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`、`CONFIG_APP_ROLLBACK_ENABLE=y`、
@@ -142,7 +142,7 @@ ESPTOOL="python3 $HOME/.platformio/packages/tool-esptoolpy/esptool.py" \
   "chip": "esp32c3",
   "hardware": ["esp32-c3-devkitm-1", "esp32-c3-devkitc-02"],
   "size": 1542096,
-  "sha256": "8166994b...f01c01c",
+  "sha256": "263bd4f1...150d9",
   "url": "https://downloads.example.org/breezekeys/firmware-0.11.0.bin",
   "notes": "..."
 }
@@ -192,7 +192,9 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 - 同一时间只允许一个 OTA（状态机 busy + 启动前检查）；GATT 重复请求返回 `busy`。
 - 下载写入非活动槽，NVS 只在阶段切换时写一次；不会与主机切换/Fash 分区冲突。
 - 可观测：`status`/`ota status` 打印槽位、状态、进度、错误；`get_state` 含
-  `free_heap`、`uptime`、`partition`、`slot_size`；CI/主机测试覆盖栈、堆阈值。
+  `free_heap`、`min_free_heap`、`largest_free`、`reset_reason`、`uptime`、`partition`、
+  `slot_size`；自检同时要求最小堆 ≥30 KB、最大连续块 ≥20 KB、健康任务栈余量 ≥512 B。
+  未关闭任何看门狗。
 
 > 未新增关闭看门狗的逻辑；OTA 任务与主循环都保持现有看门狗/任务配置。
 
@@ -214,8 +216,8 @@ PLATFORMIO_BUILD_FLAGS='-DWH_OTA_PUBKEY_HEX=\"<64 hex>\"' pio run -e esp32c3
 
 | # | 项目 | 结果 | 证据 |
 |---|---|---|---|
-| A | 固件构建（含 OTA/Ed25519/TLS） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,542,496 B，RAM 21.6%，Flash 84.0%（PIO）/ 84.1%（app bin） |
-| B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 84.1% (headroom 292512 B)`；sdkconfig `ROLLBACK=y` |
+| A | 固件构建（含 OTA/Ed25519/TLS） | **PASS** | `pio run -e esp32c3`：`SUCCESS`，`firmware.bin` 1,543,152 B，RAM 21.6%，Flash 84.1%（PIO 与 app bin） |
+| B | 分区/回滚配置/容量检查 | **PASS** | `tools/ota/check_layout.py`：`layout OK ... 84.1% (headroom 291856 B)`；sdkconfig `ROLLBACK=y` |
 | C | 可移植核心单测（含 Ed25519 RFC 8032、OTA 策略） | **PASS** | `wh_core_tests`：**262 checks / 0 failures** |
 | D | 清单生成 + Ed25519 签名 + 自校验 | **PASS** | `build_manifest.py` 输出 `signature OK`（Python cryptography 复核） |
 | E | 首次 USB 迁移包结构（不擦 NVS） | **PASS（构建）/ BLOCKED（未烧录）** | `usb-migration-0.10.0/`：bootloader/table/otadata/app + `flash_usb.sh`（独立偏移、无 erase_flash） |

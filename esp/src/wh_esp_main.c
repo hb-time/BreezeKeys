@@ -47,6 +47,7 @@
 #include "esp_event.h"
 #include "esp_hid_common.h"
 #include "esp_hidh.h"
+#include "esp_heap_caps.h"
 #include "esp_hidh_bluedroid.h"
 #if CONFIG_BT_BLE_ENABLED
 #include "esp_hidh_gattc.h"
@@ -1705,6 +1706,32 @@ static void ota_event_cb(const wh_ota_status_t *st)
     ctrl_emit_event("ota_status", ota_status_json(st));
 }
 
+static const char *reset_reason_str(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON:
+        return "power-on";
+    case ESP_RST_SW:
+        return "software";
+    case ESP_RST_PANIC:
+        return "panic";
+    case ESP_RST_INT_WDT:
+        return "interrupt-watchdog";
+    case ESP_RST_TASK_WDT:
+        return "task-watchdog";
+    case ESP_RST_WDT:
+        return "watchdog";
+    case ESP_RST_DEEPSLEEP:
+        return "deep-sleep";
+    case ESP_RST_BROWNOUT:
+        return "brownout";
+    case ESP_RST_SDIO:
+        return "sdio";
+    default:
+        return "unknown";
+    }
+}
+
 static bool ota_health_check(char *reason, size_t reason_cap)
 {
     nvs_handle_t nvs;
@@ -1743,6 +1770,16 @@ static bool ota_health_check(char *reason, size_t reason_cap)
     if (esp_get_free_heap_size() < 60000) {
         snprintf(reason, reason_cap, "剩余堆不足 (%u B)",
                  (unsigned)esp_get_free_heap_size());
+        return false;
+    }
+    if (esp_get_minimum_free_heap_size() < 30000) {
+        snprintf(reason, reason_cap, "历史最小堆过低 (%u B)",
+                 (unsigned)esp_get_minimum_free_heap_size());
+        return false;
+    }
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 20000) {
+        snprintf(reason, reason_cap, "最大连续堆块不足 (%u B)",
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return false;
     }
     if (uxTaskGetStackHighWaterMark(NULL) < 512) {
@@ -2075,6 +2112,14 @@ static cJSON *ctrl_build_snapshot(bool real)
     }
     cJSON_AddNumberToObject(dev, "free_flash", (double)ctrl_free_flash());
     cJSON_AddNumberToObject(dev, "free_heap", real ? (double)esp_get_free_heap_size() : 0.0);
+    if (real) {
+        cJSON_AddNumberToObject(dev, "min_free_heap",
+                                (double)esp_get_minimum_free_heap_size());
+        cJSON_AddNumberToObject(dev, "largest_free",
+                                (double)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+        cJSON_AddStringToObject(dev, "reset_reason",
+                                reset_reason_str(esp_reset_reason()));
+    }
     cJSON_AddNumberToObject(dev, "uptime", real ? (double)(wh_port_now_ms() / 1000) : 0.0);
     cJSON_AddItemToObject(root, "device", dev);
 
@@ -3929,6 +3974,7 @@ void app_main(void)
     /* OTA bookkeeping must run before any subsystem so a freshly booted
      * update image can schedule its local self-test. */
     ota_load_url();
+    printf("[sys] reset reason: %s\n", reset_reason_str(esp_reset_reason()));
     if (wh_ota_init(ota_event_cb, ota_health_check, ota_release_inputs) != ESP_OK) {
         printf("[ota] engine init failed; OTA commands disabled\n");
     }

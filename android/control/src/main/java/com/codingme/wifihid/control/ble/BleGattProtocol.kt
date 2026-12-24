@@ -217,6 +217,9 @@ object StateCodec {
                 ip = ip,
                 freeFlashBytes = d.intOrNull("free_flash"),
                 freeHeapBytes = d.intOrNull("free_heap"),
+                minFreeHeapBytes = d.intOrNull("min_free_heap"),
+                largestFreeBlockBytes = d.intOrNull("largest_free"),
+                resetReason = d.stringOrNull("reset_reason"),
                 uptimeSec = d.longOrNull("uptime") ?: 0L,
                 ota = parseOta(d.optJSONObject("ota")),
             )

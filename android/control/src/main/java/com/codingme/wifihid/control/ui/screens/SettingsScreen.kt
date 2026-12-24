@@ -214,6 +214,13 @@ fun SettingsScreen(
                 value = state.device.freeHeapBytes?.let { "%,d KB".format(it / 1024) } ?: "—",
                 mono = true,
             )
+            state.device.minFreeHeapBytes?.let {
+                InfoRow("历史最小堆", "%,d KB".format(it / 1024), mono = true)
+            }
+            state.device.largestFreeBlockBytes?.let {
+                InfoRow("最大连续块", "%,d KB".format(it / 1024), mono = true)
+            }
+            state.device.resetReason?.let { InfoRow("复位原因", it, mono = true) }
             InfoRow("运行时间", formatUptime(state.device.uptimeSec), mono = true)
 
             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(HbColors.Border))

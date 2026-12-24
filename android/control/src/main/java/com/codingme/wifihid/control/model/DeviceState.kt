@@ -150,6 +150,9 @@ data class DeviceInfo(
     val ip: String? = null,
     val freeFlashBytes: Int? = 785_680,
     val freeHeapBytes: Int? = 148_512,
+    val minFreeHeapBytes: Int? = null,
+    val largestFreeBlockBytes: Int? = null,
+    val resetReason: String? = null,
     val uptimeSec: Long = 0,
     val ota: OtaInfo = OtaInfo(),
 )
