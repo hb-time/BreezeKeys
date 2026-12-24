@@ -623,16 +623,30 @@ fn run_app(opts: Options, activation: Activation) -> Result<()> {
         ),
         Err(e) => {
             eprintln!(
-                "[target] WARN: system tray unavailable ({e:#}); continuing without a tray · pairing URI is in {}",
-                log_path.display()
+                "[target] WARN: system tray unavailable ({e:#}); continuing without a tray"
             );
             shared.mutate(|st| st.last_event = format!("托盘不可用：{e:#}"));
-            // No tray host: make pairing possible from the terminal/log.
-            let uri = shared.snapshot().uri;
-            println!("[target] pairing URI (no tray): {uri}");
-            match target::qr::encode(&uri) {
-                Ok(matrix) => println!("{}", matrix.render_terminal(2)),
-                Err(e) => eprintln!("[target] WARN: cannot render terminal QR: {e}"),
+            // Security: without `--console`, stdout/stderr are redirected into
+            // the log file, so the pairing URI (which embeds the PSK) must not
+            // be printed there. Log only the endpoint + how to get the URI;
+            // print the URI and terminal QR only on a real terminal.
+            let status = shared.snapshot();
+            let addr = format!(
+                "{}:{}",
+                status.ip.as_deref().unwrap_or("0.0.0.0"),
+                status.port
+            );
+            if opts.console {
+                println!("[target] pairing URI (no tray): {}", status.uri);
+                match target::qr::encode(&status.uri) {
+                    Ok(matrix) => println!("{}", matrix.render_terminal(2)),
+                    Err(e) => eprintln!("[target] WARN: cannot render terminal QR: {e}"),
+                }
+            } else {
+                println!(
+                    "[target] tray unavailable: pairing endpoint {addr}; run `wifihid-target --console` \
+                     to print the pairing URI and terminal QR (PSK stays in the state file)"
+                );
             }
         }
     }

@@ -437,7 +437,7 @@ method call … member=GetGroupProperties
 
 | 场景 | 实测结果 |
 |---|---|
-| **无会话总线**（`DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/<不存在的 socket>`，旧实现会直接退出） | `[target] WARN: system tray unavailable (connect to session D-Bus: …); continuing without a tray`；随后打印 `[target] pairing URI (no tray): wifihid://…` + 终端二维码，并继续 `listening on 0.0.0.0:37664`（进程存活，验收脚本 4 项 PASS） |
+| **无会话总线**（`DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/<不存在的 socket>`，旧实现会直接退出） | `[target] WARN: system tray unavailable (connect to session D-Bus: …); continuing without a tray`；随后继续 `listening on 0.0.0.0:37664`。**默认（日志）模式只写 `[target] tray unavailable: pairing endpoint <ip>:<port>` + 提示，不写 URI/PSK**；只有 `--console` 才在终端打印完整 `pairing URI (no tray): wifihid://…psk=<hex>` 与终端二维码（终端输出不落日志）。验收脚本 9 项 PASS |
 | **有总线但无 StatusNotifierWatcher**（GNOME 扩展被禁用/未安装、无托盘宿主） | `[tray] WARN: StatusNotifierWatcher unavailable … tray item exported as org.kde.StatusNotifierItem-<pid>-1`；对象仍导出，直接查询可见 `Status=Active`、`Menu=/MenuBar(o)`、6 档 `IconPixmap`、菜单 6 项（`[5,1,2,6,3,4]`），`Event` 动作照常执行 |
 | **图标状态切换（同一实例，真实 SNI 属性）** | 空闲：`Title=BreezeKeys PC · 已配对 · 等待连接`、`IconName=breezekeys-target`、橙色点；本地客户端 `hold` 接入时：`Title=… 已连接`、`IconName=breezekeys-target-connected`、绿色点，并收到 `NewTitle`/`NewIcon`/`NewStatus`；会话结束后恢复橙色点与「已配对 · 等待连接」（线上 pixmap 解码图：`docs/assets/breezekeys-tray-live-waiting-64.png` / `…-connected-64.png`） |
 

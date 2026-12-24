@@ -126,7 +126,7 @@ remaining in the release gate are still pending.
 - ESP32-C3 controller core now reports a host EOF after `AUTH_OK` as `connection closed by host after authentication` (host input backend problem), keeping `connection closed by host during handshake` for genuine pre-auth failures.
 - Added the `/dev/uinput` udev/`usermod` fix commands to the startup error, the installer docs and `docs/verify-phase9.md`.
 - Linux target no longer pops a `zenity` error dialog for command-line errors typed in a terminal (`isatty(2)` check); GUI launches still get the dialog.
-- A missing session bus / StatusNotifierWatcher no longer kills the target: the tray failure is a warning and the target keeps serving; without a tray it prints the pairing URI and a terminal QR so a controller can still pair.
+- A missing session bus / StatusNotifierWatcher no longer kills the target: the tray failure is a warning and the target keeps serving. The fallback **does not write the pairing URI/PSK into the log**: without a tray it logs only the endpoint + a hint, and prints the URI and terminal QR only with `--console` (existing startup/QR-action URI logging is unchanged and still noted in docs/verify-phase9.md §9).
 - Linux and Windows tooltips are split (`linux_tooltip()` vs the unchanged `tooltip()`), so the「已配对 · 等待连接」wording stays Linux-only and the Windows tray text is untouched.
 
 ### Changed
