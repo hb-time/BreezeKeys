@@ -31,6 +31,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Docs: [`docs/ota.md`](docs/ota.md) — partitions, state machine, manifest,
   security, migration, recovery and the PASS/FAIL/BLOCKED test matrix; release
   guide updated.
+- **Control-terminal remote text input (`text_input`, v1; control 0.3.0).** A new GATT command
+  types ASCII chunks through the ESP into the active host as boot HID reports:
+  128-byte chunks, 8 ms key hold, 4–100 ms inter-key gap, `text_stop`, and
+  `text_status` progress events. The portability core `esp/src/core/wh_text.c`
+  owns validation/mapping/timing and is covered by host tests; the app adds a
+  "远程文字输入" card on the keyboard page with capability detection, ASCII
+  validation, chunked flow control and abort. The ESP aborts and releases keys
+  on host switch/disconnect, control-link loss and OTA; text is never logged.
+  Protocol: [`docs/control-text-input.md`](docs/control-text-input.md).
 
 - **Control terminal 0.2.0 — landscape quick-switch panel.** Two modes over the
   ESP host table: a one-machine-per-page pager (swipe left/right) and a

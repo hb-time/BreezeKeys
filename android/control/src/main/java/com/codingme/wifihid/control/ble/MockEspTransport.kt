@@ -86,6 +86,7 @@ class MockEspTransport : BleTransport {
     private var scanJob: Job? = null
     private var connectJob: Job? = null
     private var otaJob: Job? = null
+    private var textJob: Job? = null
 
     private var uptimeStart = System.currentTimeMillis()
     private var uptimeBaseSec = 3725L
@@ -227,6 +228,7 @@ class MockEspTransport : BleTransport {
     override fun dispose() {
         disconnect()
         otaJob?.cancel()
+        textJob?.cancel()
         scope.cancel()
     }
 
@@ -743,6 +745,47 @@ class MockEspTransport : BleTransport {
 
             "ota_status" -> emitResult(id, data = otaJson())
 
+            "text_input" -> {
+                val text = args?.stringOrNull("text").orEmpty()
+                if (text.isEmpty()) {
+                    emitResult(id, ok = false, error = "text_empty", message = "请输入要发送的字符")
+                    return
+                }
+                if (text.length > 128) {
+                    emitResult(id, ok = false, error = "text_too_long", message = "单次最多 128 个字符")
+                    return
+                }
+                val interval = args?.intOrNull("interval_ms") ?: 12
+                val total = text.length
+                emitResult(id, JSONObject().put("accepted", total).put("interval_ms", interval))
+                textJob?.cancel()
+                emitEvent(
+                    "text_status",
+                    JSONObject().put("phase", "typing").put("sent", 0)
+                        .put("total", total).put("remaining", total),
+                )
+                textJob = scope.launch {
+                    // Demo mode: keep the animation short even for long input.
+                    delay((8 + interval).toLong() * total.coerceIn(1, 24))
+                    emitEvent(
+                        "text_status",
+                        JSONObject().put("phase", "done").put("sent", total)
+                            .put("total", total).put("remaining", 0),
+                    )
+                }
+            }
+
+            "text_stop" -> {
+                textJob?.cancel()
+                textJob = null
+                emitResult(id)
+                emitEvent(
+                    "text_status",
+                    JSONObject().put("phase", "aborted").put("sent", 0)
+                        .put("total", 0).put("remaining", 0).put("reason", "user"),
+                )
+            }
+
             "device_reboot" -> {
                 emitResult(id)
                 scope.launch {
@@ -959,6 +1002,17 @@ class MockEspTransport : BleTransport {
                 },
             )
             put("active_host", mockHosts.firstOrNull { it.active && it.connected }?.index ?: -1)
+            put(
+                "text_input",
+                JSONObject().apply {
+                    put("supported", true)
+                    put("max_chars", 128)
+                    put("default_interval_ms", 12)
+                    put("min_interval_ms", 4)
+                    put("max_interval_ms", 100)
+                    put("max_queue", 2)
+                },
+            )
             put(
                 "hosts",
                 JSONArray().apply {

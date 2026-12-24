@@ -29,10 +29,15 @@ import com.codingme.wifihid.control.model.OfflinePrompt
 import com.codingme.wifihid.control.model.OtaPhase
 import com.codingme.wifihid.control.model.PairDone
 import com.codingme.wifihid.control.model.PairUiState
+import com.codingme.wifihid.control.model.TextPhase
+import com.codingme.wifihid.control.model.TextSendState
 import com.codingme.wifihid.control.model.ToastEvent
 import com.codingme.wifihid.control.model.WifiInfo
 import com.codingme.wifihid.control.model.WifiPhase
+import com.codingme.wifihid.control.model.findUnsupportedTextIndex
 import com.codingme.wifihid.control.model.kbdErrorText
+import com.codingme.wifihid.control.model.normalizeTextForEsp
+import com.codingme.wifihid.control.model.splitTextChunks
 import com.codingme.wifihid.control.model.wifiErrorText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -84,6 +89,11 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
     private val pending = LinkedHashMap<Long, PendingCmd>()
     private var pendingUseIndex: Int? = null
     private var awaitingFactoryReset = false
+    private val textQueue = ArrayDeque<String>()
+    private var textIntervalMs = 12
+    private var textTotalChars = 0
+    private var textBaseSent = 0
+    private var textCurrentChunkLen = 0
     private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     init {
@@ -99,6 +109,10 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         pending.clear()
         pendingUseIndex = null
         awaitingFactoryReset = false
+        textQueue.clear()
+        textTotalChars = 0
+        textBaseSent = 0
+        textCurrentChunkLen = 0
         _pairState.value = PairUiState()
         _logs.value = emptyList()
         nextCommandId = 1L
@@ -170,6 +184,11 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearTransientOnLinkDown() {
         pending.clear()
         pendingUseIndex = null
+        textQueue.clear()
+        textIntervalMs = 12
+        textTotalChars = 0
+        textBaseSent = 0
+        textCurrentChunkLen = 0
         _state.update { cur ->
             cur.copy(
                 inFlight = 0,
@@ -183,6 +202,16 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                     cur.keyboard.copy(phase = KeyboardPhase.Disconnected)
                 } else {
                     cur.keyboard
+                },
+                textSend = if (cur.textSend.active || cur.textSend.queuedChunks > 0) {
+                    cur.textSend.copy(
+                        phase = TextPhase.Aborted,
+                        reason = "link",
+                        queuedChunks = 0,
+                        message = "BLE 控制连接中断，输入已停止",
+                    )
+                } else {
+                    cur.textSend
                 },
                 wifi = if (cur.wifi.inProgress) {
                     cur.wifi.copy(
@@ -283,7 +312,14 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         val json = JSONObject()
         for ((k, v) in args) {
             if (v == null) continue
-            json.put(k, if (k == "password" || k == "psk") "••••••" else v)
+            json.put(
+                k,
+                when (k) {
+                    "password", "psk" -> "••••••"
+                    "text" -> "<${(v as? String)?.length ?: 0} chars>"
+                    else -> v
+                },
+            )
         }
         return "#$id $cmd $json"
     }
@@ -422,6 +458,20 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 toast(message)
             }
             "kbd_disconnect", "kbd_forget" -> toast(message)
+            "text_input", "text_stop" -> {
+                textQueue.clear()
+                textCurrentChunkLen = 0
+                _state.update {
+                    it.copy(
+                        textSend = it.textSend.copy(
+                            phase = TextPhase.Error,
+                            queuedChunks = 0,
+                            message = message,
+                        ),
+                    )
+                }
+                toast(message)
+            }
             "host_scan" -> {
                 _state.update { it.copy(hostScanning = false, hostScanDone = true) }
                 toast(message)
@@ -490,6 +540,20 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(keyboard = it.keyboard.copy(phase = KeyboardPhase.Disconnected, connected = false))
             }
             "host_scan" -> _state.update { it.copy(hostScanning = false) }
+            "text_input", "text_stop" -> {
+                textQueue.clear()
+                textCurrentChunkLen = 0
+                _state.update {
+                    it.copy(
+                        textSend = it.textSend.copy(
+                            phase = TextPhase.Error,
+                            queuedChunks = 0,
+                            reason = "link",
+                            message = "BLE 链路未就绪",
+                        ),
+                    )
+                }
+            }
             "host_pair" -> _pairState.value = PairUiState(busy = false, error = "BLE 链路未就绪")
             "host_connect", "host_disconnect", "use" -> {
                 val idx = args["index"] as? Int
@@ -526,6 +590,20 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             "host_scan" -> _state.update { it.copy(hostScanning = false, hostScanDone = true) }
+            "text_input", "text_stop" -> {
+                textQueue.clear()
+                textCurrentChunkLen = 0
+                _state.update {
+                    it.copy(
+                        textSend = it.textSend.copy(
+                            phase = TextPhase.Error,
+                            queuedChunks = 0,
+                            reason = "timeout",
+                            message = "输入命令超时",
+                        ),
+                    )
+                }
+            }
             "host_pair" -> _pairState.value = PairUiState(busy = false, error = "配对命令超时，请重试")
             "host_connect", "host_disconnect", "use" -> {
                 val idx = args["index"] as? Int
@@ -570,6 +648,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             }
             "kbd_scan_done" -> _state.update { it.copy(kbdScanning = false, kbdScanDone = true) }
             "kbd_status" -> handleKbdStatus(data)
+            "text_status" -> handleTextStatus(data)
 
             "host_scan_started" -> _state.update {
                 it.copy(hostScanning = true, hostScanDone = false, discoveredHosts = emptyList())
@@ -693,6 +772,86 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             "disconnected" -> _state.update { it.copy(keyboard = KeyboardInfo()) }
+        }
+    }
+
+    private fun handleTextStatus(data: JSONObject) {
+        val phase = TextPhase.fromWire(data.stringOrNull("phase"))
+        val chunkSent = data.intOrNull("sent") ?: 0
+        val chunkTotal = data.intOrNull("total") ?: 0
+        val reason = data.stringOrNull("reason")
+        val total = textTotalChars.coerceAtLeast(textBaseSent + chunkTotal)
+        val sent = (textBaseSent + chunkSent).coerceAtMost(total)
+        when (phase) {
+            TextPhase.Typing -> _state.update {
+                it.copy(
+                    textSend = TextSendState(
+                        phase = TextPhase.Typing,
+                        sent = sent,
+                        total = total,
+                        remaining = (total - sent).coerceAtLeast(0),
+                        queuedChunks = textQueue.size,
+                    ),
+                )
+            }
+            TextPhase.Done -> {
+                textBaseSent = (textBaseSent + if (textCurrentChunkLen > 0) textCurrentChunkLen else chunkTotal)
+                    .coerceAtMost(total)
+                textCurrentChunkLen = 0
+                if (textQueue.isNotEmpty()) {
+                    _state.update {
+                        it.copy(
+                            textSend = TextSendState(
+                                phase = TextPhase.Typing,
+                                sent = textBaseSent,
+                                total = total,
+                                remaining = (total - textBaseSent).coerceAtLeast(0),
+                                queuedChunks = textQueue.size,
+                            ),
+                        )
+                    }
+                    sendNextTextChunk()
+                } else {
+                    _state.update {
+                        it.copy(
+                            textSend = TextSendState(
+                                phase = TextPhase.Done,
+                                sent = total,
+                                total = total,
+                                remaining = 0,
+                            ),
+                        )
+                    }
+                    addLog(LogDir.Sys, "text_input 完成（$total 字符）")
+                }
+            }
+            TextPhase.Aborted, TextPhase.Error -> {
+                textQueue.clear()
+                textCurrentChunkLen = 0
+                val msg = when (reason) {
+                    "no_host" -> "没有活动在线主机"
+                    "send_failed" -> "报告发送失败，已释放按键"
+                    "host" -> "主机已切换，输入已停止"
+                    "link" -> "控制连接中断，输入已停止"
+                    "user" -> "已停止输入"
+                    else -> data.stringOrNull("message") ?: "输入已中止"
+                }
+                _state.update {
+                    it.copy(
+                        textSend = it.textSend.copy(
+                            phase = phase,
+                            sent = sent,
+                            total = total,
+                            remaining = (total - sent).coerceAtLeast(0),
+                            queuedChunks = 0,
+                            reason = reason,
+                            message = msg,
+                        ),
+                    )
+                }
+                toast(msg)
+            }
+            TextPhase.Idle -> Unit
         }
     }
 
@@ -834,6 +993,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 wifi = snap.wifi ?: cur.wifi,
                 keyboard = snap.keyboard ?: cur.keyboard,
                 hosts = mergedHosts ?: cur.hosts,
+                textInput = snap.textInput ?: cur.textInput,
             )
         }
         if (awaitingFactoryReset) {
@@ -981,6 +1141,120 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         sendCommand("kbd_scan")
     }
 
+    // ---------------------------------------------------------------- remote text input
+
+    fun sendText(raw: String, intervalMs: Int = -1) {
+        val cur = _state.value
+        if (cur.ble != BleLinkState.Connected) {
+            toast("请先连接控制设备")
+            return
+        }
+        if (!cur.textInput.supported) {
+            toast("当前固件不支持远程文字输入")
+            return
+        }
+        if (cur.activeHost == null) {
+            toast("没有活动在线主机，请先连接并切换主机")
+            return
+        }
+        if (cur.textSend.active || textQueue.isNotEmpty()) {
+            toast("上一段文字仍在输入，请稍候或先停止")
+            return
+        }
+        val normalized = normalizeTextForEsp(raw)
+        if (normalized.isEmpty()) {
+            toast("请输入要发送的字符")
+            return
+        }
+        val bad = findUnsupportedTextIndex(normalized)
+        if (bad != null) {
+            toast("第 ${bad + 1} 个字符不支持（仅 ASCII 可打印字符、换行/制表/退格）")
+            return
+        }
+        val min = cur.textInput.minIntervalMs.coerceIn(1, 100)
+        val max = cur.textInput.maxIntervalMs.coerceIn(min, 1000)
+        textIntervalMs = (if (intervalMs > 0) intervalMs else cur.textInput.defaultIntervalMs)
+            .coerceIn(min, max)
+        val chunks = splitTextChunks(normalized, cur.textInput.maxChars)
+        if (chunks.isEmpty()) return
+        textQueue.clear()
+        textQueue.addAll(chunks)
+        textTotalChars = normalized.length
+        textBaseSent = 0
+        textCurrentChunkLen = 0
+        _state.update {
+            it.copy(
+                textSend = TextSendState(
+                    phase = TextPhase.Typing,
+                    total = textTotalChars,
+                    queuedChunks = textQueue.size,
+                ),
+            )
+        }
+        addLog(LogDir.Sys, "text_input 排队 ${textTotalChars} 字符 / ${chunks.size} 块")
+        sendNextTextChunk()
+    }
+
+    private fun sendNextTextChunk() {
+        if (textQueue.isEmpty()) {
+            _state.update {
+                it.copy(
+                    textSend = it.textSend.copy(
+                        phase = TextPhase.Done,
+                        sent = textTotalChars,
+                        remaining = 0,
+                        queuedChunks = 0,
+                    ),
+                )
+            }
+            return
+        }
+        val chunk = textQueue.removeFirst()
+        textCurrentChunkLen = chunk.length
+        val id = sendCommand(
+            "text_input",
+            mapOf("text" to chunk, "interval_ms" to textIntervalMs),
+        )
+        if (id == null) {
+            textQueue.clear()
+            textCurrentChunkLen = 0
+            _state.update {
+                it.copy(
+                    textSend = it.textSend.copy(
+                        phase = TextPhase.Error,
+                        reason = "link",
+                        queuedChunks = 0,
+                        message = "发送失败：BLE 链路未就绪",
+                    ),
+                )
+            }
+            return
+        }
+        _state.update { it.copy(textSend = it.textSend.copy(queuedChunks = textQueue.size)) }
+    }
+
+    fun stopText() {
+        textQueue.clear()
+        textCurrentChunkLen = 0
+        val sent = _state.value.textSend.sent
+        val total = _state.value.textSend.total
+        sendCommand("text_stop")
+        _state.update {
+            it.copy(
+                textSend = it.textSend.copy(
+                    phase = TextPhase.Aborted,
+                    reason = "user",
+                    sent = sent,
+                    total = total,
+                    remaining = (total - sent).coerceAtLeast(0),
+                    queuedChunks = 0,
+                    message = "已停止输入",
+                ),
+            )
+        }
+        addLog(LogDir.Sys, "text_stop")
+    }
+
     // ---------------------------------------------------------------- host actions
 
     fun hostScan() {
@@ -1080,6 +1354,20 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         if (host.active) {
             toast("${host.name} 已经是当前活动主机")
             return
+        }
+        if (_state.value.textSend.active || textQueue.isNotEmpty()) {
+            textQueue.clear()
+            textCurrentChunkLen = 0
+            _state.update {
+                it.copy(
+                    textSend = it.textSend.copy(
+                        phase = TextPhase.Aborted,
+                        reason = "host",
+                        queuedChunks = 0,
+                        message = "主机切换，输入已停止",
+                    ),
+                )
+            }
         }
         updateHost(index) { it.copy(op = HostOp.Switching) }
         if (sendCommand("use", mapOf("index" to index)) == null) {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,9 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.codingme.wifihid.control.model.BleLinkState
 import com.codingme.wifihid.control.model.DeviceState
 import com.codingme.wifihid.control.model.KbdCandidate
 import com.codingme.wifihid.control.model.KeyboardPhase
+import com.codingme.wifihid.control.model.TextPhase
 import com.codingme.wifihid.control.ui.components.ConfirmDialog
 import com.codingme.wifihid.control.ui.components.EmptyState
 import com.codingme.wifihid.control.ui.components.HbCard
@@ -78,6 +81,8 @@ fun KeyboardScreen(
     onForget: () -> Unit,
     onRepair: () -> Unit,
     onSettings: () -> Unit,
+    onSendText: (String) -> Unit,
+    onStopText: () -> Unit,
 ) {
     var showForgetConfirm by remember { mutableStateOf(false) }
     var showRepairConfirm by remember { mutableStateOf(false) }
@@ -99,6 +104,9 @@ fun KeyboardScreen(
             subtitle = "BLE HID 键盘 / 触控板 · ESP32-C3 作为 GATTC 主机",
             onSettings = onSettings,
         )
+        Spacer(Modifier.height(12.dp))
+
+        TextInputCard(state = state, onSend = onSendText, onStop = onStopText)
         Spacer(Modifier.height(12.dp))
 
         if (connected) {
@@ -478,6 +486,117 @@ private fun CandidateRow(
             } else {
                 MiniButton(text = "不支持", onClick = {}, primary = false, enabled = false, height = 38.dp)
             }
+        }
+    }
+}
+
+/**
+ * Remote text pipeline: the App sends ASCII chunks over the BLE control GATT;
+ * the ESP types them on the active host as a boot HID keyboard.
+ */
+@Composable
+private fun TextInputCard(
+    state: DeviceState,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    val info = state.textInput
+    val host = state.activeHost
+    val send = state.textSend
+    val enabled = state.ble == BleLinkState.Connected && info.supported && host != null
+    val busy = send.active
+    val canSend = enabled && !busy && text.isNotBlank()
+
+    val status = when {
+        !info.supported -> "固件未声明 text_input 能力，升级 ESP 固件后可用"
+        host == null -> "没有活动在线主机：请先在「主机」页连接并切换"
+        send.phase == TextPhase.Typing ->
+            "正在输入 ${send.sent}/${send.total} · 队列 ${send.queuedChunks} 块"
+        send.phase == TextPhase.Done -> "已完成 ${send.total} 字符"
+        send.phase == TextPhase.Aborted -> send.message ?: "已停止输入"
+        send.phase == TextPhase.Error -> send.message ?: "输入失败"
+        else -> "仅支持可打印 ASCII（含换行/制表/退格）"
+    }
+    val statusColor = when {
+        send.phase == TextPhase.Error || send.phase == TextPhase.Aborted -> HbColors.Error
+        send.phase == TextPhase.Done -> HbColors.Success
+        else -> HbColors.Muted
+    }
+
+    HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                icon = Icons.Rounded.Keyboard,
+                tint = HbColors.White,
+                background = HbColors.BrandOrange,
+                size = 40.dp,
+                iconSize = 20.dp,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "远程文字输入",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                    color = HbColors.Charcoal,
+                )
+                Text(
+                    if (host != null) "注入到活动主机 ${host.name}" else "等待活动主机",
+                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                )
+            }
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = HbColors.BrandOrange,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled && !busy,
+            minLines = 2,
+            maxLines = 4,
+            textStyle = MonoSmallStyle,
+            placeholder = { Text("例如 Hello, BreezeKeys!") },
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryButton(
+                text = "发送",
+                onClick = {
+                    if (canSend) {
+                        onSend(text)
+                        text = ""
+                    }
+                },
+                enabled = canSend,
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+            )
+            SecondaryButton(
+                text = "停止",
+                onClick = onStop,
+                enabled = busy,
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            status,
+            style = MaterialTheme.typography.labelSmall.copy(color = statusColor, lineHeight = 16.sp),
+        )
+        if (info.supported) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "单块 ${info.maxChars} 字符 · ${info.defaultIntervalMs} ms 间隔 · 中文/emoji 不支持",
+                style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+            )
         }
     }
 }

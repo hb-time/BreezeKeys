@@ -192,6 +192,43 @@ data class KbdCandidate(
     val isHid: Boolean,
 )
 
+/** Static text-input capability advertised by `get_state` (docs/control-text-input.md). */
+data class TextInputInfo(
+    val supported: Boolean = false,
+    val maxChars: Int = 128,
+    val defaultIntervalMs: Int = 12,
+    val minIntervalMs: Int = 4,
+    val maxIntervalMs: Int = 100,
+    val maxQueue: Int = 2,
+)
+
+enum class TextPhase(val wire: String) {
+    Idle("idle"),
+    Typing("typing"),
+    Done("done"),
+    Aborted("aborted"),
+    Error("error"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): TextPhase =
+            entries.firstOrNull { it.wire == value } ?: Idle
+    }
+}
+
+/** Progress of the remote text pipeline; events are per chunk. */
+data class TextSendState(
+    val phase: TextPhase = TextPhase.Idle,
+    val sent: Int = 0,
+    val total: Int = 0,
+    val remaining: Int = 0,
+    val queuedChunks: Int = 0,
+    val reason: String? = null,
+    val message: String? = null,
+) {
+    val active: Boolean get() = phase == TextPhase.Typing
+}
+
 data class DiscoveredHost(
     val name: String,
     val host: String,
@@ -328,6 +365,9 @@ data class DeviceState(
     // --- Device main state inputs ---
     val wifi: WifiInfo = WifiInfo(),
     val keyboard: KeyboardInfo = KeyboardInfo(),
+    // --- Remote text input through the ESP (docs/control-text-input.md) ---
+    val textInput: TextInputInfo = TextInputInfo(),
+    val textSend: TextSendState = TextSendState(),
     // --- Hosts ---
     val hosts: List<HostEntry> = emptyList(),
     val discoveredHosts: List<DiscoveredHost> = emptyList(),
@@ -462,4 +502,23 @@ fun maskPsk(psk: String): String {
     val clean = psk.trim()
     if (clean.length <= 12) return "•".repeat(clean.length)
     return clean.take(6) + "…" + clean.takeLast(4) + " (${clean.length})"
+}
+
+/** The firmware rejects CR; the app normalizes both CRLF and lone CR to LF. */
+fun normalizeTextForEsp(raw: String): String =
+    raw.replace("\r\n", "\n").replace('\r', '\n')
+
+/** Zero-based index of the first byte the ESP cannot type, or null if all are allowed. */
+fun findUnsupportedTextIndex(text: String): Int? {
+    for ((index, ch) in text.withIndex()) {
+        val allowed = ch == '\n' || ch == '\t' || ch == '\b' || ch.code in 0x20..0x7E
+        if (!allowed) return index
+    }
+    return null
+}
+
+/** Splits ASCII text into <= maxChars chunks; the ESP types one chunk at a time. */
+fun splitTextChunks(text: String, maxChars: Int): List<String> {
+    if (text.isEmpty()) return emptyList()
+    return text.chunked(maxChars.coerceAtLeast(1))
 }

@@ -8,6 +8,9 @@ import com.codingme.wifihid.control.ble.Incoming
 import com.codingme.wifihid.control.ble.IncomingParser
 import com.codingme.wifihid.control.ble.StateCodec
 import com.codingme.wifihid.control.model.HostUri
+import com.codingme.wifihid.control.model.findUnsupportedTextIndex
+import com.codingme.wifihid.control.model.normalizeTextForEsp
+import com.codingme.wifihid.control.model.splitTextChunks
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -337,6 +340,75 @@ class ControlProtocolTest {
         assertTrue(withUrl.contains("https://example.test/breezekeys/manifest.json"))
         val noUrl = CommandCodec.encode(8, "ota_check")
         assertEquals("{\"id\":8,\"cmd\":\"ota_check\"}\n", noUrl)
+    }
+
+    // ---------------------------------------------------------------- text input
+
+    @Test
+    fun textInputCapabilityIsParsedFromSnapshot() {
+        val snap = StateCodec.parseSnapshot(
+            JSONObject(
+                """{"device":{"name":"wifihid-ctrl","fw":"0.10.0-ctrl"},
+                   "text_input":{"supported":true,"max_chars":128,
+                     "default_interval_ms":12,"min_interval_ms":4,
+                     "max_interval_ms":100,"max_queue":2}}""",
+            ),
+        )
+        val info = snap.textInput!!
+        assertTrue(info.supported)
+        assertEquals(128, info.maxChars)
+        assertEquals(12, info.defaultIntervalMs)
+        assertEquals(4, info.minIntervalMs)
+        assertEquals(100, info.maxIntervalMs)
+        assertEquals(2, info.maxQueue)
+    }
+
+    @Test
+    fun missingTextInputCapabilityMeansUnsupported() {
+        val snap = StateCodec.parseSnapshot(
+            JSONObject("""{"wifi":{"provisioned":false,"connected":false}}"""),
+        )
+        assertNull(snap.textInput)
+        assertFalse(com.codingme.wifihid.control.model.TextInputInfo().supported)
+    }
+
+    @Test
+    fun textChunksRespectTheFirmwareLimit() {
+        val text = "a".repeat(300)
+        val chunks = splitTextChunks(text, 128)
+        assertEquals(3, chunks.size)
+        assertEquals(128, chunks[0].length)
+        assertEquals(128, chunks[1].length)
+        assertEquals(44, chunks[2].length)
+        assertEquals(text, chunks.joinToString(""))
+        assertTrue(splitTextChunks("", 128).isEmpty())
+    }
+
+    @Test
+    fun textValidationAllowsAsciiAndControlsButRejectsUnicode() {
+        assertNull(findUnsupportedTextIndex("Hello\n\t\b~"))
+        assertEquals(1, findUnsupportedTextIndex("a中b"))
+        assertEquals(0, findUnsupportedTextIndex("\u007f"))
+        assertEquals("a\nb\nc", normalizeTextForEsp("a\r\nb\rc"))
+    }
+
+    @Test
+    fun textInputFrameEscapesNewlinesAndKeepsTheInterval() {
+        val frame = CommandCodec.encode(
+            9,
+            "text_input",
+            mapOf("text" to "Hi\n!", "interval_ms" to 12),
+        )
+        assertTrue(frame.contains("\"cmd\":\"text_input\""))
+        assertTrue(frame.contains("\"interval_ms\":12"))
+        assertTrue(frame.contains("\\n"))
+        val args = JSONObject(frame).getJSONObject("args")
+        assertEquals("Hi\n!", args.getString("text"))
+    }
+
+    @Test
+    fun textStopFrameHasNoArgs() {
+        assertEquals("{\"id\":10,\"cmd\":\"text_stop\"}\n", CommandCodec.encode(10, "text_stop"))
     }
 
 }

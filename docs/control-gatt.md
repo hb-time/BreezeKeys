@@ -58,6 +58,8 @@
 | `ota_start` | `url`（可选） | `ota_status` 快照 | `CHECKING→DOWNLOADING→VERIFYING→READY→REBOOTING` 的 `ota_status`，含真实 `bytes/total/percent`；GATT 禁止降级 |
 | `ota_cancel` | — | `result ok` | 仅 `CHECKING/DOWNLOADING` 可取消，之后 `FAILED,error="cancelled"`；其他阶段 `not_cancellable` |
 | `ota_status` | — | `ota_status` 快照 | 断线重连后查询真实升级状态 |
+| `text_input` | `text`(str, ASCII, ≤128 字节), `interval_ms`(int, 4..100，缺省 12) | `{accepted, interval_ms}` | 逐字符注入当前活动主机；进度用 `text_status`；协议见 [`control-text-input.md`](control-text-input.md) |
+| `text_stop` | 无 | 无 | 取消当前/排队文字并向旧主机补发全零报告；`text_status aborted` |
 
 > `autoConnect` 是 App 侧本地字段（用于「配对并连接」后自动发 `host_connect`），**不会**发送给 ESP。
 
@@ -86,6 +88,7 @@
 | `kbd_scan_item` | `{name, address, rssi, is_hid}` | 地址大写 `AA:BB:CC:DD:EE:FF` |
 | `kbd_scan_done` | `{}` | |
 | `kbd_status` | `{phase:"connecting"\|"connected"\|"failed"\|"disconnected", name?, address?, rssi?, battery?, reason?, message?}` | `reason` ∈ `timeout` / `not_hid` / `error` |
+| `text_status` | `{phase:"typing"\|"done"\|"aborted"\|"error", sent, total, remaining, reason?}` | 远程文字输入进度（每块一次，不逐字符）；`reason` 为 `user`/`host`/`link`/`no_host`/`send_failed` |
 | `host_scan_started` | `{}` | |
 | `host_scan_item` | `{name, host, port, bus, enc}` | UDP 37652 发现结果（与现有 `WHID-DISC/1` 字段对应） |
 | `host_scan_done` | `{}` | |
@@ -136,6 +139,17 @@
   phase，四个既有 phase 语义不变。
 - `hosts[]`：仅已配对主机（槽位 `index` 0–7，删除后槽位可复用）；`active` 仅在 `connected` 且当前接收输入时为 true；`enc=false` 表示明文会话；`rtt_ms` 来自最近 PING/PONG，离线可为 `null`。
 - 未配对的发现结果不进 `hosts`，只在 `host_scan_item` 中推送；App 本地与已配对主机合并去重展示。
+
+
+### 4.4 文字输入能力（新增，向后兼容）
+
+`get_state`/`state` 根对象新增 `text_input`：
+
+```json
+{"text_input":{"supported":true,"max_chars":128,"default_interval_ms":12,"min_interval_ms":4,"max_interval_ms":100,"max_queue":2}}
+```
+
+旧固件没有该字段，App 视为不支持并隐藏入口；旧 App 忽略该字段。命令/事件细节见 [`control-text-input.md`](control-text-input.md)。
 
 ## 5. 时序示例
 

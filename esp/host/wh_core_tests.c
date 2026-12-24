@@ -22,6 +22,7 @@
 #include "wh_kbd.h"
 #include "wh_link.h"
 #include "wh_switch.h"
+#include "wh_text.h"
 #include "wh_proto.h"
 #include "wh_ed25519.h"
 #include "wh_ota.h"
@@ -1048,6 +1049,105 @@ static void test_ota_policy(void)
     CHECK(wh_ota_percent(1, 0) == 0, "unknown total does not divide by zero");
 }
 
+static void test_text_input(void)
+{
+    wh_text_key_t key;
+    wh_text_t text;
+    size_t bad = 0;
+    char longbuf[WH_TEXT_MAX_CHARS + 2];
+    char edge[WH_TEXT_MAX_CHARS + 1];
+    uint64_t now = 0;
+
+    CHECK(wh_text_map_char('a', &key) == 0 && key.modifier == 0 && key.usage == 0x04,
+          "lowercase a maps to usage 0x04");
+    CHECK(wh_text_map_char('A', &key) == 0 && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x04,
+          "uppercase A maps to LShift + 0x04");
+    CHECK(wh_text_map_char('1', &key) == 0 && key.usage == 0x1E, "digit 1 usage");
+    CHECK(wh_text_map_char('0', &key) == 0 && key.usage == 0x27, "digit 0 usage");
+    CHECK(wh_text_map_char('!', &key) == 0 && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x1E,
+          "! maps to LShift + 1");
+    CHECK(wh_text_map_char('\n', &key) == 0 && key.usage == 0x28, "newline maps to Enter");
+    CHECK(wh_text_map_char('\t', &key) == 0 && key.usage == 0x2B, "tab maps to Tab");
+    CHECK(wh_text_map_char('\b', &key) == 0 && key.usage == 0x2A, "backspace maps to 0x2A");
+    CHECK(wh_text_map_char(' ', &key) == 0 && key.usage == 0x2C, "space maps to 0x2C");
+    CHECK(wh_text_map_char('_', &key) == 0 && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x2D,
+          "underscore maps to LShift + -");
+    CHECK(wh_text_map_char('{', &key) == 0 && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x2F,
+          "brace maps to LShift + [");
+    CHECK(wh_text_map_char('?', &key) == 0 && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x38,
+          "question mark maps to LShift + /");
+    CHECK(wh_text_map_char('\r', &key) != 0, "carriage return is rejected");
+    CHECK(wh_text_map_char(0x7f, &key) != 0, "DEL is rejected");
+    CHECK(wh_text_map_char(0x1b, &key) != 0, "escape is rejected");
+    CHECK(wh_text_map_char((char)0xc3, &key) != 0, "UTF-8 lead byte is rejected");
+
+    CHECK(wh_text_check("", 0, WH_TEXT_INTERVAL_DEFAULT_MS, &bad) == WH_TEXT_ERR_EMPTY,
+          "empty chunk is rejected");
+    memset(longbuf, 'a', sizeof(longbuf));
+    CHECK(wh_text_check(longbuf, sizeof(longbuf), WH_TEXT_INTERVAL_DEFAULT_MS, &bad) ==
+              WH_TEXT_ERR_LONG,
+          "chunk over 128 bytes is rejected");
+    CHECK(wh_text_check("a", 1, WH_TEXT_INTERVAL_MIN_MS - 1, &bad) ==
+              WH_TEXT_ERR_INTERVAL,
+          "interval below the minimum is rejected");
+    CHECK(wh_text_check("a", 1, WH_TEXT_INTERVAL_MAX_MS + 1, &bad) ==
+              WH_TEXT_ERR_INTERVAL,
+          "interval above the maximum is rejected");
+    bad = 99;
+    CHECK(wh_text_check("a\xc3\xa9", 3, WH_TEXT_INTERVAL_DEFAULT_MS, &bad) ==
+              WH_TEXT_ERR_CHAR &&
+              bad == 1,
+          "non-ASCII reports the byte index");
+
+    memset(edge, 'a', WH_TEXT_MAX_CHARS);
+    edge[WH_TEXT_MAX_CHARS] = '\0';
+    CHECK(wh_text_check(edge, WH_TEXT_MAX_CHARS, WH_TEXT_INTERVAL_DEFAULT_MS, &bad) ==
+              WH_TEXT_OK,
+          "exactly 128 chars are accepted");
+
+    memset(&text, 0, sizeof(text));
+    CHECK(wh_text_start(&text, "ab", 2, WH_TEXT_INTERVAL_DEFAULT_MS, now) == WH_TEXT_OK,
+          "two-char chunk starts");
+    CHECK(wh_text_active(&text), "chunk is active after start");
+    CHECK(wh_text_tick(&text, 0, &key) == WH_TEXT_EVT_PRESS && key.usage == 0x04,
+          "first key pressed immediately");
+    CHECK(text.key_down, "key-down state is tracked");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS - 1, &key) == WH_TEXT_EVT_NONE,
+          "release waits for the 8 ms hold");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS, &key) == WH_TEXT_EVT_RELEASE,
+          "release after 8 ms");
+    CHECK(!text.key_down, "key-down cleared on release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + 10, &key) == WH_TEXT_EVT_NONE,
+          "next key waits for interval_ms");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS, &key) ==
+              WH_TEXT_EVT_PRESS &&
+              key.usage == 0x05,
+          "second key at the interval boundary");
+    CHECK(wh_text_tick(&text,
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS + WH_TEXT_KEY_GAP_MS,
+                       &key) == WH_TEXT_EVT_RELEASE,
+          "final release");
+    CHECK(wh_text_tick(&text,
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS + WH_TEXT_KEY_GAP_MS + 1,
+                       &key) == WH_TEXT_EVT_DONE,
+          "done follows the final release");
+    CHECK(!wh_text_active(&text), "done clears the chunk");
+    CHECK(wh_text_sent(&text) == 2 && wh_text_total(&text) == 2,
+          "sent/total counters");
+
+    CHECK(wh_text_start(&text, "x", 1, WH_TEXT_INTERVAL_DEFAULT_MS, now) == WH_TEXT_OK,
+          "abort chunk starts");
+    CHECK(wh_text_tick(&text, 0, &key) == WH_TEXT_EVT_PRESS, "abort chunk presses");
+    wh_text_reset(&text);
+    CHECK(!text.key_down && !wh_text_active(&text) && wh_text_sent(&text) == 0,
+          "reset releases the key state");
+}
+
 static void test_switch_intent(void)
 {
     uint8_t psk[32];
@@ -1117,6 +1217,7 @@ int main(void)
     test_link_manual_connect_ticket();
     test_ed25519();
     test_ota_policy();
+    test_text_input();
     test_switch_intent();
     printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
     if (g_failures == 0) {

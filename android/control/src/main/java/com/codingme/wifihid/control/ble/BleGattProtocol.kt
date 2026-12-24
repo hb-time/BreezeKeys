@@ -8,6 +8,7 @@ import com.codingme.wifihid.control.model.KeyboardInfo
 import com.codingme.wifihid.control.model.KeyboardPhase
 import com.codingme.wifihid.control.model.OtaInfo
 import com.codingme.wifihid.control.model.OtaPhase
+import com.codingme.wifihid.control.model.TextInputInfo
 import com.codingme.wifihid.control.model.WifiInfo
 import com.codingme.wifihid.control.model.WifiNetwork
 import com.codingme.wifihid.control.model.WifiPhase
@@ -194,12 +195,14 @@ data class Snapshot(
     val wifi: WifiInfo? = null,
     val keyboard: KeyboardInfo? = null,
     val hosts: List<HostEntry>? = null,
+    val textInput: TextInputInfo? = null,
 )
 
 object StateCodec {
     fun hasSnapshot(data: JSONObject?): Boolean {
         if (data == null) return false
-        return data.has("wifi") || data.has("keyboard") || data.has("hosts") || data.has("device")
+        return data.has("wifi") || data.has("keyboard") || data.has("hosts") ||
+            data.has("device") || data.has("text_input")
     }
 
     fun parseSnapshot(data: JSONObject): Snapshot {
@@ -267,7 +270,17 @@ object StateCodec {
             )
         }
         val hosts = data.optJSONArray("hosts")?.let { arr -> parseHosts(arr) }
-        return Snapshot(device, wifi, keyboard, hosts)
+        val textInput = data.optJSONObject("text_input")?.let { t ->
+            TextInputInfo(
+                supported = t.optBoolean("supported", false),
+                maxChars = t.intOrNull("max_chars") ?: 128,
+                defaultIntervalMs = t.intOrNull("default_interval_ms") ?: 12,
+                minIntervalMs = t.intOrNull("min_interval_ms") ?: 4,
+                maxIntervalMs = t.intOrNull("max_interval_ms") ?: 100,
+                maxQueue = t.intOrNull("max_queue") ?: 2,
+            )
+        }
+        return Snapshot(device, wifi, keyboard, hosts, textInput)
     }
 
     private fun parseHosts(arr: JSONArray): List<HostEntry> {

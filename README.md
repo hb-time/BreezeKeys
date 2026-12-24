@@ -375,6 +375,7 @@ BreezeKeys/
 | [`docs/control-gatt.md`](docs/control-gatt.md) | `wifihid-ctrl` GATT 控制协议 v1 |
 | [`docs/control-quick-switch.md`](docs/control-quick-switch.md) | 控制终端横屏快速切换面板（布局/相邻模型/贴边扩展点） |
 | [`docs/target-to-esp.md`](docs/target-to-esp.md) | PC 目标 → ESP 贴边切换意图（UDP 37653、HMAC、限速与重放） |
+| [`docs/control-text-input.md`](docs/control-text-input.md) | 控制端远程文字输入（BLE → ESP → 活动主机 HID，ASCII、流控与中止） |
 | [`docs/esp-ble-reconnect.md`](docs/esp-ble-reconnect.md) | BLE 键盘休眠自动恢复：根因、状态机、日志与验收清单 |
 | [`docs/rom-setup.md`](docs/rom-setup.md) | 各 ROM 的 Shizuku 启动、保活与无线调试引导 |
 | [`docs/verify-phase1.md`](docs/verify-phase1.md) … [`docs/verify-phase9.md`](docs/verify-phase9.md) | 各阶段验收标准、真机记录与证据 |

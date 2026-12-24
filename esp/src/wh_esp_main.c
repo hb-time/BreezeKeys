@@ -75,6 +75,7 @@
 #include "wh_kbd.h"
 #include "wh_link.h"
 #include "wh_switch.h"
+#include "wh_text.h"
 
 #include "esp_hid_gap.h"
 
@@ -440,6 +441,13 @@ static uint64_t g_switch_last_ts[WH_MAX_HOSTS];
 static uint64_t g_switch_last_rx_ms;
 static uint32_t g_switch_accepted;
 static uint32_t g_switch_rejected;
+
+/* Control-terminal text pipeline (docs/control-text-input.md). */
+static wh_text_t g_text;
+static QueueHandle_t s_text_q;
+static volatile bool s_text_running;
+static volatile bool s_text_stop_req;
+static void text_abort(const char *reason);
 
 typedef enum {
     BT_SCAN_USER = 0,  /* control app / serial "bt scan": results only */
@@ -1067,6 +1075,8 @@ static void release_active_inputs(void)
     char err[128];
     uint8_t z[8];
 
+    /* A pending text chunk must not keep typing into the old target. */
+    text_abort("host");
     if (a < 0 || a >= WH_MAX_HOSTS || !g_conns[a].connected) {
         return;
     }
@@ -1760,6 +1770,15 @@ typedef struct {
     char d[WH_OTA_URL_LEN]; /* OTA manifest URL */
 } ctrl_cmd_msg_t;
 
+/* Text chunks travel through their own small queue: adding 128 bytes to the
+ * 8-slot command queue would cost 1 KB of heap for a feature that only needs
+ * one chunk in flight (docs/control-text-input.md). */
+typedef struct {
+    uint16_t interval_ms;
+    uint16_t len;
+    char text[WH_TEXT_MAX_CHARS];
+} ctrl_text_msg_t;
+
 static QueueHandle_t s_ctrl_cmd_q;
 static QueueHandle_t s_ctrl_disc_q;
 static char s_ctrl_state_last[WH_CTRL_STATE_MAX];
@@ -1829,6 +1848,125 @@ static void ctrl_emit_event(const char *event, cJSON *data)
     cJSON_AddStringToObject(o, "event", event);
     cJSON_AddItemToObject(o, "data", data != NULL ? data : cJSON_CreateObject());
     ctrl_json_send(o);
+}
+
+/* ---- Control-terminal text pipeline (docs/control-text-input.md) ---- */
+
+static void text_emit_status(const char *phase, uint16_t sent, uint16_t total, const char *reason)
+{
+    cJSON *d = cJSON_CreateObject();
+
+    cJSON_AddStringToObject(d, "phase", phase);
+    cJSON_AddNumberToObject(d, "sent", (double)sent);
+    cJSON_AddNumberToObject(d, "total", (double)total);
+    cJSON_AddNumberToObject(d, "remaining", (double)(total > sent ? total - sent : 0));
+    if (reason != NULL) {
+        cJSON_AddStringToObject(d, "reason", reason);
+    }
+    ctrl_emit_event("text_status", d);
+}
+
+static void text_clear_all(void)
+{
+    if (s_text_q != NULL) {
+        (void)xQueueReset(s_text_q);
+    }
+    s_text_stop_req = false;
+    s_text_running = false;
+    wh_text_reset(&g_text);
+}
+
+static void text_abort(const char *reason)
+{
+    bool active = wh_text_active(&g_text);
+    uint16_t sent = wh_text_sent(&g_text);
+    uint16_t total = wh_text_total(&g_text);
+
+    text_clear_all();
+    if (active) {
+        text_emit_status("aborted", sent, total, reason);
+    }
+}
+
+static void text_fail(const char *reason)
+{
+    uint16_t sent = wh_text_sent(&g_text);
+    uint16_t total = wh_text_total(&g_text);
+
+    text_clear_all();
+    text_emit_status("error", sent, total, reason);
+}
+
+static void text_poll(uint64_t now)
+{
+    if (s_text_stop_req) {
+        if (s_text_running || wh_text_active(&g_text) ||
+            (s_text_q != NULL && uxQueueMessagesWaiting(s_text_q) > 0)) {
+            text_abort("user");
+            release_active_inputs();
+        } else {
+            s_text_stop_req = false;
+        }
+    }
+    /* The App cannot receive progress once the control link is gone; stop
+     * typing rather than injecting a stale chunk. */
+    if (s_text_running && !wh_gatts_connected()) {
+        text_abort("link");
+        release_active_inputs();
+    }
+    if (!wh_text_active(&g_text)) {
+        ctrl_text_msg_t msg;
+
+        s_text_running = false;
+        if (s_text_q != NULL && xQueueReceive(s_text_q, &msg, 0) == pdTRUE) {
+            int a = g_hosts.active;
+
+            if (a < 0 || a >= WH_MAX_HOSTS || !g_conns[a].connected) {
+                text_emit_status("error", 0, msg.len, "no_host");
+            } else if (wh_text_start(&g_text, msg.text, msg.len, msg.interval_ms, now) !=
+                       WH_TEXT_OK) {
+                text_emit_status("error", 0, msg.len, "bad_text");
+            } else {
+                s_text_running = true;
+                text_emit_status("typing", 0, msg.len, NULL);
+            }
+        }
+    }
+    if (!wh_text_active(&g_text)) {
+        return;
+    }
+
+    {
+        wh_text_key_t key;
+        uint8_t report[8] = {0};
+        wh_text_evt_t ev = wh_text_tick(&g_text, now, &key);
+
+        switch (ev) {
+        case WH_TEXT_EVT_PRESS:
+            report[0] = key.modifier;
+            report[2] = key.usage;
+            if (session_send_kbd_active(report) != 0) {
+                text_fail("send_failed");
+            }
+            break;
+        case WH_TEXT_EVT_RELEASE:
+            if (session_send_kbd_active(report) != 0) {
+                text_fail("send_failed");
+            }
+            break;
+        case WH_TEXT_EVT_DONE: {
+            uint16_t sent = wh_text_sent(&g_text);
+            uint16_t total = wh_text_total(&g_text);
+
+            s_text_running = false;
+            text_emit_status("done", sent, total, NULL);
+            printf("[ctrl] text_input done: %u char(s)\n", (unsigned)total);
+            break;
+        }
+        default:
+            break;
+        }
+    }
 }
 
 /* ---- OTA: status JSON, control events, boot health check ---- */
@@ -2455,6 +2593,19 @@ static cJSON *ctrl_build_snapshot(bool real)
             cJSON_AddItemToObject(kbd, "reconnect", rc);
         }
         cJSON_AddItemToObject(root, "keyboard", kbd);
+    }
+
+    {
+        cJSON *ti = cJSON_CreateObject();
+
+        cJSON_AddBoolToObject(ti, "supported", true);
+        cJSON_AddNumberToObject(ti, "max_chars", (double)WH_TEXT_MAX_CHARS);
+        cJSON_AddNumberToObject(ti, "default_interval_ms",
+                                (double)WH_TEXT_INTERVAL_DEFAULT_MS);
+        cJSON_AddNumberToObject(ti, "min_interval_ms", (double)WH_TEXT_INTERVAL_MIN_MS);
+        cJSON_AddNumberToObject(ti, "max_interval_ms", (double)WH_TEXT_INTERVAL_MAX_MS);
+        cJSON_AddNumberToObject(ti, "max_queue", 2);
+        cJSON_AddItemToObject(root, "text_input", ti);
     }
 
     for (int i = 0; i < WH_MAX_HOSTS; i++) {
@@ -3316,6 +3467,71 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
 
 /* ---- Control task: newline framing + blocking scans ---- */
 
+static void ctrl_do_text_input(int32_t id, cJSON *args)
+{
+    const char *text = ctrl_arg_str(args, "text");
+    size_t len = text != NULL ? strlen(text) : 0;
+    size_t bad = 0;
+    int interval = WH_TEXT_INTERVAL_DEFAULT_MS;
+    int rc;
+    char msg[96];
+
+    (void)ctrl_arg_int(args, "interval_ms", &interval);
+    rc = wh_text_check(text, len, (uint16_t)interval, &bad);
+    if (rc == WH_TEXT_ERR_EMPTY) {
+        ctrl_reply_err(id, "text_empty", "请输入要发送的字符");
+        return;
+    }
+    if (rc == WH_TEXT_ERR_LONG) {
+        snprintf(msg, sizeof(msg), "单次最多 %u 个字符，请由 App 分块发送",
+                 (unsigned)WH_TEXT_MAX_CHARS);
+        ctrl_reply_err(id, "text_too_long", msg);
+        return;
+    }
+    if (rc == WH_TEXT_ERR_INTERVAL) {
+        snprintf(msg, sizeof(msg), "interval_ms 必须在 %u..%u 之间",
+                 (unsigned)WH_TEXT_INTERVAL_MIN_MS, (unsigned)WH_TEXT_INTERVAL_MAX_MS);
+        ctrl_reply_err(id, "text_bad_interval", msg);
+        return;
+    }
+    if (rc == WH_TEXT_ERR_CHAR) {
+        snprintf(msg, sizeof(msg), "位置 %u 的字符 0x%02X 不支持（仅 ASCII）",
+                 (unsigned)bad, (unsigned)(unsigned char)text[bad]);
+        ctrl_reply_err(id, "text_unsupported", msg);
+        return;
+    }
+    if (s_text_running || s_text_q == NULL ||
+        uxQueueMessagesWaiting(s_text_q) > 0) {
+        ctrl_reply_err(id, "text_busy", "上一段文字仍在输入，请等待完成");
+        return;
+    }
+    {
+        ctrl_text_msg_t msg_in;
+        cJSON *data = cJSON_CreateObject();
+
+        memset(&msg_in, 0, sizeof(msg_in));
+        msg_in.interval_ms = (uint16_t)interval;
+        msg_in.len = (uint16_t)len;
+        memcpy(msg_in.text, text, len);
+        if (xQueueSend(s_text_q, &msg_in, 0) != pdTRUE) {
+            cJSON_Delete(data);
+            ctrl_reply_err(id, "text_busy", "文字队列已满，请稍后重试");
+            return;
+        }
+        cJSON_AddNumberToObject(data, "accepted", (double)len);
+        cJSON_AddNumberToObject(data, "interval_ms", (double)interval);
+        ctrl_reply_ok(id, data);
+        printf("[ctrl] text_input queued: %u char(s), interval=%u ms\n",
+               (unsigned)len, (unsigned)interval);
+    }
+}
+
+static void ctrl_do_text_stop(int32_t id)
+{
+    s_text_stop_req = true;
+    ctrl_reply_ok(id, NULL);
+}
+
 static void ctrl_handle_line(char *line)
 {
     cJSON *root = cJSON_Parse(line);
@@ -3343,6 +3559,10 @@ static void ctrl_handle_line(char *line)
         ctrl_do_wifi_scan(id);
     } else if (strcmp(cmd, "host_scan") == 0) {
         ctrl_do_host_scan(id);
+    } else if (strcmp(cmd, "text_input") == 0) {
+        ctrl_do_text_input(id, args);
+    } else if (strcmp(cmd, "text_stop") == 0) {
+        ctrl_do_text_stop(id);
     } else {
         ctrl_cmd_msg_t msg;
         bool ok = true;
@@ -3582,7 +3802,8 @@ static void ctrl_start(void)
 
     s_ctrl_cmd_q = xQueueCreate(WH_CTRL_CMD_DEPTH, sizeof(ctrl_cmd_msg_t));
     s_ctrl_disc_q = xQueueCreate(WH_CTRL_DISC_DEPTH, sizeof(wh_disc_host));
-    if (s_ctrl_cmd_q == NULL || s_ctrl_disc_q == NULL) {
+    s_text_q = xQueueCreate(2, sizeof(ctrl_text_msg_t));
+    if (s_ctrl_cmd_q == NULL || s_ctrl_disc_q == NULL || s_text_q == NULL) {
         printf("[ctrl] queue allocation failed; control terminal disabled\n");
         return;
     }
@@ -4441,6 +4662,7 @@ void app_main(void)
         bt_link_poll(now);
         bt_conn_tune(now);
         session_tick(now);
+        text_poll(now);
         edge_switch_poll(now);
         vTaskDelay(1);
     }

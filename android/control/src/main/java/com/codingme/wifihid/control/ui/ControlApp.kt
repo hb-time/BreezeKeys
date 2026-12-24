@@ -265,6 +265,8 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                                 onForget = { vm.kbdForget() },
                                 onRepair = { vm.kbdRepair() },
                                 onSettings = { navController.navigate(Routes.SETTINGS) },
+                                onSendText = { vm.sendText(it) },
+                                onStopText = { vm.stopText() },
                             )
                         }
 

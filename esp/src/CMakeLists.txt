@@ -10,6 +10,7 @@ idf_component_register(
         "core/wh_link.c"
         "core/wh_proto.c"
         "core/wh_switch.c"
+        "core/wh_text.c"
         "bt/esp_hid_gap.c"
         "ctrl/wh_gatts.c"
         "ota/wh_ota_fw.c"
