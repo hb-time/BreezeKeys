@@ -312,6 +312,25 @@ all-zero keyboard releases: 2 (rc=[0, 0])
 > 首次按键说明：BLE 键盘睡眠时不再广播，ESP 无法捕获“唤醒它的那一次按键”。恢复成功后
 > 通常从下一键开始可用；固件用 1 s 宽限 + 3 s 扫描窗口尽量缩短这段空窗。
 
+### 8.2.1 2026-12-25 复测：键盘不在身边时的重启等待（GATT 观测）
+
+本轮键盘被带走，无法产生物理唤醒按键。改用 PC 端 BLE GATT 控制服务（`get_state`）观察
+ESP 重启后的恢复状态（设备运行 0.10.0；BLE 代码与当前 HEAD 相同）：
+
+- 重启前：`keyboard connected B.O.W (dd:77:54:cb:72:5c)`、`auto_reconnect=true`；
+- 通过 GATT `device_reboot` 重启后：`auto_reconnect=true`，目标身份仍是
+  `dd:77:54:cb:72:5c`，`reconnect.state=waiting`、`backoff_ms=15000`；
+- 连续观测 397 s：`uptime 29 → 397 s` 同一启动周期、`reset_reason=software`，
+  Wi-Fi/主机表/活动主机全部保留；抓到一次 `state=scanning, next_scan_in_ms=0` 的
+  3 s 扫描窗口，随后回到 15 s 等待；
+- 同一时间 PC 侧独立 BLE 扫描（15 个设备）：`TARGET_ABSENT`，B.O.W 不在广播。
+  ESP 没有误连任何同名或陌生设备；
+- 本轮 `recovered=0`（键盘始终未出现），没有重启循环，也没有 `esp_restart()`。
+
+结论：重启后的自动恢复意图、身份目标、15 s 退避等待和低占空扫描在真机上成立；但
+“休眠 → 按键唤醒 → 自动恢复输入”仍必须等键盘回到身边后按 §8.2 步骤执行，本轮
+**不宣称**该项通过。
+
 ### 观察到的 B.O.W 地址行为（2026-12-23）
 
 空闲监控（600 s）在 uptime 456 s 记录到键盘唤醒：
