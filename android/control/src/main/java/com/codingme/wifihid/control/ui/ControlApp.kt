@@ -295,6 +295,7 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                                 onDisconnect = { vm.hostDisconnect(it) },
                                 onDelete = { vm.hostDelete(it) },
                                 onUse = { vm.useHost(it) },
+                                onSwap = { from, to -> vm.swapHosts(from, to) },
                                 onGoWifi = { goTab(Routes.WIFI) },
                                 onOpenQuickSwitch = { navController.navigate(Routes.QUICK_SWITCH) },
                                 onSettings = { navController.navigate(Routes.SETTINGS) },

@@ -240,6 +240,27 @@ int wh_hosts_use(wh_hosts *h, int idx)
     return 0;
 }
 
+int wh_hosts_swap(wh_hosts *h, int a, int b)
+{
+    wh_host_entry tmp;
+
+    if (h == NULL || a < 0 || b < 0 || a >= WH_MAX_HOSTS || b >= WH_MAX_HOSTS || a == b) {
+        return -1;
+    }
+    if (!h->hosts[a].used || !h->hosts[b].used) {
+        return -1;
+    }
+    tmp = h->hosts[a];
+    h->hosts[a] = h->hosts[b];
+    h->hosts[b] = tmp;
+    if (h->active == a) {
+        h->active = b;
+    } else if (h->active == b) {
+        h->active = a;
+    }
+    return 0;
+}
+
 int wh_hosts_count(const wh_hosts *h)
 {
     int n = 0;

@@ -116,6 +116,15 @@ class ControlProtocolTest {
     }
 
     @Test
+    fun hostSwapCommandCarriesBothSlots() {
+        val frame = CommandCodec.encode(9, "host_swap", mapOf("from" to 1, "to" to 3))
+        val obj = JSONObject(frame.trim())
+        assertEquals("host_swap", obj.getString("cmd"))
+        assertEquals(1, obj.getJSONObject("args").getInt("from"))
+        assertEquals(3, obj.getJSONObject("args").getInt("to"))
+    }
+
+    @Test
     fun assemblerReassemblesFramesSplitAtArbitraryOffsets() {
         val f1 = CommandCodec.encode(1, "wifi_scan")
         val f2 = CommandCodec.encode(2, "host_pair", mapOf("host" to "192.168.2.204", "port" to 37650, "psk" to psk))

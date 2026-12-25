@@ -644,6 +644,22 @@ class MockEspTransport : BleTransport {
                 emitState()
             }
 
+            "host_swap" -> {
+                val from = args?.intOrNull("from") ?: -1
+                val to = args?.intOrNull("to") ?: -1
+                val a = mockHosts.firstOrNull { it.index == from }
+                val b = mockHosts.firstOrNull { it.index == to }
+                if (from == to || a == null || b == null) {
+                    emitResult(id, ok = false, error = "bad_args", message = "只能调整两台已配对主机")
+                    return
+                }
+                mockHosts[mockHosts.indexOf(a)] = b.copy(index = from)
+                mockHosts[mockHosts.indexOf(b)] = a.copy(index = to)
+                mockHosts.sortBy { it.index }
+                emitResult(id, data = snapshotJson())
+                emitState()
+            }
+
             "use" -> {
                 val index = args?.intOrNull("index") ?: -1
                 val target = mockHosts.firstOrNull { it.index == index }

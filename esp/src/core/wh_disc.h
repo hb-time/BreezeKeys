@@ -59,6 +59,8 @@ int wh_hosts_upsert(wh_hosts *h, const wh_disc_host *d);
 int wh_hosts_find(const wh_hosts *h, const char *ip, uint16_t port);
 /* Stores a 64-hex-char PSK for slot idx. Returns 0 on success. */
 int wh_hosts_pair(wh_hosts *h, int idx, const char *psk_hex);
+/* Swaps two used slots and keeps `active` pointing at the same host. */
+int wh_hosts_swap(wh_hosts *h, int a, int b);
 /* Marks a paired host as the active target. Returns 0 on success. */
 int wh_hosts_use(wh_hosts *h, int idx);
 int wh_hosts_count(const wh_hosts *h);

@@ -196,6 +196,20 @@ static void test_hosts(void)
 
     CHECK(wh_hosts_pair(&h, b, psk2) == 0 && wh_hosts_use(&h, b) == 0 && h.active == b,
           "switch active host to B");
+
+    /* Reorder (host_swap): entries move, `active` follows the same host. */
+    CHECK(wh_hosts_swap(&h, 0, 1) == 0, "swap two used slots");
+    CHECK(strcmp(h.hosts[0].name, "PhoneB") == 0 && strcmp(h.hosts[1].name, "PhoneA-Renamed") == 0,
+          "swap moves both entries");
+    CHECK(h.active == 0 && h.hosts[0].psk_set && h.hosts[0].psk[0] == 0x1f,
+          "active follows its host and keeps that host's PSK");
+    CHECK(wh_hosts_swap(&h, 0, 1) == 0 && h.active == 1 &&
+              strcmp(h.hosts[1].name, "PhoneB") == 0,
+          "swap back");
+    CHECK(wh_hosts_swap(&h, 0, 0) != 0 && wh_hosts_swap(&h, 0, 2) != 0 &&
+              wh_hosts_swap(&h, -1, 0) != 0,
+          "same/unused/out-of-range slots rejected");
+
     wh_hosts_remove(&h, b);
     CHECK(h.active == -1 && !h.hosts[b].used, "remove active clears active");
 

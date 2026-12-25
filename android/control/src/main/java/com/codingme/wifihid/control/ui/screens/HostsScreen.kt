@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -114,6 +116,7 @@ fun HostsScreen(
     onDisconnect: (Int) -> Unit,
     onDelete: (Int) -> Unit,
     onUse: (Int) -> Unit,
+    onSwap: (from: Int, to: Int) -> Unit,
     onOpenQuickSwitch: () -> Unit,
     onGoWifi: () -> Unit,
     onSettings: () -> Unit,
@@ -172,6 +175,7 @@ fun HostsScreen(
                     onDisconnect = onDisconnect,
                     onDelete = { row -> deleteTarget = row },
                     onRepair = { row -> pairTarget = PairTarget(row.name, row.host, row.port) },
+                    onSwap = onSwap,
                 )
             }
         }
@@ -402,6 +406,7 @@ private fun ManageTabContent(
     onDisconnect: (Int) -> Unit,
     onDelete: (HostRow) -> Unit,
     onRepair: (HostRow) -> Unit,
+    onSwap: (from: Int, to: Int) -> Unit,
 ) {
     val pairedRows = state.hostRows.filter { it.paired }
     val online = pairedRows.filter { it.connected }.sortedByDescending { it.active }
@@ -527,6 +532,83 @@ private fun ManageTabContent(
             loading = state.hostScanning,
             enabled = state.wifi.connected,
         )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    HostOrderSection(rows = pairedRows.sortedBy { it.index ?: 0 }, onSwap = onSwap)
+}
+
+@Composable
+private fun HostOrderSection(rows: List<HostRow>, onSwap: (from: Int, to: Int) -> Unit) {
+    SectionLabel("主机顺序 · 贴边/分区")
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "贴边、分区和快速切换面板都按这个顺序。上移/下移会与相邻主机交换槽位，当前活动目标不变。",
+        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
+    )
+    Spacer(Modifier.height(10.dp))
+    HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+        rows.forEachIndexed { pos, row ->
+            val index = row.index ?: return@forEachIndexed
+            val prev = rows.getOrNull(pos - 1)?.index
+            val next = rows.getOrNull(pos + 1)?.index
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    (pos + 1).toString().padStart(2, '0'),
+                    style = MonoSmallStyle.copy(fontSize = 11.sp, color = HbColors.Muted),
+                    modifier = Modifier.width(26.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        row.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        row.endpoint,
+                        style = MonoSmallStyle.copy(fontSize = 10.sp, color = HbColors.Muted),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (row.active && row.connected) {
+                    Text(
+                        "活动",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = HbColors.BrandOrange,
+                            fontSize = 10.sp,
+                        ),
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { prev?.let { onSwap(index, it) } },
+                    enabled = prev != null,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = "上移",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { next?.let { onSwap(index, it) } },
+                    enabled = next != null,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "下移",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

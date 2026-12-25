@@ -498,6 +498,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 if (idx != null) updateHost(idx) { it.copy(op = null) }
                 toast(message)
             }
+            "host_swap" -> toast(message)
             "use" -> {
                 val idx = args["index"] as? Int
                 if (idx != null) {
@@ -1378,6 +1379,12 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         if (sendCommand("use", mapOf("index" to index)) == null) {
             updateHost(index) { it.copy(op = null) }
         }
+    }
+
+    /** Swaps two host slots (index order drives the panel, edge and zone switching). */
+    fun swapHosts(from: Int, to: Int) {
+        if (from == to) return
+        if (sendCommand("host_swap", mapOf("from" to from, "to" to to)) == null) return
     }
 
     fun dismissOfflinePrompt() {

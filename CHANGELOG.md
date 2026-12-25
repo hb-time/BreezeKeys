@@ -11,6 +11,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Host reorder (`host_swap`, control 0.5.0, firmware 0.10.0).** The host management page
+  gains a「主机顺序 · 贴边/分区」list with 上移/下移 buttons. Each tap swaps adjacent slots over
+  GATT `host_swap` (`from`/`to`). The ESP swaps host entries, live sessions, auth/error state,
+  RTT throttles and replay timestamps, and `active` follows its host, so reordering never
+  changes the current injection target; the reply carries a fresh snapshot. Edge, zone and the
+  quick-switch panel use the new `index` order; offline hosts keep their slot but are skipped.
+  Verified on hardware: swap 1↔2 moved the active online target to slot 2 and back with the
+  live session (and RTT) intact.
 - **Cursor-zone host switching (target 0.6.0, firmware 0.10.0).** While the cursor is parked
   and ESP input is recent, the Windows target sends 44-byte HMAC'd v2 cursor-position samples
   (UDP 37653) at 10 Hz. The ESP divides the virtual desktop into one equal vertical zone per

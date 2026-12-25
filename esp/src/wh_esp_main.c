@@ -1883,6 +1883,7 @@ typedef enum {
     CTRL_CMD_HOST_CONNECT,
     CTRL_CMD_HOST_DISCONNECT,
     CTRL_CMD_HOST_DELETE,
+    CTRL_CMD_HOST_SWAP,
     CTRL_CMD_USE,
     CTRL_CMD_DEVICE_REBOOT,
     CTRL_CMD_FACTORY_RESET,
@@ -1896,6 +1897,7 @@ typedef struct {
     int32_t id;
     uint8_t kind;
     int16_t index;
+    int16_t to; /* host_swap destination */
     uint16_t port;
     uint8_t bus;
     uint8_t enc;
@@ -3138,6 +3140,38 @@ static void ctrl_tick_hosts(void)
 
 /* ---- Command handling (main loop; owns g_hosts / g_conns / BT) ---- */
 
+/* Reordering swaps the per-slot runtime state together with the host entry so
+ * live sessions, auth errors, RTT throttles and replay timestamps stay with
+ * their host. */
+static void host_swap_slots(int a, int b)
+{
+    host_conn tc;
+    bool tf;
+    char te[sizeof(s_host_err[0])];
+    uint64_t ts;
+    unsigned rtt;
+
+    tc = g_conns[a];
+    g_conns[a] = g_conns[b];
+    g_conns[b] = tc;
+
+    tf = s_host_auth_failed[a];
+    s_host_auth_failed[a] = s_host_auth_failed[b];
+    s_host_auth_failed[b] = tf;
+
+    memcpy(te, s_host_err[a], sizeof(te));
+    memcpy(s_host_err[a], s_host_err[b], sizeof(te));
+    memcpy(s_host_err[b], te, sizeof(te));
+
+    ts = g_switch_last_ts[a];
+    g_switch_last_ts[a] = g_switch_last_ts[b];
+    g_switch_last_ts[b] = ts;
+
+    rtt = s_last_rtt_sent[a];
+    s_last_rtt_sent[a] = s_last_rtt_sent[b];
+    s_last_rtt_sent[b] = rtt;
+}
+
 static bool ctrl_parse_mac(const char *s, uint8_t out[6])
 {
     unsigned v[6];
@@ -3480,6 +3514,28 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         break;
     }
 
+    case CTRL_CMD_HOST_SWAP: {
+        int a = cmd->index;
+        int b = cmd->to;
+
+        if (a < 0 || a >= WH_MAX_HOSTS || b < 0 || b >= WH_MAX_HOSTS || a == b) {
+            ctrl_reply_err(cmd->id, "bad_args", "槽位必须是两个不同的 0-7 索引");
+            break;
+        }
+        if (!g_hosts.hosts[a].used || !g_hosts.hosts[a].psk_set ||
+            !g_hosts.hosts[b].used || !g_hosts.hosts[b].psk_set) {
+            ctrl_reply_err(cmd->id, "not_found", "只能调整已配对主机");
+            break;
+        }
+        host_swap_slots(a, b);
+        (void)wh_hosts_swap(&g_hosts, a, b);
+        save_hosts();
+        g_zone_candidate = -1;
+        printf("[ctrl] host_swap [%d] <-> [%d] (active=%d)\n", a, b, g_hosts.active);
+        ctrl_reply_ok(cmd->id, ctrl_build_snapshot(true));
+        break;
+    }
+
     case CTRL_CMD_USE: {
         int idx = cmd->index;
         wh_host_entry *e;
@@ -3792,6 +3848,20 @@ static void ctrl_handle_line(char *line)
                 msg.port = (uint16_t)port;
                 msg.bus = (bus != NULL && strcmp(bus, "usb") == 0) ? 1 : 0;
                 msg.enc = ctrl_arg_bool(args, "enc", true) ? 1 : 0;
+            }
+        } else if (strcmp(cmd, "host_swap") == 0) {
+            int from = -1;
+            int to = -1;
+
+            if (!ctrl_arg_int(args, "from", &from) || from < 0 || from >= WH_MAX_HOSTS ||
+                !ctrl_arg_int(args, "to", &to) || to < 0 || to >= WH_MAX_HOSTS ||
+                from == to) {
+                amsg = "from/to 必须是两个不同的槽位（0-7）";
+                ok = false;
+            } else {
+                msg.kind = CTRL_CMD_HOST_SWAP;
+                msg.index = (int16_t)from;
+                msg.to = (int16_t)to;
             }
         } else if (strcmp(cmd, "host_connect") == 0 || strcmp(cmd, "host_disconnect") == 0 ||
                    strcmp(cmd, "host_delete") == 0 || strcmp(cmd, "use") == 0) {
