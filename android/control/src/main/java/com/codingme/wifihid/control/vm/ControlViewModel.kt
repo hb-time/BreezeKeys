@@ -35,6 +35,7 @@ import com.codingme.wifihid.control.model.ToastEvent
 import com.codingme.wifihid.control.model.WifiInfo
 import com.codingme.wifihid.control.model.WifiPhase
 import com.codingme.wifihid.control.model.findUnsupportedTextIndex
+import com.codingme.wifihid.control.model.hasNonAsciiText
 import com.codingme.wifihid.control.model.kbdErrorText
 import com.codingme.wifihid.control.model.normalizeTextForEsp
 import com.codingme.wifihid.control.model.splitTextChunks
@@ -1168,7 +1169,11 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         }
         val bad = findUnsupportedTextIndex(normalized)
         if (bad != null) {
-            toast("第 ${bad + 1} 个字符不支持（仅 ASCII 可打印字符、换行/制表/退格）")
+            toast("第 ${bad + 1} 个字符不支持（仅 BMP 可打印字符、换行/制表/退格）")
+            return
+        }
+        if (!cur.textInput.unicode && hasNonAsciiText(normalized)) {
+            toast("当前固件不支持中文/Unicode（需要新版 ESP 固件和 Windows 目标端）")
             return
         }
         val min = cur.textInput.minIntervalMs.coerceIn(1, 100)
@@ -1179,7 +1184,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         if (chunks.isEmpty()) return
         textQueue.clear()
         textQueue.addAll(chunks)
-        textTotalChars = normalized.length
+        textTotalChars = normalized.codePointCount(0, normalized.length)
         textBaseSent = 0
         textCurrentChunkLen = 0
         _state.update {
@@ -1210,7 +1215,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val chunk = textQueue.removeFirst()
-        textCurrentChunkLen = chunk.length
+        textCurrentChunkLen = chunk.codePointCount(0, chunk.length)
         val id = sendCommand(
             "text_input",
             mapOf("text" to chunk, "interval_ms" to textIntervalMs),

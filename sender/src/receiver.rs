@@ -171,9 +171,10 @@ mod platform {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-        KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN,
-        MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT,
+        KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MOUSEEVENTF_HWHEEL,
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN,
+        MOUSEEVENTF_XUP, MOUSEINPUT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
 
@@ -283,6 +284,7 @@ mod platform {
 
     pub struct Injector {
         active_keys: Vec<u8>,
+        text_chars: Vec<u16>,
         buttons: u8,
         motion: Option<Arc<Mutex<MotionState>>>,
         repeat: Arc<Mutex<RepeatState>>,
@@ -294,6 +296,7 @@ mod platform {
         pub fn new(smooth: bool) -> anyhow::Result<Self> {
             Ok(Self {
                 active_keys: Vec::new(),
+                text_chars: Vec::new(),
                 buttons: 0,
                 motion: if smooth {
                     Some(spawn_motion_pump())
@@ -341,6 +344,23 @@ mod platform {
                 dwExtraInfo: 0,
             };
             Some(input)
+        }
+
+        fn unicode_input(ch: u16, down: bool) -> INPUT {
+            let mut flags = KEYEVENTF_UNICODE;
+            if !down {
+                flags |= KEYEVENTF_KEYUP;
+            }
+            let mut input: INPUT = unsafe { zeroed() };
+            input.r#type = INPUT_KEYBOARD;
+            input.Anonymous.ki = KEYBDINPUT {
+                wVk: 0,
+                wScan: ch,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            };
+            input
         }
 
         fn mouse_input(flags: u32, dx: i32, dy: i32, data: u32) -> INPUT {
@@ -459,6 +479,38 @@ mod platform {
             self.kbd_reports += 1;
         }
 
+        /// Unicode text report: one BMP UTF-16 code unit at bytes 2..3. A zero
+        /// unit releases the previous character.
+        fn text_unit(report: &[u8; 8]) -> u16 {
+            u16::from_le_bytes([report[2], report[3]])
+        }
+
+        pub fn keyboard_text(&mut self, report: &[u8; 8]) {
+            let mut inputs = Vec::new();
+            for ch in self.text_chars.drain(..) {
+                inputs.push(Self::unicode_input(ch, false));
+            }
+            for &u in &self.active_keys {
+                if let Some(i) = Self::key_input(u, false) {
+                    inputs.push(i);
+                }
+            }
+            self.active_keys.clear();
+            let unit = Self::text_unit(report);
+            if !inputs.is_empty() {
+                Self::send(&inputs);
+                inputs.clear();
+                // Let Windows commit the release/ASCII state before Unicode.
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            if unit != 0 {
+                inputs.push(Self::unicode_input(unit, true));
+                self.text_chars.push(unit);
+            }
+            Self::send(&inputs);
+            self.kbd_reports += 1;
+        }
+
         /// 7-byte protocol MOUSE_REPORT: buttons, dx i16, dy i16, wheel i8, hwheel i8.
         pub fn mouse(&mut self, report: &[u8; 7]) {
             let new_buttons = report[0] & 0x1F;
@@ -520,6 +572,9 @@ mod platform {
                 st.key = None;
             }
             let mut inputs = Vec::new();
+            for ch in self.text_chars.drain(..) {
+                inputs.push(Self::unicode_input(ch, false));
+            }
             for &u in &self.active_keys {
                 if let Some(i) = Self::key_input(u, false) {
                     inputs.push(i);
@@ -566,6 +621,18 @@ mod platform {
             assert!(rm.is_empty(), "Shift stays held");
             assert!(pm.is_empty());
             assert_eq!(pk, vec![0x05]);
+        }
+
+        #[test]
+        fn unicode_text_report_carries_bmp_code_units() {
+            let mut report = [0u8; 8];
+            report[1] = 0x02;
+            report[2] = 0x2D; // U+4E2D "中"
+            report[3] = 0x4E;
+            assert_eq!(Injector::text_unit(&report), 0x4E2D);
+            report[2] = 0;
+            report[3] = 0;
+            assert_eq!(Injector::text_unit(&report), 0, "release has no unit");
         }
     }
 }
@@ -771,6 +838,11 @@ pub enum InjectMode {
 /// Report consumer behind an [`InjectMode`].
 trait ReportSink: Send {
     fn keyboard(&mut self, report: &[u8; 8]);
+    /// Unicode text report (KBD_REPORT marker 0x02): bytes 2..3 carry a
+    /// UTF-16LE BMP code unit. The default sink treats it as a normal report.
+    fn keyboard_text(&mut self, report: &[u8; 8]) {
+        self.keyboard(report);
+    }
     fn mouse(&mut self, report: &[u8; 7]);
     fn release_keyboard(&mut self);
     fn release_mouse(&mut self);
@@ -782,6 +854,9 @@ trait ReportSink: Send {
 impl ReportSink for platform::Injector {
     fn keyboard(&mut self, report: &[u8; 8]) {
         platform::Injector::keyboard(self, report)
+    }
+    fn keyboard_text(&mut self, report: &[u8; 8]) {
+        platform::Injector::keyboard_text(self, report)
     }
     fn mouse(&mut self, report: &[u8; 7]) {
         platform::Injector::mouse(self, report)
@@ -1026,8 +1101,13 @@ async fn handle_connection_inner(
                 if wire.kbd_enabled {
                     let mut report = [0u8; 8];
                     report.copy_from_slice(&payload);
+                    let marker = report[1];
                     report[1] = 0;
-                    injector.keyboard(&report);
+                    if marker == 0x02 {
+                        injector.keyboard_text(&report);
+                    } else {
+                        injector.keyboard(&report);
+                    }
                 }
                 shared.note_input();
             }

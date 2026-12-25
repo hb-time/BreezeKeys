@@ -1775,8 +1775,9 @@ typedef struct {
  * one chunk in flight (docs/control-text-input.md). */
 typedef struct {
     uint16_t interval_ms;
-    uint16_t len;
-    char text[WH_TEXT_MAX_CHARS];
+    uint16_t len;      /* UTF-8 bytes */
+    uint16_t codepoints;
+    char text[WH_TEXT_MAX_BYTES];
 } ctrl_text_msg_t;
 
 static QueueHandle_t s_ctrl_cmd_q;
@@ -1923,13 +1924,13 @@ static void text_poll(uint64_t now)
             int a = g_hosts.active;
 
             if (a < 0 || a >= WH_MAX_HOSTS || !g_conns[a].connected) {
-                text_emit_status("error", 0, msg.len, "no_host");
+                text_emit_status("error", 0, msg.codepoints, "no_host");
             } else if (wh_text_start(&g_text, msg.text, msg.len, msg.interval_ms, now) !=
                        WH_TEXT_OK) {
-                text_emit_status("error", 0, msg.len, "bad_text");
+                text_emit_status("error", 0, msg.codepoints, "bad_text");
             } else {
                 s_text_running = true;
-                text_emit_status("typing", 0, msg.len, NULL);
+                text_emit_status("typing", 0, msg.codepoints, NULL);
             }
         }
     }
@@ -1944,13 +1945,25 @@ static void text_poll(uint64_t now)
 
         switch (ev) {
         case WH_TEXT_EVT_PRESS:
-            report[0] = key.modifier;
-            report[2] = key.usage;
+            if (key.unicode) {
+                /* BMP code point: marker 0x02 in the reserved byte, UTF-16LE
+                 * code unit in bytes 2..3. The PC target injects it as Unicode;
+                 * old targets only see this when the user sends non-ASCII. */
+                report[1] = 0x02;
+                report[2] = (uint8_t)(key.codepoint & 0xFFu);
+                report[3] = (uint8_t)((key.codepoint >> 8) & 0xFFu);
+            } else {
+                report[0] = key.modifier;
+                report[2] = key.usage;
+            }
             if (session_send_kbd_active(report) != 0) {
                 text_fail("send_failed");
             }
             break;
         case WH_TEXT_EVT_RELEASE:
+            if (g_text.cur_cp >= 0x80u) {
+                report[1] = 0x02; /* Unicode release: no code unit, releases previous */
+            }
             if (session_send_kbd_active(report) != 0) {
                 text_fail("send_failed");
             }
@@ -2600,7 +2613,9 @@ static cJSON *ctrl_build_snapshot(bool real)
         cJSON *ti = cJSON_CreateObject();
 
         cJSON_AddBoolToObject(ti, "supported", true);
+        cJSON_AddBoolToObject(ti, "unicode", true);
         cJSON_AddNumberToObject(ti, "max_chars", (double)WH_TEXT_MAX_CHARS);
+        cJSON_AddNumberToObject(ti, "max_bytes", (double)WH_TEXT_MAX_BYTES);
         cJSON_AddNumberToObject(ti, "default_interval_ms",
                                 (double)WH_TEXT_INTERVAL_DEFAULT_MS);
         cJSON_AddNumberToObject(ti, "min_interval_ms", (double)WH_TEXT_INTERVAL_MIN_MS);
@@ -3473,19 +3488,20 @@ static void ctrl_do_text_input(int32_t id, cJSON *args)
     const char *text = ctrl_arg_str(args, "text");
     size_t len = text != NULL ? strlen(text) : 0;
     size_t bad = 0;
+    uint16_t codepoints = 0;
     int interval = WH_TEXT_INTERVAL_DEFAULT_MS;
     int rc;
-    char msg[96];
+    char msg[128];
 
     (void)ctrl_arg_int(args, "interval_ms", &interval);
-    rc = wh_text_check(text, len, (uint16_t)interval, &bad);
+    rc = wh_text_check_utf8(text, len, (uint16_t)interval, &bad, &codepoints);
     if (rc == WH_TEXT_ERR_EMPTY) {
         ctrl_reply_err(id, "text_empty", "请输入要发送的字符");
         return;
     }
     if (rc == WH_TEXT_ERR_LONG) {
-        snprintf(msg, sizeof(msg), "单次最多 %u 个字符，请由 App 分块发送",
-                 (unsigned)WH_TEXT_MAX_CHARS);
+        snprintf(msg, sizeof(msg), "单次最多 %u 个字符（%u UTF-8 字节），请由 App 分块发送",
+                 (unsigned)WH_TEXT_MAX_CHARS, (unsigned)WH_TEXT_MAX_BYTES);
         ctrl_reply_err(id, "text_too_long", msg);
         return;
     }
@@ -3496,7 +3512,7 @@ static void ctrl_do_text_input(int32_t id, cJSON *args)
         return;
     }
     if (rc == WH_TEXT_ERR_CHAR) {
-        snprintf(msg, sizeof(msg), "位置 %u 的字符 0x%02X 不支持（仅 ASCII）",
+        snprintf(msg, sizeof(msg), "位置 %u 的字节 0x%02X 不支持（控制字符、无效 UTF-8 或非 BMP 字符）",
                  (unsigned)bad, (unsigned)(unsigned char)text[bad]);
         ctrl_reply_err(id, "text_unsupported", msg);
         return;
@@ -3513,17 +3529,19 @@ static void ctrl_do_text_input(int32_t id, cJSON *args)
         memset(&msg_in, 0, sizeof(msg_in));
         msg_in.interval_ms = (uint16_t)interval;
         msg_in.len = (uint16_t)len;
+        msg_in.codepoints = codepoints;
         memcpy(msg_in.text, text, len);
         if (xQueueSend(s_text_q, &msg_in, 0) != pdTRUE) {
             cJSON_Delete(data);
             ctrl_reply_err(id, "text_busy", "文字队列已满，请稍后重试");
             return;
         }
-        cJSON_AddNumberToObject(data, "accepted", (double)len);
+        cJSON_AddNumberToObject(data, "accepted", (double)codepoints);
+        cJSON_AddNumberToObject(data, "bytes", (double)len);
         cJSON_AddNumberToObject(data, "interval_ms", (double)interval);
         ctrl_reply_ok(id, data);
-        printf("[ctrl] text_input queued: %u char(s), interval=%u ms\n",
-               (unsigned)len, (unsigned)interval);
+        printf("[ctrl] text_input queued: %u char(s), %u bytes, interval=%u ms\n",
+               (unsigned)codepoints, (unsigned)len, (unsigned)interval);
     }
 }
 

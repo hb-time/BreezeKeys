@@ -38,8 +38,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   owns validation/mapping/timing and is covered by host tests; the app adds a
   "远程文字输入" card on the keyboard page with capability detection, ASCII
   validation, chunked flow control and abort. The ESP aborts and releases keys
-  on host switch/disconnect, control-link loss and OTA; text is never logged.
+  host switch/disconnect, control-link loss and OTA; text is never logged.
   Protocol: [`docs/control-text-input.md`](docs/control-text-input.md).
+- **Chinese/Unicode text input (control 0.4.0, target 0.6.0).** `text_input` now accepts
+  UTF-8 BMP text (Chinese and full-width punctuation) up to 128 code points / 384 bytes.
+  ASCII still uses HID key codes; non-ASCII uses the V1 reserved byte as a Unicode marker
+  (`KBD_REPORT` byte1=0x02 + UTF-16LE code unit) and the Windows target injects it with
+  `SendInput(KEYEVENTF_UNICODE)`, independent of the host IME. The App validates and
+  chunks by code points and exposes the `unicode` capability; the ESP rejects invalid
+  UTF-8 and non-BMP characters. Verified on hardware: `你好BreezeKeys中文测试` arrived
+  byte-for-byte in Notepad. Old targets and the Linux target remain ASCII-only for this
+  feature.
 - Verified the text pipeline on a real ESP32-C3 (COM3) with farmer-3 running
   control 0.3.0: capability discovery, `Hello\nBreeze`, a 203-character
   two-chunk send and a mid-flight stop (18/128 chars, stable afterwards) all

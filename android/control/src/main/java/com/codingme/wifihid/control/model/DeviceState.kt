@@ -195,7 +195,9 @@ data class KbdCandidate(
 /** Static text-input capability advertised by `get_state` (docs/control-text-input.md). */
 data class TextInputInfo(
     val supported: Boolean = false,
+    val unicode: Boolean = false,
     val maxChars: Int = 128,
+    val maxBytes: Int = 384,
     val defaultIntervalMs: Int = 30,
     val minIntervalMs: Int = 4,
     val maxIntervalMs: Int = 100,
@@ -508,17 +510,48 @@ fun maskPsk(psk: String): String {
 fun normalizeTextForEsp(raw: String): String =
     raw.replace("\r\n", "\n").replace('\r', '\n')
 
-/** Zero-based index of the first byte the ESP cannot type, or null if all are allowed. */
+/** Zero-based UTF-16 index of the first character the ESP cannot send, or null. */
 fun findUnsupportedTextIndex(text: String): Int? {
-    for ((index, ch) in text.withIndex()) {
-        val allowed = ch == '\n' || ch == '\t' || ch == '\b' || ch.code in 0x20..0x7E
-        if (!allowed) return index
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val allowed = cp == '\n'.code || cp == '\t'.code || cp == '\b'.code ||
+            (cp in 0x20..0xFFFF && cp != 0x7F && !Character.isISOControl(cp))
+        if (!allowed) return i
+        i += Character.charCount(cp)
     }
     return null
 }
 
-/** Splits ASCII text into <= maxChars chunks; the ESP types one chunk at a time. */
+/** True when the text contains at least one non-ASCII code point. */
+fun hasNonAsciiText(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        if (cp >= 0x80) return true
+        i += Character.charCount(cp)
+    }
+    return false
+}
+
+/** Splits text into <= maxChars code-point chunks (UTF-16 surrogate pairs stay intact). */
 fun splitTextChunks(text: String, maxChars: Int): List<String> {
     if (text.isEmpty()) return emptyList()
-    return text.chunked(maxChars.coerceAtLeast(1))
+    val limit = maxChars.coerceAtLeast(1)
+    val out = ArrayList<String>()
+    var start = 0
+    var count = 0
+    var i = 0
+    while (i < text.length) {
+        if (count == limit) {
+            out.add(text.substring(start, i))
+            start = i
+            count = 0
+        }
+        val cp = text.codePointAt(i)
+        i += Character.charCount(cp)
+        count++
+    }
+    if (start < text.length) out.add(text.substring(start))
+    return out
 }

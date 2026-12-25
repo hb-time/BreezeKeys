@@ -1168,6 +1168,53 @@ static void test_text_input(void)
           "reset releases the key state");
 }
 
+static void test_text_unicode(void)
+{
+    wh_text_t text;
+    wh_text_key_t key;
+    uint16_t cps = 0;
+    size_t bad = 0;
+
+    CHECK(wh_text_check_utf8("中文A", 7, WH_TEXT_INTERVAL_DEFAULT_MS, &bad, &cps) ==
+              WH_TEXT_OK && cps == 3,
+          "UTF-8 Chinese + ASCII counts 3 code points");
+    CHECK(wh_text_check_utf8("\xF0\x9F\x98\x80", 4, WH_TEXT_INTERVAL_DEFAULT_MS, &bad, &cps) ==
+              WH_TEXT_ERR_CHAR && bad == 0,
+          "non-BMP emoji is rejected");
+    CHECK(wh_text_check_utf8("\xC3\x28", 2, WH_TEXT_INTERVAL_DEFAULT_MS, &bad, &cps) ==
+              WH_TEXT_ERR_CHAR && bad == 0,
+          "bad UTF-8 continuation is rejected");
+
+    memset(&text, 0, sizeof(text));
+    CHECK(wh_text_start(&text, "中文A", 7, WH_TEXT_INTERVAL_DEFAULT_MS, 0) == WH_TEXT_OK,
+          "Unicode chunk starts");
+    CHECK(wh_text_tick(&text, 0, &key) == WH_TEXT_EVT_PRESS && key.unicode &&
+              key.codepoint == 0x4E2Du,
+          "first Chinese code point is emitted as Unicode");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS, &key) == WH_TEXT_EVT_RELEASE,
+          "Chinese release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS, &key) ==
+              WH_TEXT_EVT_PRESS && key.unicode && key.codepoint == 0x6587u,
+          "second Chinese code point");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS, &key) == WH_TEXT_EVT_RELEASE,
+          "second Chinese release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS, &key) ==
+              WH_TEXT_EVT_PRESS && !key.unicode && key.modifier == WH_TEXT_MOD_LSHIFT &&
+              key.usage == 0x04,
+          "ASCII A follows Unicode with Shift");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS + WH_TEXT_KEY_GAP_MS,
+                       &key) == WH_TEXT_EVT_RELEASE,
+          "ASCII release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS + WH_TEXT_KEY_GAP_MS + 1,
+                       &key) == WH_TEXT_EVT_DONE,
+          "Unicode chunk done");
+    CHECK(wh_text_sent(&text) == 3 && wh_text_total(&text) == 3, "Unicode sent/total");
+}
+
 static void test_switch_intent(void)
 {
     uint8_t psk[32];
@@ -1238,6 +1285,7 @@ int main(void)
     test_ed25519();
     test_ota_policy();
     test_text_input();
+    test_text_unicode();
     test_switch_intent();
     printf("[wh_core_tests] checks=%d failures=%d\n", g_checks, g_failures);
     if (g_failures == 0) {

@@ -273,7 +273,9 @@ object StateCodec {
         val textInput = data.optJSONObject("text_input")?.let { t ->
             TextInputInfo(
                 supported = t.optBoolean("supported", false),
+                unicode = t.optBoolean("unicode", false),
                 maxChars = t.intOrNull("max_chars") ?: 128,
+                maxBytes = t.intOrNull("max_bytes") ?: 384,
                 defaultIntervalMs = t.intOrNull("default_interval_ms") ?: 30,
                 minIntervalMs = t.intOrNull("min_interval_ms") ?: 4,
                 maxIntervalMs = t.intOrNull("max_interval_ms") ?: 100,

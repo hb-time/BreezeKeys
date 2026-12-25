@@ -9,6 +9,7 @@ import com.codingme.wifihid.control.ble.IncomingParser
 import com.codingme.wifihid.control.ble.StateCodec
 import com.codingme.wifihid.control.model.HostUri
 import com.codingme.wifihid.control.model.findUnsupportedTextIndex
+import com.codingme.wifihid.control.model.hasNonAsciiText
 import com.codingme.wifihid.control.model.normalizeTextForEsp
 import com.codingme.wifihid.control.model.splitTextChunks
 import org.json.JSONObject
@@ -349,14 +350,16 @@ class ControlProtocolTest {
         val snap = StateCodec.parseSnapshot(
             JSONObject(
                 """{"device":{"name":"wifihid-ctrl","fw":"0.10.0-ctrl"},
-                   "text_input":{"supported":true,"max_chars":128,
-                     "default_interval_ms":30,"min_interval_ms":4,
+                   "text_input":{"supported":true,"unicode":true,"max_chars":128,
+                     "max_bytes":384,"default_interval_ms":30,"min_interval_ms":4,
                      "max_interval_ms":100,"max_queue":2}}""",
             ),
         )
         val info = snap.textInput!!
         assertTrue(info.supported)
+        assertTrue(info.unicode)
         assertEquals(128, info.maxChars)
+        assertEquals(384, info.maxBytes)
         assertEquals(30, info.defaultIntervalMs)
         assertEquals(4, info.minIntervalMs)
         assertEquals(100, info.maxIntervalMs)
@@ -385,10 +388,23 @@ class ControlProtocolTest {
     }
 
     @Test
-    fun textValidationAllowsAsciiAndControlsButRejectsUnicode() {
+    fun textChunksCountCodePointsNotUtf16Units() {
+        val text = "中".repeat(200)
+        val chunks = splitTextChunks(text, 128)
+        assertEquals(2, chunks.size)
+        assertEquals(128, chunks[0].codePointCount(0, chunks[0].length))
+        assertEquals(72, chunks[1].codePointCount(0, chunks[1].length))
+        assertEquals(text, chunks.joinToString(""))
+    }
+
+    @Test
+    fun textValidationAllowsUnicodeButRejectsControlsAndNonBmp() {
         assertNull(findUnsupportedTextIndex("Hello\n\t\b~"))
-        assertEquals(1, findUnsupportedTextIndex("a中b"))
+        assertNull(findUnsupportedTextIndex("中文，BreezeKeys！"))
+        assertEquals(0, findUnsupportedTextIndex("\uD83D\uDE00"), "non-BMP emoji")
         assertEquals(0, findUnsupportedTextIndex("\u007f"))
+        assertTrue(hasNonAsciiText("abc中"))
+        assertFalse(hasNonAsciiText("abc"))
         assertEquals("a\nb\nc", normalizeTextForEsp("a\r\nb\rc"))
     }
 

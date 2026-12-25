@@ -1,14 +1,66 @@
 /*
- * Portable text -> HID keyboard pipeline.
+ * Portable UTF-8 text -> HID keyboard pipeline.
  *
- * ASCII is restricted to printable US-layout characters plus Enter/Tab/Backspace.
- * Every accepted character is sent as a key-down report followed by an all-zero
- * report after WH_TEXT_KEY_GAP_MS, then the next key after `interval_ms`. The
- * caller owns the actual report transport.
+ * ASCII is sent as a key usage; Chinese/other BMP characters are emitted as Unicode
+ * events and the PC target injects them with its Unicode input API. Every key is
+ * released after WH_TEXT_KEY_GAP_MS, otherwise the next code point starts after
+ * `interval_ms` (plus a longer gap after Enter/Tab/Backspace).
  */
 #include "wh_text.h"
 
 #include <string.h>
+
+static int utf8_next(const uint8_t *s, size_t len, size_t i, size_t *next, uint32_t *cp)
+{
+    uint8_t b;
+
+    if (i >= len) {
+        return -1;
+    }
+    b = s[i];
+    if (b < 0x80u) {
+        *cp = b;
+        *next = 1;
+        return 0;
+    }
+    if ((b & 0xE0u) == 0xC0u) {
+        if (i + 1 >= len || (s[i + 1] & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        *cp = (uint32_t)(b & 0x1Fu) << 6 | (uint32_t)(s[i + 1] & 0x3Fu);
+        if (*cp < 0x80u) {
+            return -1; /* overlong */
+        }
+        *next = 2;
+        return 0;
+    }
+    if ((b & 0xF0u) == 0xE0u) {
+        if (i + 2 >= len || (s[i + 1] & 0xC0u) != 0x80u || (s[i + 2] & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        *cp = (uint32_t)(b & 0x0Fu) << 12 | (uint32_t)(s[i + 1] & 0x3Fu) << 6 |
+              (uint32_t)(s[i + 2] & 0x3Fu);
+        if (*cp < 0x800u || (*cp >= 0xD800u && *cp <= 0xDFFFu)) {
+            return -1; /* overlong or surrogate */
+        }
+        *next = 3;
+        return 0;
+    }
+    if ((b & 0xF8u) == 0xF0u) {
+        if (i + 3 >= len || (s[i + 1] & 0xC0u) != 0x80u || (s[i + 2] & 0xC0u) != 0x80u ||
+            (s[i + 3] & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        *cp = (uint32_t)(b & 0x07u) << 18 | (uint32_t)(s[i + 1] & 0x3Fu) << 12 |
+              (uint32_t)(s[i + 2] & 0x3Fu) << 6 | (uint32_t)(s[i + 3] & 0x3Fu);
+        if (*cp < 0x10000u || *cp > 0x10FFFFu) {
+            return -1;
+        }
+        *next = 4;
+        return 0;
+    }
+    return -1;
+}
 
 int wh_text_map_char(char c, wh_text_key_t *out)
 {
@@ -73,6 +125,8 @@ int wh_text_map_char(char c, wh_text_key_t *out)
     }
     out->modifier = modifier;
     out->usage = usage;
+    out->codepoint = (uint32_t)(unsigned char)c;
+    out->unicode = false;
     return 0;
 }
 
@@ -100,21 +154,85 @@ int wh_text_check(const char *text, size_t len, uint16_t interval_ms, size_t *ba
     return WH_TEXT_OK;
 }
 
+int wh_text_check_utf8(const char *text, size_t len, uint16_t interval_ms, size_t *bad_index,
+                       uint16_t *codepoints)
+{
+    size_t i = 0;
+    uint16_t count = 0;
+
+    if (text == NULL || len == 0) {
+        return WH_TEXT_ERR_EMPTY;
+    }
+    if (len > WH_TEXT_MAX_BYTES) {
+        return WH_TEXT_ERR_LONG;
+    }
+    if (interval_ms < WH_TEXT_INTERVAL_MIN_MS || interval_ms > WH_TEXT_INTERVAL_MAX_MS) {
+        return WH_TEXT_ERR_INTERVAL;
+    }
+    while (i < len) {
+        size_t next = 0;
+        uint32_t cp = 0;
+
+        if (utf8_next((const uint8_t *)text, len, i, &next, &cp) != 0 || cp > 0xFFFFu) {
+            if (bad_index != NULL) {
+                *bad_index = i;
+            }
+            return WH_TEXT_ERR_CHAR;
+        }
+        if (cp < 0x20u && cp != '\n' && cp != '\t' && cp != '\b') {
+            if (bad_index != NULL) {
+                *bad_index = i;
+            }
+            return WH_TEXT_ERR_CHAR;
+        }
+        if (cp == 0x7Fu) {
+            if (bad_index != NULL) {
+                *bad_index = i;
+            }
+            return WH_TEXT_ERR_CHAR;
+        }
+        if (cp < 0x80u) {
+            wh_text_key_t key;
+
+            if (wh_text_map_char((char)cp, &key) != 0) {
+                if (bad_index != NULL) {
+                    *bad_index = i;
+                }
+                return WH_TEXT_ERR_CHAR;
+            }
+        }
+        count++;
+        if (count > WH_TEXT_MAX_CHARS) {
+            if (bad_index != NULL) {
+                *bad_index = i;
+            }
+            return WH_TEXT_ERR_LONG;
+        }
+        i += next;
+    }
+    if (codepoints != NULL) {
+        *codepoints = count;
+    }
+    return WH_TEXT_OK;
+}
+
 int wh_text_start(wh_text_t *t, const char *text, size_t len, uint16_t interval_ms, uint64_t now)
 {
     size_t bad_index = 0;
+    uint16_t codepoints = 0;
     int rc;
 
     if (t == NULL) {
         return WH_TEXT_ERR_EMPTY;
     }
-    rc = wh_text_check(text, len, interval_ms, &bad_index);
+    rc = wh_text_check_utf8(text, len, interval_ms, &bad_index, &codepoints);
     if (rc != WH_TEXT_OK) {
         return rc;
     }
     memset(t, 0, sizeof(*t));
     memcpy(t->chars, text, len);
     t->len = (uint16_t)len;
+    t->total = codepoints;
     t->interval_ms = interval_ms;
     t->deadline_ms = now;
     t->phase = WH_TEXT_PRESS;
@@ -138,30 +256,43 @@ wh_text_evt_t wh_text_tick(wh_text_t *t, uint64_t now, wh_text_key_t *out)
     }
     switch (t->phase) {
     case WH_TEXT_PRESS: {
-        wh_text_key_t key;
+        size_t next = 0;
+        uint32_t cp = 0;
 
-        if (t->index >= t->len || wh_text_map_char(t->chars[t->index], &key) != 0) {
+        if (t->byte_index >= t->len ||
+            utf8_next(t->chars, t->len, t->byte_index, &next, &cp) != 0) {
             wh_text_reset(t);
             return WH_TEXT_EVT_DONE;
         }
-        *out = key;
+        t->cur_len = (uint8_t)next;
+        t->cur_cp = cp;
         t->key_down = true;
+        if (cp < 0x80u) {
+            if (wh_text_map_char((char)cp, out) != 0) {
+                wh_text_reset(t);
+                return WH_TEXT_EVT_DONE;
+            }
+        } else {
+            out->modifier = 0;
+            out->usage = 0;
+            out->codepoint = cp;
+            out->unicode = true;
+        }
         t->phase = WH_TEXT_RELEASE;
         t->deadline_ms = now + WH_TEXT_KEY_GAP_MS;
         return WH_TEXT_EVT_PRESS;
     }
     case WH_TEXT_RELEASE:
         t->key_down = false;
-        t->index++;
-        t->sent = t->index;
-        if (t->index >= t->len) {
+        t->byte_index = (uint16_t)(t->byte_index + t->cur_len);
+        t->sent++;
+        if (t->sent >= t->total) {
             t->phase = WH_TEXT_DONE_PENDING;
             t->deadline_ms = 0;
         } else {
-            char just = t->chars[t->index - 1];
             uint16_t gap = t->interval_ms;
 
-            if ((just == '\n' || just == '\t' || just == '\b') &&
+            if ((t->cur_cp == '\n' || t->cur_cp == '\t' || t->cur_cp == '\b') &&
                 gap < WH_TEXT_CONTROL_GAP_MS) {
                 gap = WH_TEXT_CONTROL_GAP_MS;
             }
@@ -190,5 +321,5 @@ uint16_t wh_text_sent(const wh_text_t *t)
 
 uint16_t wh_text_total(const wh_text_t *t)
 {
-    return t != NULL ? t->len : 0;
+    return t != NULL ? t->total : 0;
 }

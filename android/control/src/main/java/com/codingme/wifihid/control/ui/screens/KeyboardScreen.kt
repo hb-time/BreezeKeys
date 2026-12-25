@@ -516,7 +516,7 @@ private fun TextInputCard(
         send.phase == TextPhase.Done -> "已完成 ${send.total} 字符"
         send.phase == TextPhase.Aborted -> send.message ?: "已停止输入"
         send.phase == TextPhase.Error -> send.message ?: "输入失败"
-        else -> "仅支持可打印 ASCII（含换行/制表/退格）"
+        else -> "支持中文等 BMP 字符（需新版 Windows 目标端）"
     }
     val statusColor = when {
         send.phase == TextPhase.Error || send.phase == TextPhase.Aborted -> HbColors.Error
@@ -562,7 +562,7 @@ private fun TextInputCard(
             minLines = 2,
             maxLines = 4,
             textStyle = MonoSmallStyle,
-            placeholder = { Text("例如 Hello, BreezeKeys!") },
+            placeholder = { Text("例如：你好，BreezeKeys！") },
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -594,7 +594,7 @@ private fun TextInputCard(
         if (info.supported) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "单块 ${info.maxChars} 字符 · ${info.defaultIntervalMs} ms 间隔 · 中文/emoji 不支持",
+                "单块 ${info.maxChars} 字符 · ${info.defaultIntervalMs} ms 间隔 · 支持中文（BMP），emoji 不支持",
                 style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
             )
         }

@@ -43,7 +43,9 @@
 {
   "text_input": {
     "supported": true,
+    "unicode": true,
     "max_chars": 128,
+    "max_bytes": 384,
     "default_interval_ms": 30,
     "min_interval_ms": 4,
     "max_interval_ms": 100,
@@ -65,8 +67,8 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `text` | string | 是 | 要注入的字符；允许的字节集合见 §4.3；长度 1..128 字节 |
-| `interval_ms` | int | 否 | 松开当前键到按下下一个键的间隔，4..100，缺省 12 |
+| `text` | string | 是 | UTF-8；1..128 个 Unicode 码位、≤384 字节；见 §4.3 |
+| `interval_ms` | int | 否 | 松开当前键到按下下一个键的间隔，4..100，缺省 30 |
 
 成功响应（只表示**已接收并排队**，不代表已经打完）：
 
@@ -104,10 +106,11 @@
 允许：
 
 - 可打印 ASCII：`0x20`..`0x7E`；
+- BMP Unicode（含中文、全角标点）：`U+0080`..`U+FFFF`（排除 C1 控制字符、U+7F）；
 - `\n`（Enter）、`\t`（Tab）、`\b`（Backspace，0x08）。
 
-拒绝：`\r`（App 先把 CRLF 归一化为 LF）、`0x00`..`0x07`、`0x0B`..`0x1F`、`0x7F`、
-任何非 ASCII UTF-8 字节。
+拒绝：`\r`（App 先把 CRLF 归一化为 LF）、其他 C0 控制字符、U+7F、
+无效/过短 UTF-8、以及非 BMP 字符（emoji 等 `U+10000` 以上）。
 
 映射为 US 布局的 HID boot 键盘用法（左 Shift 0x02）：
 
@@ -131,6 +134,30 @@
 
 
 实现会逐字符校验；主机若使用非 US 布局，符号会按该布局解释，这是 HID 键盘的固有限制。
+
+### 4.4 中文/Unicode 注入（Windows 目标端）
+
+ASCII 继续使用 §4.3 的 HID 键码；**非 ASCII 的 BMP 码位**通过 `KBD_REPORT` 的保留字节
+标记传输（不新增 Wire Protocol 消息类型）：
+
+```text
+byte 0  modifier = 0
+byte 1  0x02            # Unicode text marker（v1 保留字节）
+byte 2  UTF-16LE 低字节 # U+4E2D -> 0x2D
+byte 3  UTF-16LE 高字节 # U+4E2D -> 0x4E
+byte 4..7  0
+```
+
+Unicode 按下后 20 ms 发送一个 `byte1=0x02、byte2..3=0` 的释放报告。Windows 目标端把
+code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输入法；中文/全角标点
+可逐字输入。
+
+- **必须使用支持该标记的新版 Windows 目标端**；旧目标端会把保留字节清零，把 byte2..3
+  当作 HID usage，发送中文时会输入错误键。ASCII 文本不受影响。
+- Linux 目标端目前没有 Unicode 注入实现；中文需要 Windows 目标端。
+- 目标端在 Unicode 按下前会先释放任何仍处于按下状态的普通键，避免 ASCII→中文切换时
+  丢字。
+
 
 ## 5. 节流、时序与流控
 
@@ -174,8 +201,8 @@
 
 | # | 项目 | 结果 / 证据 |
 | --- | --- | --- |
-| P1 | 协议/主机单测 | **PASS**：`wh_core_tests` **321 checks / 0 failures**（新增 45 项：映射、允许字符、长度、间隔、20 ms 时序、换行/制表/退格后的 30 ms 间隔、abort、128 字符边界） |
-| P2 | ESP 构建 | **PASS**：`pio run -e esp32c3` SUCCESS，`firmware.bin` 1,553,344 B，RAM 23.0%，Flash 84.6% |
+| P1 | 协议/主机单测 | **PASS**：`wh_core_tests` **333 checks / 0 failures**（新增 57 项：映射、UTF-8/中文、长度、间隔、20 ms 时序、换行/制表/退格后的 30 ms 间隔、abort、128 字符边界） |
+| P2 | ESP 构建 | **PASS**：`pio run -e esp32c3` SUCCESS，`firmware.bin` 1,554,080 B，RAM 23.1%，Flash 84.7% |
 | P3 | App 单测/构建 | **PASS**：CI run `51726289406`（`5279395`）Android job success（31 个 JVM 测试 + `:control:testDebugUnitTest` + `:control:assembleRelease`）；control 0.3.0 |
 | P4 | 能力发现（新固件） | **PASS**：真机 0.10.0 + `text_input` 经 BLE GATT `get_state` 返回 `"text_input":{"supported":true,"max_chars":128,...}`，App 键盘页显示「远程文字输入」且可用 |
 | P5 | 短文本真机 | **PASS**：farmer-3 的 control 0.3.0 发送 `Hello\nBreeze`，活动主机 `LIPO-DEV-MAC` 的 Notepad 内容逐字节一致（`Hello<CR><LF>Breeze`） |
@@ -184,15 +211,16 @@
 | P8 | 无主机 | **PASS**：停止活动主机的 target 后，`get_state` 为 `active_host=-1`；App/GATT 发 `text_input` 得到 `result ok` + `text_status error (no_host)`，Notepad 无任何字符 |
 | P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
+| P11 | 中文/Unicode | **PASS（GATT 直发）**：`text_input` 发 `你好BreezeKeys中文测试`（16 个码位），Notepad 逐字得到相同内容，`text_status done sent=16`；App 侧需安装 control 0.4.0 后复测 |
 
 说明：
 
-- 2026-12-25 通过 COM3 烧入最新固件（`Wrote 1553344 bytes at 0x00020000`）；P4–P9 在
+- 2026-12-25 通过 COM3 烧入最新固件（`Wrote 1554080 bytes at 0x00020000`）；P4–P9 在
   farmer-3（Android 10 / EMUI，control 0.3.0）与活动主机 `LIPO-DEV-MAC`（192.168.2.204）
   上执行。文本读取用 Win32 `WM_GETTEXT`/`WM_SETTEXT`，避免测试脚本本地的
   `SendKeys`/剪贴板污染注入状态；target 放在后台 `-Wait` 作业中运行，防止测试脚本
   退出时被进程树清理。
-- P1 在本机 WSL CMake 主机测试（**321 checks**）执行；P2 为 PlatformIO 构建；
+- P1 在本机 WSL CMake 主机测试（**333 checks**）执行；P2 为 PlatformIO 构建；
   P3 由 GitHub Actions 的 Android job 执行；本机没有 JDK/Android SDK，所以未伪造
   本地 Gradle 结果。
 - 真机验收中发现并修复了一个 Windows 合成输入时序问题：8 ms 持键 + modifier/key
@@ -202,3 +230,18 @@
   203 字符分块、停止均逐字节通过；高密度多行大写在 8 次压力测试中仍有 2 次丢失
   合成 Shift（详见 §9）。
 - P8/P9 均已在真机上完成；P9 覆盖“注入中断链”，切换在线主机的路径仍待第二台主机。
+
+## 9. 已知限制
+
+### 9.1 Windows 合成 Shift
+
+高密度多行大写（`AbC\nDeF\nGhi1\nJKL`）压力测试中，Windows 仍可能低概率把换行后的
+首个大写字母变成小写（8 次测试 2 次）。ESP 串口确认报告为 `usage=0x0A, modifier=0x02`，
+目标端将 modifier 与字母拆成独立 `SendInput`；丢失发生在 Windows 合成输入。已通过
+20 ms 持键、30 ms 默认间隔、Enter 后额外 30 ms、拆分 modifier 按下缓解。
+
+### 9.2 Notepad 的全角标点行为
+
+Notepad 会把**紧跟在 ASCII 字母后的全角标点**丢掉：本机用 PowerShell `SendKeys`
+直接输入 `A！` 同样只得到 `A`；单独输入 `！`、以及中文后的全角标点正常。中文验收
+使用 `你好BreezeKeys中文测试` 逐字通过。其他编辑器不受此 Notepad 行为影响。

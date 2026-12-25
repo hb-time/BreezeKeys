@@ -1,10 +1,9 @@
 /*
  * Portable text -> HID keyboard pipeline (see docs/control-text-input.md).
  *
- * The control terminal sends one chunk of ASCII text over the GATT control
- * service; this module owns the exact press/release timing and validation so the
- * ESP firmware and host tests share one implementation. It never touches the
- * radio, never blocks and never allocates.
+ * A chunk is stored as UTF-8 bytes. ASCII maps to a boot-keyboard usage; other
+ * BMP code points are emitted as Unicode events for the PC target. The module
+ * owns validation and press/release timing; the owner builds the report.
  */
 #ifndef WH_TEXT_H
 #define WH_TEXT_H
@@ -17,7 +16,9 @@
 extern "C" {
 #endif
 
+/* 128 code points, at most 384 UTF-8 bytes (3-byte BMP characters). */
 #define WH_TEXT_MAX_CHARS 128u
+#define WH_TEXT_MAX_BYTES 384u
 #define WH_TEXT_KEY_GAP_MS 20u
 #define WH_TEXT_CONTROL_GAP_MS 30u
 #define WH_TEXT_INTERVAL_MIN_MS 4u
@@ -35,6 +36,9 @@ extern "C" {
 typedef struct {
     uint8_t modifier;
     uint8_t usage;
+    /** Valid when `unicode` is true (BMP code point). */
+    uint32_t codepoint;
+    bool unicode;
 } wh_text_key_t;
 
 typedef enum {
@@ -52,24 +56,32 @@ typedef enum {
 } wh_text_evt_t;
 
 typedef struct {
-    char chars[WH_TEXT_MAX_CHARS];
-    uint16_t len;
-    uint16_t index;
+    uint8_t chars[WH_TEXT_MAX_BYTES];
+    uint16_t len; /* UTF-8 bytes */
+    uint16_t byte_index;
     uint16_t interval_ms;
-    uint16_t sent;
+    uint16_t sent;  /* code points */
+    uint16_t total; /* code points */
     uint64_t deadline_ms;
     uint8_t phase;
+    uint8_t cur_len;
+    uint32_t cur_cp;
     bool key_down;
 } wh_text_t;
 
-/** Maps one allowed ASCII/control byte to an 8-byte boot keyboard key. */
+/** Maps one ASCII/control byte to an 8-byte boot keyboard key. */
 int wh_text_map_char(char c, wh_text_key_t *out);
 
-/**
- * Validates a chunk without starting it. On success returns WH_TEXT_OK; on
- * WH_TEXT_ERR_CHAR stores the zero-based byte index in `bad_index` when non-NULL.
- */
+/** Legacy ASCII-only check (kept for the existing host tests). */
 int wh_text_check(const char *text, size_t len, uint16_t interval_ms, size_t *bad_index);
+
+/**
+ * UTF-8 check. Returns WH_TEXT_OK and stores the codepoint count; on
+ * WH_TEXT_ERR_CHAR stores the byte index of the first unsupported code point
+ * (invalid UTF-8, controls other than \n/\t/\b, or non-BMP).
+ */
+int wh_text_check_utf8(const char *text, size_t len, uint16_t interval_ms, size_t *bad_index,
+                       uint16_t *codepoints);
 
 /** Copies a validated chunk and schedules the first key at `now`. */
 int wh_text_start(wh_text_t *t, const char *text, size_t len, uint16_t interval_ms, uint64_t now);

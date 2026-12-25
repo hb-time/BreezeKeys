@@ -1006,7 +1006,9 @@ class MockEspTransport : BleTransport {
                 "text_input",
                 JSONObject().apply {
                     put("supported", true)
+                    put("unicode", true)
                     put("max_chars", 128)
+                    put("max_bytes", 384)
                     put("default_interval_ms", 30)
                     put("min_interval_ms", 4)
                     put("max_interval_ms", 100)
