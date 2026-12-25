@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,6 +62,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -435,6 +438,13 @@ private fun RowLayout(
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var cardWidthPx by remember { mutableIntStateOf(0) }
+    // 350 ms reorder hold: still deliberate, but short enough for scripted
+    // long-press gestures (adb's draganddrop holds ~500 ms).
+    val reorderConfig = remember {
+        object : ViewConfiguration by LocalViewConfiguration.current {
+            override val longPressTimeoutMillis: Long = 350L
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
@@ -442,7 +452,8 @@ private fun RowLayout(
             style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
             modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 4.dp),
         )
-        LazyRow(
+        CompositionLocalProvider(LocalViewConfiguration provides reorderConfig) {
+            LazyRow(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
@@ -496,6 +507,7 @@ private fun RowLayout(
                     large = true,
                 )
             }
+        }
         }
     }
 }
