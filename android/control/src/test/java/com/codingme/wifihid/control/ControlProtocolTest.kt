@@ -401,7 +401,7 @@ class ControlProtocolTest {
     fun textValidationAllowsUnicodeButRejectsControlsAndNonBmp() {
         assertNull(findUnsupportedTextIndex("Hello\n\t\b~"))
         assertNull(findUnsupportedTextIndex("中文，BreezeKeys！"))
-        assertEquals(0, findUnsupportedTextIndex("\uD83D\uDE00")!!, "non-BMP emoji")
+        assertEquals("non-BMP emoji", 0, findUnsupportedTextIndex("\uD83D\uDE00")!!)
         assertEquals(0, findUnsupportedTextIndex("\u007f")!!)
         assertTrue(hasNonAsciiText("abc中"))
         assertFalse(hasNonAsciiText("abc"))
