@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,11 +56,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.codingme.wifihid.control.model.BleLinkState
 import com.codingme.wifihid.control.model.DeviceState
@@ -96,6 +105,7 @@ import com.codingme.wifihid.control.ui.theme.NotoScFamily
 fun QuickSwitchScreen(
     state: DeviceState,
     onUse: (Int) -> Unit,
+    onSwap: (from: Int, to: Int) -> Unit,
     onClose: () -> Unit,
     onGoHosts: () -> Unit,
 ) {
@@ -155,6 +165,7 @@ fun QuickSwitchScreen(
                             hosts = hosts,
                             activeIndex = activeIndex,
                             onUse = onUse,
+                            onSwap = onSwap,
                         )
                     }
                 }
@@ -414,28 +425,77 @@ private fun RowLayout(
     hosts: List<HostEntry>,
     activeIndex: Int,
     onUse: (Int) -> Unit,
+    onSwap: (from: Int, to: Int) -> Unit,
 ) {
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (activeIndex - 1).coerceAtLeast(0),
     )
+    val density = LocalDensity.current
+    val gapPx = with(density) { 16.dp.toPx() }
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var cardWidthPx by remember { mutableIntStateOf(0) }
 
-    LazyRow(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(hosts, key = { it.index }) { host ->
-            val position = hosts.indexOf(host)
-            QuickHostCard(
-                host = host,
-                active = host.active && host.connected,
-                slot = quickSwitchSlotLabel(position),
-                onUse = { onUse(host.index) },
-                modifier = Modifier.fillParentMaxWidth(0.43f).height(250.dp),
-                large = true,
-            )
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            "长按卡片拖动 · 松手与目标卡片交换顺序",
+            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
+            modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 4.dp),
+        )
+        LazyRow(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(hosts, key = { it.index }) { host ->
+                val position = hosts.indexOf(host)
+                val isDragging = draggingIndex == host.index
+                QuickHostCard(
+                    host = host,
+                    active = host.active && host.connected,
+                    slot = quickSwitchSlotLabel(position),
+                    onUse = { onUse(host.index) },
+                    modifier = Modifier
+                        .fillParentMaxWidth(0.43f)
+                        .height(250.dp)
+                        .onSizeChanged { cardWidthPx = it.width }
+                        .graphicsLayer {
+                            translationX = if (isDragging) dragOffset else 0f
+                            shadowElevation = if (isDragging) 18f else 0f
+                        }
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .pointerInput(host.index, hosts.size) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingIndex = host.index
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.x
+                                },
+                                onDragEnd = {
+                                    if (cardWidthPx > 0) {
+                                        val steps = (dragOffset / (cardWidthPx + gapPx)).roundToInt()
+                                        val target = (position + steps).coerceIn(0, hosts.lastIndex)
+                                        if (target != position) {
+                                            onSwap(host.index, hosts[target].index)
+                                        }
+                                    }
+                                    draggingIndex = null
+                                    dragOffset = 0f
+                                },
+                                onDragCancel = {
+                                    draggingIndex = null
+                                    dragOffset = 0f
+                                },
+                            )
+                        },
+                    large = true,
+                )
+            }
         }
     }
 }

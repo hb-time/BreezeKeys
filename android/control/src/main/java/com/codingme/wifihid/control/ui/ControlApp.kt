@@ -306,6 +306,7 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
                             QuickSwitchScreen(
                                 state = state,
                                 onUse = { vm.useHost(it) },
+                                onSwap = { from, to -> vm.swapHosts(from, to) },
                                 onClose = { navController.popBackStack() },
                                 onGoHosts = { goHosts(HostTab.Manage) },
                             )
