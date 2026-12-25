@@ -357,7 +357,7 @@ class ControlProtocolTest {
         val info = snap.textInput!!
         assertTrue(info.supported)
         assertEquals(128, info.maxChars)
-        assertEquals(12, info.defaultIntervalMs)
+        assertEquals(30, info.defaultIntervalMs)
         assertEquals(4, info.minIntervalMs)
         assertEquals(100, info.maxIntervalMs)
         assertEquals(2, info.maxQueue)

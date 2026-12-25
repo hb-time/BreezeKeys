@@ -196,7 +196,7 @@ data class KbdCandidate(
 data class TextInputInfo(
     val supported: Boolean = false,
     val maxChars: Int = 128,
-    val defaultIntervalMs: Int = 12,
+    val defaultIntervalMs: Int = 30,
     val minIntervalMs: Int = 4,
     val maxIntervalMs: Int = 100,
     val maxQueue: Int = 2,

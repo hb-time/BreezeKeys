@@ -64,7 +64,7 @@ BreezeKeys 把 **手机、PC 与 ESP32-C3** 变成一套低延迟的无线键鼠
 | 🐧 **Linux 桌面目标** | 纯 Rust `StatusNotifierItem` + `dbusmenu` 托盘、`/dev/uinput` 虚拟键鼠、终端/SVG 二维码、`.desktop` 安装包、`SIGTERM`/`SIGINT` 优雅退出 |
 | ⌨️ **桌面发送端 / CLI** | `wifihid-sender`：Windows 捕获 / Linux evdev 捕获，或脚本化 `ping/type/mouse/test/hold/capture`；100–125 Hz 鼠标合并与平滑；typematic 500 ms/33 ms 重复 |
 | 🎛️ **独立控制终端** | `com.codingme.wifihid.control`：BLE GATT 配网、键盘扫描/连接、主机发现/配对、`use` 即时切换、诊断与演示模式 |
-| ⌨️ **控制端远程文字输入** | 控制端键盘页提供 ASCII 文本管道：BLE GATT 	ext_input → ESP → 当前活动主机 HID；128 字符分块、逐键 8 ms 保持、停止立即释放；协议见 [docs/control-text-input.md](docs/control-text-input.md) |
+| ⌨️ **控制端远程文字输入** | 控制端键盘页提供 ASCII 文本管道：BLE GATT 	ext_input → ESP → 当前活动主机 HID；128 字符分块、逐键 20 ms 保持、停止立即释放；协议见 [docs/control-text-input.md](docs/control-text-input.md) |
 | 📡 **ESP32-C3 硬件控制器** | BLE HID Host 配对 BLE 键盘/触控板 → Wi-Fi 转发；UDP 37652 发现；最多 8 个持久目标；串口控制台（USB Serial/JTAG + UART） |
 | ⬆️ **A/B OTA 固件升级** | HTTPS 清单 + Ed25519 验签、SHA-256/芯片/硬件校验、流式写入非活动槽、自检通过才标记有效、失败自动回滚；控制端固件页显示真实进度；旧单分区设备提供保留 NVS 的一次性 USB 迁移包（[docs/ota.md](docs/ota.md)） |
 | 🔐 **安全** | HMAC-SHA256 挑战应答；可选 ChaCha20-Poly1305 记录层（每连接独立密钥、严格序号、头部 AAD、篡改即全零释放） |

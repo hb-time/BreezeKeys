@@ -274,7 +274,7 @@ object StateCodec {
             TextInputInfo(
                 supported = t.optBoolean("supported", false),
                 maxChars = t.intOrNull("max_chars") ?: 128,
-                defaultIntervalMs = t.intOrNull("default_interval_ms") ?: 12,
+                defaultIntervalMs = t.intOrNull("default_interval_ms") ?: 30,
                 minIntervalMs = t.intOrNull("min_interval_ms") ?: 4,
                 maxIntervalMs = t.intOrNull("max_interval_ms") ?: 100,
                 maxQueue = t.intOrNull("max_queue") ?: 2,

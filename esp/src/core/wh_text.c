@@ -158,8 +158,15 @@ wh_text_evt_t wh_text_tick(wh_text_t *t, uint64_t now, wh_text_key_t *out)
             t->phase = WH_TEXT_DONE_PENDING;
             t->deadline_ms = 0;
         } else {
+            char just = t->chars[t->index - 1];
+            uint16_t gap = t->interval_ms;
+
+            if ((just == '\n' || just == '\t' || just == '\b') &&
+                gap < WH_TEXT_CONTROL_GAP_MS) {
+                gap = WH_TEXT_CONTROL_GAP_MS;
+            }
             t->phase = WH_TEXT_PRESS;
-            t->deadline_ms = now + t->interval_ms;
+            t->deadline_ms = now + gap;
         }
         return WH_TEXT_EVT_RELEASE;
     case WH_TEXT_DONE_PENDING:

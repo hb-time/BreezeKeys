@@ -1007,7 +1007,7 @@ class MockEspTransport : BleTransport {
                 JSONObject().apply {
                     put("supported", true)
                     put("max_chars", 128)
-                    put("default_interval_ms", 12)
+                    put("default_interval_ms", 30)
                     put("min_interval_ms", 4)
                     put("max_interval_ms", 100)
                     put("max_queue", 2)

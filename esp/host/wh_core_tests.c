@@ -1140,6 +1140,26 @@ static void test_text_input(void)
     CHECK(wh_text_sent(&text) == 2 && wh_text_total(&text) == 2,
           "sent/total counters");
 
+    CHECK(wh_text_start(&text, "a\nA", 3, WH_TEXT_INTERVAL_DEFAULT_MS, now) == WH_TEXT_OK,
+          "newline chunk starts");
+    CHECK(wh_text_tick(&text, 0, &key) == WH_TEXT_EVT_PRESS, "newline: a press");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS, &key) == WH_TEXT_EVT_RELEASE,
+          "newline: a release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS, &key) ==
+              WH_TEXT_EVT_PRESS && key.usage == 0x28,
+          "newline: Enter press after the normal gap");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS, &key) == WH_TEXT_EVT_RELEASE,
+          "newline: Enter release");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_CONTROL_GAP_MS - 1, &key) ==
+              WH_TEXT_EVT_NONE,
+          "newline: uppercase after Enter waits the control gap");
+    CHECK(wh_text_tick(&text, WH_TEXT_KEY_GAP_MS + WH_TEXT_INTERVAL_DEFAULT_MS +
+                       WH_TEXT_KEY_GAP_MS + WH_TEXT_CONTROL_GAP_MS, &key) ==
+              WH_TEXT_EVT_PRESS && key.modifier == WH_TEXT_MOD_LSHIFT,
+          "newline: uppercase A after the control gap");
+
     CHECK(wh_text_start(&text, "x", 1, WH_TEXT_INTERVAL_DEFAULT_MS, now) == WH_TEXT_OK,
           "abort chunk starts");
     CHECK(wh_text_tick(&text, 0, &key) == WH_TEXT_EVT_PRESS, "abort chunk presses");

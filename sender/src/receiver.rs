@@ -357,6 +357,52 @@ mod platform {
             input
         }
 
+        /// Splits the full-state diff into release/press groups so modifiers can
+        /// be applied before the letter: Windows occasionally evaluated a
+        /// synthetic Shift+letter batch without the Shift and produced a
+        /// lowercase letter right after Enter. Modifier key-down now goes out
+        /// in its own SendInput call before the non-modifier key.
+        fn split_key_changes(
+            active: &[u8],
+            new_keys: &[u8],
+        ) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+            let mut released_keys = Vec::new();
+            let mut released_mods = Vec::new();
+            for &u in active {
+                if !new_keys.contains(&u) {
+                    if is_modifier(u) {
+                        released_mods.push(u);
+                    } else {
+                        released_keys.push(u);
+                    }
+                }
+            }
+            let mut pressed_mods = Vec::new();
+            let mut pressed_keys = Vec::new();
+            for &u in new_keys {
+                if !active.contains(&u) {
+                    if is_modifier(u) {
+                        pressed_mods.push(u);
+                    } else {
+                        pressed_keys.push(u);
+                    }
+                }
+            }
+            (released_keys, released_mods, pressed_mods, pressed_keys)
+        }
+
+        fn send_key_group(usages: &[u8], down: bool) {
+            let mut inputs = Vec::new();
+            for &u in usages {
+                if let Some(i) = Self::key_input(u, down) {
+                    inputs.push(i);
+                } else {
+                    eprintln!("[pc] no scan code for HID usage 0x{u:02x}");
+                }
+            }
+            Self::send(&inputs);
+        }
+
         /// Full-state 8-byte boot keyboard report: press/release diffs only.
         pub fn keyboard(&mut self, report: &[u8; 8]) {
             let mut new_keys: Vec<u8> = Vec::new();
@@ -373,24 +419,15 @@ mod platform {
                     new_keys.push(k);
                 }
             }
-            let mut inputs = Vec::new();
-            for &u in &self.active_keys {
-                if !new_keys.contains(&u) {
-                    if let Some(i) = Self::key_input(u, false) {
-                        inputs.push(i);
-                    } else {
-                        eprintln!("[pc] no scan code for HID usage 0x{u:02x}");
-                    }
-                }
+            let (released_keys, released_mods, pressed_mods, pressed_keys) =
+                Self::split_key_changes(&self.active_keys, &new_keys);
+            Self::send_key_group(&released_keys, false);
+            Self::send_key_group(&released_mods, false);
+            Self::send_key_group(&pressed_mods, true);
+            if !pressed_mods.is_empty() && !pressed_keys.is_empty() {
+                std::thread::sleep(Duration::from_millis(2));
             }
-            for &u in &new_keys {
-                if !self.active_keys.contains(&u) {
-                    if let Some(i) = Self::key_input(u, true) {
-                        inputs.push(i);
-                    }
-                }
-            }
-            Self::send(&inputs);
+            Self::send_key_group(&pressed_keys, true);
             // Track the newest held non-modifier key for typematic repeat.
             let now = Instant::now();
             if let Ok(mut st) = self.repeat.lock() {
@@ -502,6 +539,33 @@ mod platform {
         pub fn release_all(&mut self) {
             self.release_keyboard();
             self.release_mouse();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::Injector;
+
+        #[test]
+        fn split_key_changes_applies_modifiers_before_letters() {
+            let (rk, rm, pm, pk) = Injector::split_key_changes(&[], &[0xE1, 0x07]);
+            assert!(rk.is_empty() && rm.is_empty());
+            assert_eq!(pm, vec![0xE1], "Shift is pressed first");
+            assert_eq!(pk, vec![0x07], "letter is pressed after the modifier");
+
+            let (rk, rm, pm, pk) = Injector::split_key_changes(&[0xE1, 0x07], &[]);
+            assert_eq!(rk, vec![0x07], "letter is released first");
+            assert_eq!(rm, vec![0xE1], "modifier is released last");
+            assert!(pm.is_empty() && pk.is_empty());
+        }
+
+        #[test]
+        fn split_key_changes_preserves_held_modifiers() {
+            let (rk, rm, pm, pk) = Injector::split_key_changes(&[0xE1, 0x04], &[0xE1, 0x05]);
+            assert_eq!(rk, vec![0x04]);
+            assert!(rm.is_empty(), "Shift stays held");
+            assert!(pm.is_empty());
+            assert_eq!(pk, vec![0x05]);
         }
     }
 }

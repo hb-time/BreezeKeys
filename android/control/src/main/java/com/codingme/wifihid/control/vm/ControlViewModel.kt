@@ -90,7 +90,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingUseIndex: Int? = null
     private var awaitingFactoryReset = false
     private val textQueue = ArrayDeque<String>()
-    private var textIntervalMs = 12
+    private var textIntervalMs = 30
     private var textTotalChars = 0
     private var textBaseSent = 0
     private var textCurrentChunkLen = 0
@@ -185,7 +185,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         pending.clear()
         pendingUseIndex = null
         textQueue.clear()
-        textIntervalMs = 12
+        textIntervalMs = 30
         textTotalChars = 0
         textBaseSent = 0
         textCurrentChunkLen = 0

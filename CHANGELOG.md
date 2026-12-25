@@ -33,13 +33,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   guide updated.
 - **Control-terminal remote text input (`text_input`, v1; control 0.3.0).** A new GATT command
   types ASCII chunks through the ESP into the active host as boot HID reports:
-  128-byte chunks, 8 ms key hold, 4–100 ms inter-key gap, `text_stop`, and
+  128-byte chunks, 20 ms key hold, 4–100 ms inter-key gap, `text_stop`, and
   `text_status` progress events. The portability core `esp/src/core/wh_text.c`
   owns validation/mapping/timing and is covered by host tests; the app adds a
   "远程文字输入" card on the keyboard page with capability detection, ASCII
   validation, chunked flow control and abort. The ESP aborts and releases keys
   on host switch/disconnect, control-link loss and OTA; text is never logged.
   Protocol: [`docs/control-text-input.md`](docs/control-text-input.md).
+- Verified the text pipeline on a real ESP32-C3 (COM3) with farmer-3 running
+  control 0.3.0: capability discovery, `Hello\nBreeze`, a 203-character
+  two-chunk send and a mid-flight stop (18/128 chars, stable afterwards) all
+  matched the host Notepad byte-for-byte. The 8 ms key hold occasionally lost
+  Shift on the first uppercase letter after Enter on Windows; the final
+  protocol holds each key for 20 ms and the Windows target sends modifier key
+  downs in a separate `SendInput` before the letter. No-host and mid-typing
+  host-switch cases still need a stable test window (the ESP auto-reconnects
+  the active host) and stay marked BLOCKED in the matrix.
 
 - **Control terminal 0.2.0 — landscape quick-switch panel.** Two modes over the
   ESP host table: a one-machine-per-page pager (swipe left/right) and a
