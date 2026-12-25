@@ -211,7 +211,7 @@ code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输�
 | P8 | 无主机 | **PASS**：停止活动主机的 target 后，`get_state` 为 `active_host=-1`；App/GATT 发 `text_input` 得到 `result ok` + `text_status error (no_host)`，Notepad 无任何字符 |
 | P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
-| P11 | 中文/Unicode | **PASS**：GATT 直发 `你好BreezeKeys中文测试`（16 个码位）Notepad 逐字一致，`text_status done sent=16`；App 侧 control 0.4.0 已在 farmer-3 安装，Sogou 输入“你好”后发送，Notepad 得到“你好” |
+| P11 | 中文/Unicode | **PASS**：GATT 直发 `你好BreezeKeys中文测试`（16 个码位）Notepad 逐字一致；长文本 **300 个中文码位**（150×“你好”）分 3 块 128/128/44，每块 `done`，Notepad 逐字得到 300 字符；App control 0.4.0 在 farmer-3 上输入“你好”与 140 码位长文本也均正确 |
 
 说明：
 
@@ -245,3 +245,10 @@ code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输�
 Notepad 会把**紧跟在 ASCII 字母后的全角标点**丢掉：本机用 PowerShell `SendKeys`
 直接输入 `A！` 同样只得到 `A`；单独输入 `！`、以及中文后的全角标点正常。中文验收
 使用 `你好BreezeKeys中文测试` 逐字通过。其他编辑器不受此 Notepad 行为影响。
+
+### 9.3 前台窗口与长文本
+
+Windows 目标端使用 `SendInput`，字符只会进入**当前前台窗口**。长文本注入期间如果有其他窗口
+抢占焦点，缺失的字符会进入那个窗口，Notepad 看起来像“丢字”。长文本验收时用焦点看护
+（每 250 ms 将 Notepad 置前）复测：300 个中文码位逐字通过。长文本测试/实际使用时请保持
+目标编辑器在前台。
