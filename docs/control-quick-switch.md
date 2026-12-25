@@ -123,6 +123,11 @@ cd android
 - 主机顺序（2026-12-25，firmware 0.10.0）：GATT `host_swap {from:1,to:2}` 后
   `active_host=2`，`[1]` 变为离线 PC、`[2]` 为活动 LIPO-DEV-MAC，目标端 TCP 会话与 RTT
   保持（`rtt_ms=5`）；再 `{from:2,to:1}` swap 回，`active=1`、会话继续。
+- App control 0.5.0（farmer-3）真机：「切换与管理」底部「主机顺序 · 贴边/分区」显示
+  `01 LIPO-DEV-MAC / 02 PC`；对 02 点「上移」后变为 `01 PC / 02 LIPO-DEV-MAC（活动）`，
+  ESP `list` 同步变为 `[1] PC`（离线）/ `[2]* LIPO`（在线），目标端会话保持；再点一次恢复。
+- 顺序持久化：交换后 `device_reboot`，重启后 `list` 仍为 `[1] PC` / `[2]* LIPO`，
+  再 swap 回 `[1]* LIPO` / `[2] PC`。
 
 ### 已知限制
 
