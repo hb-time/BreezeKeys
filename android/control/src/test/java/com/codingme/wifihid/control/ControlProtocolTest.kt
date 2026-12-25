@@ -350,7 +350,7 @@ class ControlProtocolTest {
             JSONObject(
                 """{"device":{"name":"wifihid-ctrl","fw":"0.10.0-ctrl"},
                    "text_input":{"supported":true,"max_chars":128,
-                     "default_interval_ms":12,"min_interval_ms":4,
+                     "default_interval_ms":30,"min_interval_ms":4,
                      "max_interval_ms":100,"max_queue":2}}""",
             ),
         )
