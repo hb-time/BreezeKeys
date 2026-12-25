@@ -1263,6 +1263,52 @@ static void test_switch_intent(void)
     CHECK(wh_switch_verify(copy, sizeof(copy), psk, &ts, &delta) != 0, "bad magic rejected");
     CHECK(wh_switch_verify(dgram, sizeof(dgram) - 1, psk, &ts, &delta) != 0,
           "short datagram rejected");
+
+    /* v2: stationary cursor position sample + zone math. */
+    uint8_t pos = 0;
+    CHECK(wh_switch_build_pos(1700000000123ull, 128, psk, dgram) == WH_SWITCH_DGRAM_LEN,
+          "position sample builds");
+    wh_hex_encode(dgram + WH_SWITCH_HEADER_LEN, 32, hex);
+    CHECK(strcmp(hex, "99d0c9c1af749fe6806f63092e919663192990e4e34f9536b7b0eea780a2c7de") == 0,
+          "position HMAC matches the shared Rust/C test vector");
+    CHECK(wh_switch_verify_pos(dgram, sizeof(dgram), psk, &ts, &pos) == 0,
+          "position sample verifies");
+    CHECK(ts == 1700000000123ull && pos == 128, "timestamp/pos roundtrip");
+    CHECK(wh_switch_verify_pos(dgram, sizeof(dgram), bad_psk, &ts, &pos) != 0,
+          "position sample wrong PSK rejected");
+    memcpy(copy, dgram, sizeof(copy));
+    copy[3] = 127;
+    CHECK(wh_switch_verify_pos(copy, sizeof(copy), psk, &ts, &pos) != 0,
+          "tampered position rejected");
+    CHECK(wh_switch_verify_pos(dgram, sizeof(dgram) - 1, psk, &ts, &pos) != 0,
+          "short position sample rejected");
+    CHECK(wh_switch_verify(dgram, sizeof(dgram), psk, &ts, &delta) != 0,
+          "v2 sample is not accepted as a v1 delta");
+
+    CHECK(wh_switch_zone(0, 2) == 0 && wh_switch_zone(127, 2) == 0 &&
+              wh_switch_zone(128, 2) == 1 && wh_switch_zone(255, 2) == 1,
+          "two equal zones split at 128");
+    CHECK(wh_switch_zone_start(0, 2) == 0 && wh_switch_zone_start(1, 2) == 128,
+          "two-zone seams");
+    CHECK(wh_switch_zone(85, 3) == 0 && wh_switch_zone(86, 3) == 1 &&
+              wh_switch_zone(170, 3) == 1 && wh_switch_zone(171, 3) == 2,
+          "three zones use 86/171 seams");
+    CHECK(wh_switch_zone_start(1, 3) == 86 && wh_switch_zone_start(2, 3) == 171,
+          "three-zone seam positions");
+    CHECK(wh_switch_seam_zone(128, 0, 2) == 1 && wh_switch_seam_zone(130, 0, 2) == 1,
+          "right seam inside the band");
+    CHECK(wh_switch_seam_zone(131, 0, 2) == -1 && wh_switch_seam_zone(200, 0, 2) == -1,
+          "far from the seam is ignored");
+    CHECK(wh_switch_seam_zone(127, 1, 2) == 0 && wh_switch_seam_zone(126, 1, 2) == 0,
+          "left seam inside the band");
+    CHECK(wh_switch_seam_zone(125, 1, 2) == -1 && wh_switch_seam_zone(128, 1, 2) == -1,
+          "wrong side / same zone ignored");
+    CHECK(wh_switch_seam_zone(127, 0, 2) == -1, "cursor in the active zone is ignored");
+    CHECK(wh_switch_seam_zone(86, 0, 3) == 1 && wh_switch_seam_zone(88, 0, 3) == 1 &&
+              wh_switch_seam_zone(89, 0, 3) == -1,
+          "three-zone first seam");
+    CHECK(wh_switch_seam_zone(85, 1, 3) == 0 && wh_switch_seam_zone(83, 1, 3) == -1,
+          "three-zone reverse seam");
 }
 
 int main(void)

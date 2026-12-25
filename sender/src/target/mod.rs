@@ -193,6 +193,20 @@ pub struct TargetShared {
     edge_switch: AtomicBool,
 }
 
+/// A cursor parked on a seam only counts while the target still receives ESP
+/// input; a local mouse sitting idle must never switch hosts.
+const INPUT_RECENT_MS: u64 = 1500;
+/// Zone samples may start a little later than the edge latch (process start-up
+/// plus the stationary window), so they get a longer recent-input window.
+const ZONE_INPUT_RECENT_MS: u64 = 3000;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 impl TargetShared {
     pub fn new(status: TargetStatus) -> Arc<Self> {
         Arc::new(Self {
@@ -256,6 +270,68 @@ impl TargetShared {
         self.last_input_ms.store(ms.max(1), Ordering::Relaxed);
     }
 
+    /// True when an ESP HID report reached this target recently.
+    pub fn input_recent(&self) -> bool {
+        self.input_age_ms()
+            .is_some_and(|age| age <= INPUT_RECENT_MS)
+    }
+
+    /// Longer window used by parked-cursor zone samples.
+    pub fn zone_input_recent(&self) -> bool {
+        self.input_age_ms()
+            .is_some_and(|age| age <= ZONE_INPUT_RECENT_MS)
+    }
+
+    fn input_age_ms(&self) -> Option<u64> {
+        let last = self.last_input_ms.load(Ordering::Relaxed);
+        if last == 0 {
+            return None;
+        }
+        let elapsed = self.switch_epoch.elapsed().as_millis() as u64;
+        Some(elapsed.saturating_sub(last))
+    }
+
+    /// The PSK and the deduplicated peer IPs that may receive UDP intents.
+    fn intent_targets(&self) -> ([u8; 32], Vec<String>) {
+        let st = match self.status.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let mut peers: Vec<String> = Vec::new();
+        for s in &st.sessions {
+            if let Some(ip) = switch_intent::peer_ip(&s.peer) {
+                if !peers.iter().any(|p| p == ip) {
+                    peers.push(ip.to_string());
+                }
+            }
+        }
+        (st.psk, peers)
+    }
+
+    /// Sends one v2 cursor-position sample (normalized X, 0..255). The ESP uses
+    /// it only while the cursor parks on a host seam; samples elsewhere are
+    /// dropped there. Silent when no ESP session is connected (this runs at
+    /// ~10 Hz while the bridge is active).
+    pub fn report_cursor_position(&self, pos: u8) -> bool {
+        let (psk, peers) = self.intent_targets();
+        let dgram = switch_intent::build_pos(&psk, now_ms(), pos);
+        if peers.is_empty() {
+            return false;
+        }
+        let socket = match UdpSocket::bind("0.0.0.0:0") {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        let mut sent = false;
+        for ip in peers {
+            let target = format!("{ip}:{}", switch_intent::PORT);
+            if socket.send_to(&dgram, &target).is_ok() {
+                sent = true;
+            }
+        }
+        sent
+    }
+
     /// Sends a signed "switch to the left/right neighbour" intent to every
     /// connected client peer (the ESP controller listens on UDP 37653; other
     /// clients ignore the datagram). `manual` is true for tray menu actions and
@@ -280,36 +356,17 @@ impl TargetShared {
             *guard = Some(now);
         }
         if !manual {
-            let last = self.last_input_ms.load(Ordering::Relaxed);
-            let elapsed = self.switch_epoch.elapsed().as_millis() as u64;
-            if last == 0 || elapsed.saturating_sub(last) > 1500 {
+            if !self.input_recent() {
                 println!("[pc] host-switch ignored (no recent ESP input)");
                 return false;
             }
         }
-        let (psk, peers) = {
-            let st = match self.status.lock() {
-                Ok(g) => g,
-                Err(e) => e.into_inner(),
-            };
-            let mut peers: Vec<String> = Vec::new();
-            for s in &st.sessions {
-                if let Some(ip) = switch_intent::peer_ip(&s.peer) {
-                    if !peers.iter().any(|p| p == ip) {
-                        peers.push(ip.to_string());
-                    }
-                }
-            }
-            (st.psk, peers)
-        };
+        let (psk, peers) = self.intent_targets();
         if peers.is_empty() {
             println!("[pc] host-switch ignored (no connected client); pair the ESP first");
             return false;
         }
-        let ts_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
+        let ts_ms = now_ms();
         let dgram = match switch_intent::build(&psk, ts_ms, delta) {
             Some(d) => d,
             None => return false,

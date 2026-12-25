@@ -441,6 +441,12 @@ static uint64_t g_switch_last_ts[WH_MAX_HOSTS];
 static uint64_t g_switch_last_rx_ms;
 static uint32_t g_switch_accepted;
 static uint32_t g_switch_rejected;
+/* Cursor-zone samples (v2): candidate seam + dwell, and switch cooldown. */
+static int g_zone_candidate = -1;
+static uint64_t g_zone_since_ms;
+static uint64_t g_zone_last_switch_ms;
+static uint32_t g_zone_accepted;
+static uint32_t g_zone_samples;
 
 /* Control-terminal text pipeline (docs/control-text-input.md). */
 static wh_text_t g_text;
@@ -1495,17 +1501,42 @@ static void edge_switch_init(void)
            WH_SWITCH_PORT);
 }
 
-static int edge_host_by_ip(uint32_t addr_be)
+/* Number of online hosts that make up the cursor zones. */
+static unsigned edge_zone_count(void)
 {
-    for (int i = 0; i < WH_MAX_HOSTS; i++) {
-        const wh_host_entry *e = &g_hosts.hosts[i];
-        struct in_addr in;
+    unsigned n = 0;
 
-        if (!e->used || !e->psk_set || e->ip[0] == '\0') {
-            continue;
+    for (int i = 0; i < WH_MAX_HOSTS; i++) {
+        if (g_hosts.hosts[i].used && g_hosts.hosts[i].psk_set && g_conns[i].connected) {
+            n++;
         }
-        if (inet_pton(AF_INET, e->ip, &in) == 1 && in.s_addr == addr_be) {
-            return i;
+    }
+    return n;
+}
+
+/* Rank of host `idx` among the online hosts (its zone number). */
+static unsigned edge_zone_of(int idx)
+{
+    unsigned rank = 0;
+
+    for (int i = 0; i < idx && i < WH_MAX_HOSTS; i++) {
+        if (g_hosts.hosts[i].used && g_hosts.hosts[i].psk_set && g_conns[i].connected) {
+            rank++;
+        }
+    }
+    return rank;
+}
+
+static int edge_host_by_zone(unsigned zone)
+{
+    unsigned rank = 0;
+
+    for (int i = 0; i < WH_MAX_HOSTS; i++) {
+        if (g_hosts.hosts[i].used && g_hosts.hosts[i].psk_set && g_conns[i].connected) {
+            if (rank == zone) {
+                return i;
+            }
+            rank++;
         }
     }
     return -1;
@@ -1541,6 +1572,95 @@ static void edge_switch_host(int from, int8_t delta, uint64_t now)
            (unsigned long long)now);
 }
 
+/* v2 cursor sample: switch only after the cursor parks within the band of an
+ * adjacent zone seam for WH_SWITCH_ZONE_DWELL_MS. A plain crossing never
+ * qualifies. */
+static void edge_zone_switch(int from, uint8_t pos, uint64_t now)
+{
+    unsigned n = edge_zone_count();
+    unsigned azone = edge_zone_of(from);
+    int zone;
+    int target;
+    char src[20];
+
+    g_zone_samples++;
+    if (n < 2) {
+        g_zone_candidate = -1;
+        return;
+    }
+    zone = wh_switch_seam_zone(pos, azone, n);
+    if (zone < 0) {
+        g_zone_candidate = -1;
+        return;
+    }
+    if (g_zone_candidate != zone) {
+        g_zone_candidate = zone;
+        g_zone_since_ms = now;
+        return;
+    }
+    if (now - g_zone_since_ms < WH_SWITCH_ZONE_DWELL_MS) {
+        return;
+    }
+    if (g_zone_last_switch_ms != 0 &&
+        now - g_zone_last_switch_ms < WH_SWITCH_ZONE_COOLDOWN_MS) {
+        return;
+    }
+    target = edge_host_by_zone((unsigned)zone);
+    if (target < 0) {
+        g_zone_candidate = -1;
+        return;
+    }
+    snprintf(src, sizeof(src), "%s", g_hosts.hosts[from].ip);
+    release_active_inputs();
+    if (wh_hosts_use(&g_hosts, target) != 0) {
+        printf("[zone] switch to [%d] rejected by host table\n", target);
+        g_zone_candidate = -1;
+        return;
+    }
+    save_hosts();
+    g_zone_candidate = -1;
+    g_zone_last_switch_ms = now;
+    g_switch_accepted++;
+    g_zone_accepted++;
+    printf("[zone] PC target %s parked at seam %d/%u -> active host [%d] %s at uptime=%llu ms\n",
+           src, zone + 1, n, target, g_hosts.hosts[target].name,
+           (unsigned long long)now);
+}
+
+/* Identifies the sending host by source IP + HMAC. Several paired slots may
+ * share one IP (two ports on one PC, or a test target); the PSK decides. */
+static int edge_switch_match(uint32_t addr_be, const uint8_t *buf, size_t len,
+                             uint64_t *ts, int8_t *delta, uint8_t *pos, int *is_pos)
+{
+    for (int i = 0; i < WH_MAX_HOSTS; i++) {
+        const wh_host_entry *e = &g_hosts.hosts[i];
+        struct in_addr in;
+        uint64_t t = 0;
+        uint8_t p = 0;
+        int8_t d = 0;
+
+        if (!e->used || !e->psk_set || e->ip[0] == '\0') {
+            continue;
+        }
+        if (inet_pton(AF_INET, e->ip, &in) != 1 || in.s_addr != addr_be) {
+            continue;
+        }
+        if (wh_switch_verify_pos(buf, len, e->psk, &t, &p) == 0) {
+            *ts = t;
+            *pos = p;
+            *is_pos = 1;
+            return i;
+        }
+        if (wh_switch_verify(buf, len, e->psk, &t, &d) == 0) {
+            *ts = t;
+            *delta = d;
+            *is_pos = 0;
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void edge_switch_poll(uint64_t now)
 {
     uint8_t buf[WH_SWITCH_DGRAM_LEN];
@@ -1574,20 +1694,29 @@ static void edge_switch_poll(uint64_t now)
             continue;
         }
         {
-            int idx = edge_host_by_ip(from.sin_addr.s_addr);
             uint64_t ts = 0;
             int8_t delta = 0;
+            uint8_t pos = 0;
+            int is_pos = 0;
+            int idx;
             char ip[20];
 
             inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
-            /* Only the currently active, connected target may move input. */
-            if (idx < 0 || idx != g_hosts.active || !g_conns[idx].connected) {
-                g_switch_rejected++;
-                continue;
-            }
-            if (wh_switch_verify(buf, (size_t)n, g_hosts.hosts[idx].psk, &ts, &delta) != 0) {
+            idx = edge_switch_match(from.sin_addr.s_addr, buf, (size_t)n, &ts, &delta,
+                                    &pos, &is_pos);
+            if (idx < 0) {
                 g_switch_rejected++;
                 printf("[edge] rejected intent from %s (authentication failed)\n", ip);
+                continue;
+            }
+            /* Only the currently active, connected target may move input.
+             * Position samples from other hosts are routine (the old target
+             * keeps sampling for a moment after a switch), so ignore those
+             * silently instead of inflating the rejection counter. */
+            if (idx != g_hosts.active || !g_conns[idx].connected) {
+                if (!is_pos) {
+                    g_switch_rejected++;
+                }
                 continue;
             }
             if (ts <= g_switch_last_ts[idx]) {
@@ -1595,13 +1724,19 @@ static void edge_switch_poll(uint64_t now)
                 printf("[edge] rejected replayed intent from %s\n", ip);
                 continue;
             }
-            if (g_switch_last_rx_ms != 0 && now - g_switch_last_rx_ms < WH_SWITCH_RATE_MS) {
-                g_switch_rejected++;
-                continue;
+            if (is_pos) {
+                g_switch_last_ts[idx] = ts;
+                edge_zone_switch(idx, pos, now);
+            } else {
+                if (g_switch_last_rx_ms != 0 &&
+                    now - g_switch_last_rx_ms < WH_SWITCH_RATE_MS) {
+                    g_switch_rejected++;
+                    continue;
+                }
+                g_switch_last_ts[idx] = ts;
+                g_switch_last_rx_ms = now;
+                edge_switch_host(idx, delta, now);
             }
-            g_switch_last_ts[idx] = ts;
-            g_switch_last_rx_ms = now;
-            edge_switch_host(idx, delta, now);
         }
     }
 }
@@ -3995,8 +4130,10 @@ static void print_status(void)
     printf("[status] dropped_inputs=%u reconnects=%u led=0x%02x bt_input_reports=%lu\n",
            (unsigned)g_dropped_keys, (unsigned)g_reconnects, (unsigned)g_last_led,
            (unsigned long)g_bt_frames);
-    printf("[status] pc->esp switch intents: accepted=%u rejected=%u (udp %u)%s\n",
-           (unsigned)g_switch_accepted, (unsigned)g_switch_rejected, WH_SWITCH_PORT,
+    printf("[status] pc->esp switch intents: accepted=%u (zone=%u, samples=%u) rejected=%u "
+           "(udp %u)%s\n",
+           (unsigned)g_switch_accepted, (unsigned)g_zone_accepted,
+           (unsigned)g_zone_samples, (unsigned)g_switch_rejected, WH_SWITCH_PORT,
            g_switch_fd < 0 ? " listener disabled" : "");
 }
 

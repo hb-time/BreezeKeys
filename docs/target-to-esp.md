@@ -1,7 +1,7 @@
-# PC 目标 → ESP：贴边切换意图（UDP 37653）
+# PC 目标 → ESP：贴边/分区切换意图（UDP 37653）
 
 目标：让 PC 目标端（`wifihid-target` / `wifihid-sender serve`）能把“切换到上一台/下一台”
-的意图直接发给 ESP32-C3，不需要手机 App，也不改动 Wire Protocol v1。
+或“切到光标所在的分区”的意图直接发给 ESP32-C3，不需要手机 App，也不改动 Wire Protocol v1。
 
 ## 1. 为什么不是新的 Wire Protocol 消息
 
@@ -23,12 +23,12 @@ ESP 只在收到来自**当前活动、已配对主机 IP** 的合法意图时�
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | 0–1 | 2 | magic `0x57 0x53`（`WS`） |
-| 2 | 1 | version `0x01` |
-| 3 | 1 | delta：`+1` 下一台 / `0xFF`（-1）上一台 |
+| 2 | 1 | version `0x01`（delta）或 `0x02`（光标位置采样） |
+| 3 | 1 | v1：delta `+1` 下一台 / `0xFF`（-1）上一台；v2：pos（0..255，虚拟桌面归一化 X） |
 | 4–11 | 8 | timestamp（u64 LE，PC 的 Unix 毫秒） |
 | 12–43 | 32 | `HMAC-SHA256(host PSK, bytes[0..12])` |
 
-HMAC 覆盖 magic/version/delta/timestamp；PSK 是该 ESP 主机槽位里已有的 32 字节配对 PSK。
+HMAC 覆盖 magic/version/delta-or-pos/timestamp；PSK 是该 ESP 主机槽位里已有的 32 字节配对 PSK。
 C 与 Rust 实现共享同一测试向量（见 `esp/host/wh_core_tests.c`、
 `sender/src/target/switch_intent.rs`），避免两端格式漂移。
 
@@ -37,26 +37,30 @@ C 与 Rust 实现共享同一测试向量（见 `esp/host/wh_core_tests.c`、
 `esp/src/core/wh_switch.c` 负责解析/校验；`wh_esp_main.c` 的 `edge_switch_poll()` 在主循环
 （非阻塞 UDP）中处理：
 
-1. 源 IP 必须匹配主机表中一个 `used + psk_set` 的槽位；
+1. 源 IP 必须匹配主机表中 `used + psk_set` 的槽位；同一 IP 可以有多个槽位（一台 PC 的两个端口、
+   测试目标），因此逐个用该槽位 PSK 验证 HMAC，验签通过的就是发送方；
 2. 该槽位必须是**当前 active 主机**且其 TCP 会话在线（后台主机不能切换）；
-3. HMAC 校验通过（该主机的 PSK）；
-4. 时间戳严格大于该槽位上次接受的值（RAM 去重，ESP 重启后清零）；
-5. 距上次接受 ≥ 300 ms（限速）；
-6. 沿主机表 `index` 方向寻找**最近一台在线**主机（跳过离线槽位，不循环），
-   先向旧主机发送全零 HID 报告释放按键，再 `wh_hosts_use` + 持久化；
-7. 日志（脱敏）：`[edge] PC target <ip> requested next -> active host [i] <name>`。
+3. HMAC 校验通过，时间戳严格大于该槽位上次接受的值（RAM 去重，ESP 重启后清零）；
+4. v1 delta：距上次接受 ≥ 300 ms（限速），沿主机表 `index` 方向寻找**最近一台在线**主机
+   （跳过离线槽位，不循环）；
+5. v2 位置采样：可 10 Hz 接收；按在线主机数 `N` 把虚拟桌面均分成竖区（`ceil(k*256/N)` 为分界），
+   只有光标在相邻区（±1）、距分界 ≤ 2 个归一化单位、并连续停留 ≥ 350 ms 才切换；
+   切换后 600 ms 冷却；其它位置静默忽略（不占用 rejected 计数）；
+6. 切换前向旧主机发送全零 HID 报告释放按键，再 `wh_hosts_use` + 持久化；
+7. 日志（脱敏）：`[edge] PC target <ip> requested next -> active host [i] <name>` 或
+   `[zone] PC target <ip> parked at seam k/N -> active host [i] <name>`。
 
 失败时只记录原因并忽略：认证失败、重放、限速、无在线邻居、非活动主机。
 
 ESP 增加 `status` 计数：
 
 ```text
-[status] pc->esp switch intents: accepted=N rejected=M (udp 37653)
+[status] pc->esp switch intents: accepted=N (zone=Z, samples=S) rejected=M (udp 37653)
 ```
 
 ## 4. PC 目标侧触发
 
-### 4.1 贴边（Windows，默认开启）
+### 4.1 鼠标贴边（Windows，默认开启）
 
 `sender/src/target/edge.rs` 轮询 `GetCursorPos`（40 ms），以**虚拟桌面**左右边界判断：
 
@@ -72,35 +76,52 @@ ESP 增加 `status` 计数：
 wifihid-target --no-edge-switch
 ```
 
-Windows 托盘菜单提供「贴边切换：鼠标到屏幕边缘」勾选项，可运行时开启/关闭，不需要重启；
+Windows 托盘菜单提供「贴边/分区切换：边缘或分界」勾选项，可运行时开启/关闭，不需要重启；
 `--no-edge-switch` 只改变启动时的默认值（托盘仍可再打开）。关闭期间光标监视器继续维护
-重新武装状态，只是不发送意图，因此重新开启不会补发旧触发。脚本/测试可向托盘窗口
+重新武装状态、也不再发送分区采样，因此重新开启不会补发旧触发。脚本/测试可向托盘窗口
 （class `WifiHidTargetWnd`）投递 `WM_APP_TOGGLE_EDGE`（`WM_APP+6`）。
 
 托盘菜单同时提供「切换到上一台 / 下一台」，用于不移动光标的验证；
 Linux 无通用全局光标 API，暂只提供托盘菜单项。
 
-### 4.2 发送
+### 4.2 布局分区（Windows，默认开启）
 
-`TargetShared::request_host_switch` 从活动会话的 peer 地址取 ESP IP，使用目标自己的
-PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP 会话时只记录
-`[pc] host-switch ignored (no connected client)`，不产生任何副作用。
+`edge.rs` 在光标停下（≤1 px 抖动持续 150 ms）后，只要最近 **3 s** 内还收到过 ESP HID 报告，
+就以 10 Hz 发送 v2 采样（`pos` = 虚拟桌面归一化 X）。ESP 用**在线**的已配对主机按 `index`
+升序均分竖区，离线槽位跳过（与面板的相邻关系一致）；分界在 `ceil(k*256/N)`。切换条件：
+
+- 光标位于 active 区的相邻区（±1）；
+- 距分界 ≤ `WH_SWITCH_ZONE_BAND`（2 个归一化单位，约 22 px@2880）；
+- 在同一目标区连续停留 ≥ `WH_SWITCH_ZONE_DWELL_MS`（350 ms）。
+
+因此快速划过中线/分界不会切换，必须**在分界处停一下**（约 0.5 s）。采样只在桥接输入后
+3 s 内发送，本地鼠标停在中线不会触发；切换后 600 ms 冷却；N < 2 不分区。
+托盘开关和 `--no-edge-switch` 同时控制贴边与分区两种触发。
+
+### 4.3 发送
+
+`TargetShared::request_host_switch` / `report_cursor_position` 从活动会话的 peer 地址取 ESP IP，
+使用目标自己的 PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP 会话时
+只记录一次 `[pc] host-switch ignored (no connected client)`（贴边）或静默返回（10 Hz 采样），
+不产生任何副作用。
 
 ## 5. 安全与边界
 
 - 不记录 PSK/HMAC；日志只写 IP、方向、目标槽位。
 - 伪造需要同时知道配对 PSK；源 IP 还必须是已配对的活动主机。
-- 重放：时间戳严格递增 + 限速；ESP 重启后 RAM 记录清零（重启窗口内的重放影响仅为
-  一次切换，不涉及输入注入）。
+- 重放：时间戳严格递增；v1 意图 300 ms 限速，v2 分区切换 600 ms 冷却；ESP 重启后 RAM
+  记录清零（重启窗口内的重放影响仅为一次切换，不涉及输入注入）。
 - 旧端点：ESP/手机/旧 sender 不监听/不发送该 UDP 数据报，Wire Protocol 不变。
-- 主机表顺序 = `index` 升序；离线槽位跳过，到边界不循环。
+- 主机表顺序 = `index` 升序；贴边跳过离线槽位、到边界不循环；分区只按在线主机数均分。
 - 切换只改变活动目标，已建立的 TCP 会话保持（与 App 的 `use` 相同）。
 
 ## 6. 验证
 
-- C：`wh_switch_build/verify` 主机测试（固定 HMAC 向量、错误 PSK、篡改 delta/时间戳、
-  长度/魔数、±1 编码）。
-- Rust：`switch_intent` 同向量测试、`EdgeLatch` 左右边界/重新武装/虚拟桌面偏移测试。
+- C：`wh_switch_build/verify` 与 `wh_switch_build_pos/verify_pos` 主机测试（固定 v1/v2 HMAC
+  向量、错误 PSK、篡改 delta/pos/时间戳、长度/魔数、±1 编码），以及
+  `wh_switch_zone/seam_zone` 的 2/3 分区边界与 band 测试；`wh_core_tests` 352 checks。
+- Rust：`switch_intent` v1/v2 同向量测试、`EdgeLatch` 左右边界/重新武装/虚拟桌面偏移测试、
+  `cursor_pos` 归一化测试；`cargo test` 67 lib + 2 + 1 通过。
 - Rust 集成测试 `tests/edge_intent.rs`：本地 UDP socket 扮演 ESP，目标确实发出 44 字节
   数据报，测试独立重算 HMAC 并校验。
 - **Windows 目标二进制端到端（mock ESP 客户端 + 真实光标）**：用真实
@@ -118,9 +139,8 @@ PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP �
 
   独立 UDP 收包校验：44 字节、`WS`/v1、delta=+1、HMAC 与 PSK 重算一致（PASS）。
   说明贴边检测、1.5 s 输入门槛、800 ms 冷却、peer→UDP 发送链路均可工作。
-- `cargo test`（Windows 62+1、Linux 72+集成）通过；ESP32-C3 固件编译通过
-  （A/B OTA 的 0.10.0 固件，RAM 22.9%，Flash 84.4%），`wh_core_tests` 合并 OTA
-  测试后 276 checks / 0 failures。
+- `cargo test` 67 lib + 2 + 1 通过；ESP32-C3 固件 `firmware.bin` 1,555,184 B（RAM 23.1%、
+  Flash 84.7%），`wh_core_tests` 352 checks / 0 failures。
 - **真机闭环（ESP32-C3 / COM3，2026-12-24）**：USB 烧录合并后的 0.10.0 固件
   （`Wrote 1549376 bytes ... at 0x00020000`，即 `ota_0`），启动后串口出现
   `[edge] PC->ESP host-switch intents listening on UDP 37653 (HMAC-SHA256)`。
@@ -180,4 +200,31 @@ PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP �
   `[edge] no online host before of [1]; staying on [1]`。
   托盘「贴边切换」取消勾选后，同一手势不再产生 `host-switch` 日志、ESP 活动主机不变；
   重新勾选后立即恢复（`accepted` 计数递增）。
+
+- **分区切换真机闭环（2026-12-25，当前 0.10.0 固件 / 目标端 0.6.0）**：主机 `[1]`（目标端）
+  与 `[3]`（在线邻居）按 `index` 升序分成 2 个竖区，分界在归一化 pos 128（约 x=1440）。
+  通过 GATT 发一个字符后把光标停在 x=1445（右侧分区，距分界 1 单位）约 0.5 s，ESP 切到 `[3]`：
+
+  ```text
+  [status] active host [3] 192.168.2.204:37651 name=EDGE-ZONE paired=yes
+  [status] pc->esp switch intents: accepted=1 (zone=1, samples=8) rejected=0 (udp 37653)
+  ```
+
+  重复一次并抓串口日志：
+
+  ```text
+  [zone] PC target 192.168.2.204 parked at seam 2/2 -> active host [3] EDGE-ZONE at uptime=175113 ms
+  ```
+
+  反向：活动 `[3]` 时由 `[3]` 的 PSK 以 10 Hz 发送 pos=127（左侧分区，距分界 1 单位），
+  ESP 验签后切回 `[1]`（串口行被状态输出打断，未完整捕获）：
+
+  ```text
+  [zone] PC target 192.168.2.204 parked at seam 1/2 -> active host ...
+  [status] active host [1] 192.168.2.204:37650 name=LIPO-DEV-MAC paired=yes
+  [status] pc->esp switch intents: accepted=4 (zone=4, samples=25) rejected=0 (udp 37653)
+  ```
+
+  说明：目标端只在光标停下（≥150 ms）且最近 3 s 有 ESP 输入时发 10 Hz 采样；快速划过
+  中线/分界不触发；离线主机不占分区；切换后 600 ms 冷却；采样在其他位置静默忽略。
 

@@ -11,6 +11,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Cursor-zone host switching (target 0.6.0, firmware 0.10.0).** While the cursor is parked
+  and ESP input is recent, the Windows target sends 44-byte HMAC'd v2 cursor-position samples
+  (UDP 37653) at 10 Hz. The ESP divides the virtual desktop into one equal vertical zone per
+  online host (`index` order) and switches only when the cursor sits within ±2 normalized units
+  of an adjacent seam for 350 ms, with a 600 ms cooldown — a normal crossing never switches.
+  Offline hosts are skipped, N<2 disables zones, the tray toggle covers both edge and zone
+  switching, and the sender is identified by source IP + PSK (two slots may share one IP).
+  Verified on hardware: park at x=1445 (2 hosts, seam 50%) → `[zone] ... seam 2/2` → host [3],
+  reverse sample `pos=127` → host [1]; `accepted=4 (zone=4, samples=25) rejected=0`.
 - **PC target 0.6.0 — runtime edge-switch toggle.** The Windows tray menu now has a
   「贴边切换：鼠标到屏幕边缘」 check item that enables/disables screen-edge switching
   immediately, without restarting the target. `--no-edge-switch` sets the initial state to

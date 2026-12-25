@@ -13,13 +13,32 @@
 //!  - the latch disarms after one trigger and re-arms only after the cursor
 //!    moves 24 px inward;
 //!  - `TargetShared::request_host_switch` applies an 800 ms cooldown.
+//!
+//! v2 zone samples: after the cursor has been stationary for
+//! [`ZONE_STABLE_MS`] the watcher reports its normalized X every
+//! [`ZONE_SAMPLE_MS`] while ESP input is still recent. The ESP maps that onto
+//! equal vertical zones (one per online host) and switches only when the cursor
+//! parks within a few units of an adjacent seam for its own dwell time, so a
+//! normal crossing never switches.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::target::TargetShared;
 
 /// Distance (px) the cursor must move inward before another edge trigger.
 pub const REARM_PX: i32 = 24;
+/// Stationary time before the watcher starts sending zone samples.
+pub const ZONE_STABLE_MS: u64 = 150;
+/// Zone sample period while the cursor stays parked.
+pub const ZONE_SAMPLE_MS: u64 = 100;
+
+/// Normalizes the cursor X over the virtual desktop to 0..=255 (v2 samples).
+pub fn cursor_pos(x: i32, left: i32, width: i32) -> u8 {
+    let width = width.max(1) as i64;
+    let rel = ((x - left) as i64).clamp(0, width - 1);
+    ((rel * 256) / width).clamp(0, 255) as u8
+}
 
 /// Pure edge latch so the trigger logic is unit-tested on every platform.
 #[derive(Debug, Clone)]
@@ -90,10 +109,31 @@ pub fn spawn(shared: Arc<TargetShared>) {
                 let mut latch = EdgeLatch::new(left, width);
                 let (l, r) = latch.bounds();
                 println!("[edge] screen-edge switching armed ({l}..={r} px, re-arm {REARM_PX} px)");
+                let mut last_x = i32::MIN;
+                let mut stable_since = Instant::now();
+                let mut last_sample = Instant::now() - Duration::from_millis(ZONE_SAMPLE_MS);
                 loop {
                     let mut pt = POINT { x: 0, y: 0 };
                     let ok = unsafe { GetCursorPos(&mut pt) };
                     if ok != 0 {
+                        let now = Instant::now();
+                        if (pt.x as i64 - last_x as i64).abs() > 1 {
+                            last_x = pt.x;
+                            stable_since = now;
+                        }
+                        // Zone samples: only a parked cursor, only while the
+                        // bridge is still delivering input, and only while the
+                        // toggle is on. The ESP does the seam/dwell checks.
+                        if shared.edge_switch_enabled()
+                            && shared.zone_input_recent()
+                            && now.duration_since(stable_since)
+                                >= Duration::from_millis(ZONE_STABLE_MS)
+                            && now.duration_since(last_sample)
+                                >= Duration::from_millis(ZONE_SAMPLE_MS)
+                        {
+                            shared.report_cursor_position(cursor_pos(pt.x, left, width));
+                            last_sample = now;
+                        }
                         if let Some(delta) = latch.update(pt.x) {
                             // Always feed the latch so toggling edge switching
                             // off/on cannot queue up a stale trigger; only the
@@ -108,7 +148,7 @@ pub fn spawn(shared: Arc<TargetShared>) {
                             }
                         }
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    std::thread::sleep(Duration::from_millis(40));
                 }
             })
             .ok();
@@ -161,5 +201,17 @@ mod tests {
         assert_eq!(latch.update(0), None, "re-arm inside");
         assert_eq!(latch.update(1919), Some(1), "right-most edge");
         assert_eq!(latch.update(0), None);
+    }
+
+    #[test]
+    fn normalized_cursor_position_splits_equal_zones() {
+        assert_eq!(cursor_pos(0, 0, 2880), 0);
+        assert_eq!(cursor_pos(1439, 0, 2880), 127);
+        assert_eq!(cursor_pos(1440, 0, 2880), 128);
+        assert_eq!(cursor_pos(2879, 0, 2880), 255);
+        assert_eq!(cursor_pos(3000, 0, 2880), 255, "clamped on the right");
+        assert_eq!(cursor_pos(-50, 0, 2880), 0, "clamped on the left");
+        assert_eq!(cursor_pos(-1920, -1920, 3840), 0, "virtual desktop offset");
+        assert_eq!(cursor_pos(1919, -1920, 3840), 255);
     }
 }

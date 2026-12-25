@@ -400,7 +400,7 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     let edge_on = state.shared.edge_switch_enabled();
-    let edge_item = wide("贴边切换：鼠标到屏幕边缘");
+    let edge_item = wide("贴边/分区切换：边缘或分界");
     AppendMenuW(
         menu,
         MF_STRING | if edge_on { MF_CHECKED } else { 0 },
