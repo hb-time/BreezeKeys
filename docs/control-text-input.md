@@ -181,40 +181,24 @@
 | P5 | 短文本真机 | **PASS**：farmer-3 的 control 0.3.0 发送 `Hello\nBreeze`，活动主机 `LIPO-DEV-MAC` 的 Notepad 内容逐字节一致（`Hello<CR><LF>Breeze`） |
 | P6 | 长文本/流控 | **PASS**：App 发送 203 字符（200×`A` + `END`，2 块：128 + 75），Notepad 长度 203、前 200 全为 `A`、结尾 `END`，无丢失/乱序 |
 | P7 | 中止 | **PASS**：128×`B` 注入中按「停止」，Notepad 停在 18 个 `B`，2 s 后仍为 18（无卡键、无继续输入） |
-| P8 | 无主机 | **BLOCKED（真实状态未形成）**：`host_disconnect` 后 ESP 立即自动重连活动主机，测试未能形成稳定的 no-host 窗口；代码路径在 `text_poll` 启动时检查 `active + connected` 并发 `text_status error/no_host` |
-| P9 | 切换/断链 | **BLOCKED（待补）**：第一轮脚本与上一段 `text_input` 重叠，得到 `text_busy`，未形成“注入中切主机/断链”的有效窗口；计划用停止目标或切到第二台在线主机的方式重测 |
+| P8 | 无主机 | **PASS**：停止活动主机的 target 后，`get_state` 为 `active_host=-1`；App/GATT 发 `text_input` 得到 `result ok` + `text_status error (no_host)`，Notepad 无任何字符 |
+| P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
 
 说明：
 
-- 2026-12-25 通过 COM3 烧入最新固件（`Wrote 1553344 bytes at 0x00020000`）；P4–P7 在
+- 2026-12-25 通过 COM3 烧入最新固件（`Wrote 1553344 bytes at 0x00020000`）；P4–P9 在
   farmer-3（Android 10 / EMUI，control 0.3.0）与活动主机 `LIPO-DEV-MAC`（192.168.2.204）
   上执行。文本读取用 Win32 `WM_GETTEXT`/`WM_SETTEXT`，避免测试脚本本地的
-  `SendKeys`/剪贴板污染注入状态。
-- P1/P2 在本机执行（WSL CMake 主机测试 + PlatformIO 构建）；P3 由 GitHub Actions 的
-  Android job 执行并成功；本机没有 JDK/Android SDK，所以未伪造本地 Gradle 结果。
+  `SendKeys`/剪贴板污染注入状态；target 放在后台 `-Wait` 作业中运行，防止测试脚本
+  退出时被进程树清理。
+- P1 在本机 WSL CMake 主机测试（**321 checks**）执行；P2 为 PlatformIO 构建；
+  P3 由 GitHub Actions 的 Android job 执行；本机没有 JDK/Android SDK，所以未伪造
+  本地 Gradle 结果。
 - 真机验收中发现并修复了一个 Windows 合成输入时序问题：8 ms 持键 + modifier/key
-  同一 `SendInput` 批次时，换行后的首个大写字母偶尔变小写。现在协议持键改为
-  **20 ms**，Windows 目标端把 modifier 按下与字母按下拆成两个 `SendInput` 调用，
-  重复 `AbC\nDeF` 测试 6/6 通过（8 ms 版本在同一测试下 4/6 失败）。
-- P8/P9 仍待补：ESP 会在活动主机断开后自动重连，需要停止目标进程或准备第二台在线
-  主机，才能形成稳定的“无主机/注入中切换”窗口；在此之前不宣称这两项通过。
-
-## 9. 已知限制（Windows 合成输入）
-
-在多行、连续大写字母的压力测试中（`AbC\nDeF\nGhi1\nJKL` 重复 8 次），Windows
-目标端仍有 **2/8** 次把换行后的首个大写 `G` 变成小写。ESP 串口确认发出的报告是
-`usage=0x0A, modifier=0x02`，目标端调试也确认 modifier 与字母分两次 `SendInput`
-发出；丢失发生在 Windows 对快速合成 Shift 的处理，不是协议/映射错误。
-
-已做的缓解：
-
-- 单键保持从 8 ms 提高到 **20 ms**；
-- 默认键间隔从 12 ms 提高到 **30 ms**（`default_interval_ms=30`，约 20 字符/秒）；
-- 换行/制表/退格后再额外保证 30 ms（`WH_TEXT_CONTROL_GAP_MS`）；
-- Windows 目标端把 modifier 按下与字母按下拆成独立的 `SendInput` 调用。
-
-结果：普通单行/双行文本（`Hello\nBreeze`）、203 字符分块和停止均逐字节正确；
-多行高密度大写仍有低概率 Shift 丢失。对要求逐字节一致的长文本，App 端可重发或
-用粘贴类输入替代；后续可考虑带外标记的 Unicode 注入（本轮尝试过，但在 Notepad
-压力测试中出现字符替换，未采用）。
+  同一 `SendInput` 批次时，换行后的首个大写字母偶尔变小写。最终协议持键
+  **20 ms**、默认间隔 **30 ms**、换行/制表/退格后再保证 30 ms，Windows 目标端把
+  modifier 按下与字母按下拆成独立 `SendInput`。单/双行文本（`Hello\nBreeze`）、
+  203 字符分块、停止均逐字节通过；高密度多行大写在 8 次压力测试中仍有 2 次丢失
+  合成 Shift（详见 §9）。
+- P8/P9 均已在真机上完成；P9 覆盖“注入中断链”，切换在线主机的路径仍待第二台主机。
