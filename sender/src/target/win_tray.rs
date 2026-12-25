@@ -14,8 +14,8 @@
 //!  * One UI thread owns all HWNDs, icons, fonts and menus. `refresh()` is
 //!    called from the async receiver and only posts `WM_APP_REFRESH`.
 //!  * Test hooks (also usable from scripts): post `WM_APP_OPEN_QR`,
-//!    `WM_APP_COPY_URI` or `WM_APP_QUIT` to a window of class
-//!    `WifiHidTargetWnd` (tray window title: `BreezeKeys Tray <name>`).
+//!    `WM_APP_COPY_URI`, `WM_APP_TOGGLE_EDGE` or `WM_APP_QUIT` to a window of
+//!    class `WifiHidTargetWnd` (tray window title: `BreezeKeys Tray <name>`).
 
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
@@ -49,10 +49,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowLongPtrW, IsWindowVisible, LoadCursorW, MessageBoxW, PostMessageW,
     PostQuitMessage, RegisterClassExW, SetForegroundWindow, SetProcessDPIAware, SetWindowLongPtrW,
     SetWindowTextW, ShowWindow, TrackPopupMenuEx, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    GWLP_USERDATA, HICON, HMENU, ICONINFO, IDC_ARROW, MB_ICONERROR, MB_OK, MF_GRAYED, MF_SEPARATOR,
-    MF_STRING, MSG, SM_CXSMICON, SW_HIDE, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NULL,
-    WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
+    GWLP_USERDATA, HICON, HMENU, ICONINFO, IDC_ARROW, MB_ICONERROR, MB_OK, MF_CHECKED, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_HIDE, SW_SHOWNORMAL, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_NULL, WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
 };
 
 use super::icon;
@@ -69,12 +69,15 @@ pub const WM_APP_OPEN_QR: u32 = WM_APP + 3;
 pub const WM_APP_COPY_URI: u32 = WM_APP + 4;
 /// Test/script hook: remove the tray icon, stop the UI loop and shut down the target.
 pub const WM_APP_QUIT: u32 = WM_APP + 5;
+/// Test/script hook: flips the runtime edge-switch flag like the tray tick.
+pub const WM_APP_TOGGLE_EDGE: u32 = WM_APP + 6;
 
 const IDM_SHOW_QR: usize = 1;
 const IDM_COPY_URI: usize = 2;
 const IDM_QUIT: usize = 3;
 const IDM_SWITCH_PREV: usize = 4;
 const IDM_SWITCH_NEXT: usize = 5;
+const IDM_TOGGLE_EDGE: usize = 6;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -370,6 +373,15 @@ unsafe fn open_qr_window(state: &mut WindowState) {
     UpdateWindow(state.qr_hwnd);
 }
 
+fn toggle_edge_switch(shared: &TargetShared) {
+    let on = !shared.edge_switch_enabled();
+    shared.set_edge_switch(on);
+    println!(
+        "[tray] screen-edge switching {}",
+        if on { "on" } else { "off" }
+    );
+}
+
 unsafe fn show_tray_menu(state: &mut WindowState) {
     let menu: HMENU = CreatePopupMenu();
     if menu.is_null() {
@@ -387,6 +399,14 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
     ));
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    let edge_on = state.shared.edge_switch_enabled();
+    let edge_item = wide("贴边切换：鼠标到屏幕边缘");
+    AppendMenuW(
+        menu,
+        MF_STRING | if edge_on { MF_CHECKED } else { 0 },
+        IDM_TOGGLE_EDGE,
+        edge_item.as_ptr(),
+    );
     let switch_flags = if status.connected() {
         MF_STRING
     } else {
@@ -420,6 +440,9 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
     DestroyMenu(menu);
 
     match cmd as usize {
+        IDM_TOGGLE_EDGE => {
+            toggle_edge_switch(&state.shared);
+        }
         IDM_SWITCH_PREV => {
             state.shared.request_host_switch(-1, true);
         }
@@ -647,6 +670,10 @@ unsafe extern "system" fn wnd_proc(
             }
             WM_APP_OPEN_QR => {
                 open_qr_window(state);
+                return 0;
+            }
+            WM_APP_TOGGLE_EDGE => {
+                toggle_edge_switch(&state.shared);
                 return 0;
             }
             WM_APP_COPY_URI => {

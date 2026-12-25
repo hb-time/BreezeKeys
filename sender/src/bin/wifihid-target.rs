@@ -655,10 +655,13 @@ fn run_app(opts: Options, activation: Activation) -> Result<()> {
     }
 
     if opts.no_edge_switch {
+        shared.set_edge_switch(false);
+        #[cfg(windows)]
+        println!("[edge] screen-edge switching disabled by --no-edge-switch (tray can re-enable)");
+        #[cfg(not(windows))]
         println!("[edge] screen-edge switching disabled by --no-edge-switch");
-    } else {
-        target::edge::spawn(Arc::clone(&shared));
     }
+    target::edge::spawn(Arc::clone(&shared));
 
     #[cfg(target_os = "linux")]
     if let Some(listener) = activation {

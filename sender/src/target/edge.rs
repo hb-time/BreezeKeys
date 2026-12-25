@@ -95,12 +95,17 @@ pub fn spawn(shared: Arc<TargetShared>) {
                     let ok = unsafe { GetCursorPos(&mut pt) };
                     if ok != 0 {
                         if let Some(delta) = latch.update(pt.x) {
-                            let sent = shared.request_host_switch(delta, false);
-                            println!(
-                                "[edge] cursor at screen edge -> switch {} ({})",
-                                if delta > 0 { "next" } else { "previous" },
-                                if sent { "intent sent" } else { "ignored" }
-                            );
+                            // Always feed the latch so toggling edge switching
+                            // off/on cannot queue up a stale trigger; only the
+                            // intent send is gated.
+                            if shared.edge_switch_enabled() {
+                                let sent = shared.request_host_switch(delta, false);
+                                println!(
+                                    "[edge] cursor at screen edge -> switch {} ({})",
+                                    if delta > 0 { "next" } else { "previous" },
+                                    if sent { "intent sent" } else { "ignored" }
+                                );
+                            }
                         }
                     }
                     std::thread::sleep(std::time::Duration::from_millis(40));

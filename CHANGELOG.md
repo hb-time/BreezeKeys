@@ -11,6 +11,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **PC target 0.6.0 — runtime edge-switch toggle.** The Windows tray menu now has a
+  「贴边切换：鼠标到屏幕边缘」 check item that enables/disables screen-edge switching
+  immediately, without restarting the target. `--no-edge-switch` sets the initial state to
+  off; the tray can still turn it back on. The cursor watcher keeps feeding its latch while
+  disabled, so re-enabling cannot fire a stale trigger. Script/test hook: post
+  `WM_APP_TOGGLE_EDGE` (`WM_APP+6`) to the `WifiHidTargetWnd` tray window.
 - **ESP32-C3 firmware 0.10.0 — production OTA.** A/B partition table
   (`ota_0`/`ota_1`, 1.75 MB each, otadata), bootloader rollback, HTTPS manifest
   download with CA-bundle TLS, detached Ed25519 signature verification, streamed

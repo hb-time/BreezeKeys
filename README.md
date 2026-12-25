@@ -243,9 +243,10 @@ cargo run -- --uri "wifihid://192.0.2.10:37650/?psk=<64hex>&bus=virtual&enc=1" c
 - Linux：左键显示二维码（终端 + `$XDG_RUNTIME_DIR/wifihid-pairing-qr-<pid>.svg` + `xdg-open`）；中键复制 URI；菜单退出。
 - 首次启动自动生成 `pc_target.psk`（32 字节）并持久化；删除该文件即轮换 PSK（已配对设备需重新配对）。
 - 再次启动不会起第二个服务，而是让已运行实例打开配对二维码。
-- **贴边切换主机（0.2.0 目标）**：Windows 目标端默认开启——把光标移到虚拟桌面左/右边缘，
+- **贴边切换主机（Windows 目标端 0.5.0+）**：默认开启——把光标移到虚拟桌面左/右边缘，
   PC 会向 ESP 发送一个 HMAC 签名的 UDP 切换意图（端口 37653），ESP 自动切到相邻在线主机，
-  不需要手机 App；托盘菜单也有「切换到上一台 / 下一台」。`--no-edge-switch` 可关闭。
+  不需要手机 App；托盘菜单的「贴边切换：鼠标到屏幕边缘」勾选项可随时开关，
+  另有「切换到上一台 / 下一台」。`--no-edge-switch` 只改变启动默认值。
   Linux 暂无全局光标检测，只提供托盘菜单项。细节与安全模型：
   [`docs/target-to-esp.md`](docs/target-to-esp.md)。
 
@@ -281,7 +282,7 @@ python tools/esp_reconnect_test.py --port COM3 --seconds 180 --log reconnect.log
 
 `BreezeKeys 控制终端` 通过 BLE 连接 `wifihid-ctrl-<MAC4>`，完成 2.4G Wi-Fi 配网、BLE 键盘连接、主机发现/扫码配对、`use <idx>` 即时切换与诊断。
 
-**横屏快速切换面板（0.2.0）**：首页「快速切换」旁的 **全屏面板** 或「主机 → 切换与管理」进入；强制横屏，提供「单屏滑动」与「左右布局」两种模式，点击卡片或「切换到这里」即调用 `use` 切换；布局持久化，并为后续「按布局 + 鼠标贴边切换」提供相邻主机模型。
+**横屏快速切换面板（0.2.0）**：首页「快速切换」旁的 **全屏面板** 或「主机 → 切换与管理」进入；强制横屏，提供「单屏滑动」与「左右布局」两种模式，点击卡片或「切换到这里」即调用 `use` 切换；布局持久化，相邻关系与 Windows 目标端的鼠标贴边切换一致（`index` 升序、跳过离线、到边界不循环）。
 细节：[`docs/control-quick-switch.md`](docs/control-quick-switch.md)。
 
 ## 配置

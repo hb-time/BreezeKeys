@@ -56,7 +56,7 @@
 - 面板不显示底部四个 Tab（`showChrome=false`），使用 `WindowInsets.safeDrawing`
   处理刘海/挖孔安全区。
 
-## 5. 为「鼠标贴边切换」预留的模型
+## 5. 与「鼠标贴边切换」共用的模型
 
 `model/QuickSwitch.kt`：
 
@@ -67,15 +67,12 @@ fun quickSwitchNeighbor(hosts, currentIndex, step): HostEntry?  // 左右相邻�
 fun quickSwitchSlotLabel(position): String                      // 01/02/…
 ```
 
-后续贴边功能只需要：
+贴边切换已经由 PC 目标端实现（`sender/src/target/edge.rs`：鼠标到达虚拟桌面左右边缘后，
+用主机 PSK 签名的 UDP 37653 意图通知 ESP，详见
+[`docs/target-to-esp.md`](target-to-esp.md)），不需要 App 参与，也不需要新的 GATT 命令。
+它与本面板共用同一份相邻关系：按 `index` 升序、跳过离线槽位、到边界不循环；因此
+面板底部的「上一台 / 下一台」和贴边手势不会维护第二套主机顺序。
 
-1. 在目标端（PC/手机桥接）把鼠标位置映射到“当前布局的屏幕边界”；
-2. 边界命中时调用 `quickSwitchNeighbor(hosts, activeIndex, ±1)`；
-3. 对返回的 host 执行同一个 `useHost(index)`。
-
-因此面板和贴边手势共用一份“相邻关系”定义，不需要再维护第二套主机顺序。
-面板底部的「上一台 / 下一台」就是直接调用这组函数（`step = ±1`）；贴边功能后续
-只需把“鼠标越过屏幕边界”映射到同样的 `step`。
 多显示器上下/异形布局可在后续把 `step` 扩展为方向枚举，并在 `QuickSwitch.kt` 内
 增加二维坐标；当前实现保持左右一维，避免提前引入未验证的布局协议。
 
@@ -99,12 +96,16 @@ cd android
 - 截图（演示模式，三台模拟主机）：
   [`assets/control-quick-switch-row.png`](assets/control-quick-switch-row.png)、
   [`assets/control-quick-switch-slide.png`](assets/control-quick-switch-slide.png)。
+- PC 目标端贴边切换（Windows，默认开启）在 2026-12-25 复测：右边缘触发后 ESP 活动主机
+  切到下一台在线主机（`accepted=2`），托盘「贴边切换」取消勾选后同一手势不再切换，
+  重新勾选恢复；细节见 [`docs/target-to-esp.md`](target-to-esp.md) §6。
 
 ### 已知限制
 
 - 主机表上限仍是 ESP 的 8 个槽位；
 - Android 16 大屏设备可能忽略应用的方向请求（面板仍可用，只是不强制横屏）；
-- 贴边切换尚未实现，本版本只提供布局/相邻关系模型和横屏面板。
+- 贴边切换只覆盖 Windows 目标端和**虚拟桌面最外侧**左右边缘；多显示器内部边界、上下方向
+  和 Linux 目标端仍走托盘菜单；切换要求最近 1.5 s 内有 ESP 输入，并有 800 ms 冷却。
 
 ## 7. 改动文件
 

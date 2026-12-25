@@ -18,7 +18,7 @@ pub mod win_tray;
 
 use std::net::UdpSocket;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -188,6 +188,9 @@ pub struct TargetShared {
     last_input_ms: AtomicU64,
     /// At most one target->ESP switch intent per 800 ms.
     switch_cooldown: Mutex<Option<Instant>>,
+    /// Screen-edge switching is on by default; `--no-edge-switch` starts it
+    /// off and the Windows tray menu toggles it at runtime.
+    edge_switch: AtomicBool,
 }
 
 impl TargetShared {
@@ -199,6 +202,7 @@ impl TargetShared {
             switch_epoch: Instant::now(),
             last_input_ms: AtomicU64::new(0),
             switch_cooldown: Mutex::new(None),
+            edge_switch: AtomicBool::new(true),
         })
     }
 
@@ -233,6 +237,15 @@ impl TargetShared {
         if let Some(ui) = ui {
             ui.refresh(&self.snapshot());
         }
+    }
+
+    /// Whether the cursor watcher may send switch intents. Defaults to true.
+    pub fn edge_switch_enabled(&self) -> bool {
+        self.edge_switch.load(Ordering::Relaxed)
+    }
+
+    pub fn set_edge_switch(&self, enabled: bool) {
+        self.edge_switch.store(enabled, Ordering::Relaxed);
     }
 
     /// Marks that the ESP's input just reached this target. Edge switching only

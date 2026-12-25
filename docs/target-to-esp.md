@@ -72,7 +72,12 @@ ESP 增加 `status` 计数：
 wifihid-target --no-edge-switch
 ```
 
-Windows 托盘菜单也提供「切换到上一台 / 下一台」，用于不移动光标的验证；
+Windows 托盘菜单提供「贴边切换：鼠标到屏幕边缘」勾选项，可运行时开启/关闭，不需要重启；
+`--no-edge-switch` 只改变启动时的默认值（托盘仍可再打开）。关闭期间光标监视器继续维护
+重新武装状态，只是不发送意图，因此重新开启不会补发旧触发。脚本/测试可向托盘窗口
+（class `WifiHidTargetWnd`）投递 `WM_APP_TOGGLE_EDGE`（`WM_APP+6`）。
+
+托盘菜单同时提供「切换到上一台 / 下一台」，用于不移动光标的验证；
 Linux 无通用全局光标 API，暂只提供托盘菜单项。
 
 ### 4.2 发送
@@ -156,4 +161,23 @@ PSK 生成 HMAC，通过临时 UDP socket 发到 `peer_ip:37653`。没有 ESP �
   说明：`rejected=3` = 错误 PSK 1 + 重放 1 + 300 ms 限速 1（限速分支不打印日志）。
   测试脚本只使用本机配对 PSK，日志未输出密钥；`[2]` 是同一 LAN 的另一台已配对 PC，
   仅用于提供“下一台在线主机”。
+
+- **当前固件复测（ESP32-C3 / COM3，2026-12-25）**：在中文文本固件（`firmware.bin`
+  1,554,080 B，0.10.0）与目标端 0.6.0 上重复贴边闭环。主机 `[1]` 为活动、`[3]` 为在线
+  邻居，ESP 收到一次 HID 输入后把光标移到虚拟桌面右边缘：
+
+  ```text
+  [pc] host-switch next -> 192.168.2.244:37653 (edge)
+  [edge] cursor at screen edge -> switch next (intent sent)
+  [status] active host [3] 192.168.2.204:37651 name=EDGE-MOCK paired=yes
+  [status] connected hosts: [1](encrypted) [3](plaintext)
+  [status] pc->esp switch intents: accepted=2 rejected=0 (udp 37653)
+  ```
+
+  没有 ESP 输入时移动光标，目标端按 1.5 s 门槛拒绝：
+  `[pc] host-switch ignored (no recent ESP input)`；左边缘 `delta=-1` 仍被固件验签接受，
+  但 `[1]` 之前没有在线主机，串口打印
+  `[edge] no online host before of [1]; staying on [1]`。
+  托盘「贴边切换」取消勾选后，同一手势不再产生 `host-switch` 日志、ESP 活动主机不变；
+  重新勾选后立即恢复（`accepted` 计数递增）。
 
