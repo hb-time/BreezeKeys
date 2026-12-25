@@ -203,7 +203,7 @@ code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输�
 | --- | --- | --- |
 | P1 | 协议/主机单测 | **PASS**：`wh_core_tests` **333 checks / 0 failures**（新增 57 项：映射、UTF-8/中文、长度、间隔、20 ms 时序、换行/制表/退格后的 30 ms 间隔、abort、128 字符边界） |
 | P2 | ESP 构建 | **PASS**：`pio run -e esp32c3` SUCCESS，`firmware.bin` 1,554,080 B，RAM 23.1%，Flash 84.7% |
-| P3 | App 单测/构建 | **PASS**：CI run `51726289406`（`5279395`）Android job success（31 个 JVM 测试 + `:control:testDebugUnitTest` + `:control:assembleRelease`）；control 0.3.0 |
+| P3 | App 单测/构建 | **PASS**：CI run `51736847950`（`a5969fa`）Android job success（33 个 JVM 测试 + `:control:testDebugUnitTest` + `:control:assembleRelease`）；control 0.4.0 |
 | P4 | 能力发现（新固件） | **PASS**：真机 0.10.0 + `text_input` 经 BLE GATT `get_state` 返回 `"text_input":{"supported":true,"max_chars":128,...}`，App 键盘页显示「远程文字输入」且可用 |
 | P5 | 短文本真机 | **PASS**：farmer-3 的 control 0.3.0 发送 `Hello\nBreeze`，活动主机 `LIPO-DEV-MAC` 的 Notepad 内容逐字节一致（`Hello<CR><LF>Breeze`） |
 | P6 | 长文本/流控 | **PASS**：App 发送 203 字符（200×`A` + `END`，2 块：128 + 75），Notepad 长度 203、前 200 全为 `A`、结尾 `END`，无丢失/乱序 |
@@ -211,7 +211,7 @@ code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输�
 | P8 | 无主机 | **PASS**：停止活动主机的 target 后，`get_state` 为 `active_host=-1`；App/GATT 发 `text_input` 得到 `result ok` + `text_status error (no_host)`，Notepad 无任何字符 |
 | P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
-| P11 | 中文/Unicode | **PASS（GATT 直发）**：`text_input` 发 `你好BreezeKeys中文测试`（16 个码位），Notepad 逐字得到相同内容，`text_status done sent=16`；App 侧需安装 control 0.4.0 后复测 |
+| P11 | 中文/Unicode | **PASS**：GATT 直发 `你好BreezeKeys中文测试`（16 个码位）Notepad 逐字一致，`text_status done sent=16`；App 侧 control 0.4.0 已在 farmer-3 安装，Sogou 输入“你好”后发送，Notepad 得到“你好” |
 
 说明：
 
