@@ -440,8 +440,9 @@ private fun RowLayout(
     var cardWidthPx by remember { mutableIntStateOf(0) }
     // 350 ms reorder hold: still deliberate, but short enough for scripted
     // long-press gestures (adb's draganddrop holds ~500 ms).
-    val reorderConfig = remember {
-        object : ViewConfiguration by LocalViewConfiguration.current {
+    val baseViewConfig = LocalViewConfiguration.current
+    val reorderConfig = remember(baseViewConfig) {
+        object : ViewConfiguration by baseViewConfig {
             override val longPressTimeoutMillis: Long = 350L
         }
     }
