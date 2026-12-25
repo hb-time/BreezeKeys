@@ -176,7 +176,7 @@
 | --- | --- | --- |
 | P1 | 协议/主机单测 | **PASS**：`wh_core_tests` **321 checks / 0 failures**（新增 45 项：映射、允许字符、长度、间隔、20 ms 时序、换行/制表/退格后的 30 ms 间隔、abort、128 字符边界） |
 | P2 | ESP 构建 | **PASS**：`pio run -e esp32c3` SUCCESS，`firmware.bin` 1,553,344 B，RAM 23.0%，Flash 84.6% |
-| P3 | App 单测/构建 | **PASS**：CI run `51665066571` Android job success（`:control:testDebugUnitTest` + `:control:assembleRelease`）；`control-release.apk` 4,274,528 B；control 0.3.0 |
+| P3 | App 单测/构建 | **PASS**：CI run `51726289406`（`5279395`）Android job success（31 个 JVM 测试 + `:control:testDebugUnitTest` + `:control:assembleRelease`）；control 0.3.0 |
 | P4 | 能力发现（新固件） | **PASS**：真机 0.10.0 + `text_input` 经 BLE GATT `get_state` 返回 `"text_input":{"supported":true,"max_chars":128,...}`，App 键盘页显示「远程文字输入」且可用 |
 | P5 | 短文本真机 | **PASS**：farmer-3 的 control 0.3.0 发送 `Hello\nBreeze`，活动主机 `LIPO-DEV-MAC` 的 Notepad 内容逐字节一致（`Hello<CR><LF>Breeze`） |
 | P6 | 长文本/流控 | **PASS**：App 发送 203 字符（200×`A` + `END`，2 块：128 + 75），Notepad 长度 203、前 200 全为 `A`、结尾 `END`，无丢失/乱序 |
