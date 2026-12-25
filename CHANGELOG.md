@@ -17,9 +17,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   RTT throttles and replay timestamps, and `active` follows its host, so reordering never
   changes the current injection target; the reply carries a fresh snapshot. Edge, zone and the
   quick-switch panel use the new `index` order; offline hosts keep their slot but are skipped.
-  Verified on hardware: swap 1↔2 moved the active online target to slot 2 and back with the
-  live session (and RTT) intact, the order survived `device_reboot`, and the App 0.5.0
-  「主机顺序」 list drove the same swap.
+  The panel's row layout also supports a 0.35 s long-press drag (swap with the target card),
+  using the same `host_swap` command. Verified on hardware: swap 1↔2 moved the active online
+  target to slot 2 and back with the live session (and RTT) intact, the order survived
+  `device_reboot`, and the App 0.5.0 order list and row drag drove the same swaps.
 - **Cursor-zone host switching (target 0.6.0, firmware 0.10.0).** While the cursor is parked
   and ESP input is recent, the Windows target sends 44-byte HMAC'd v2 cursor-position samples
   (UDP 37653) at 10 Hz. The ESP divides the virtual desktop into one equal vertical zone per
