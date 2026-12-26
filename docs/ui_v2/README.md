@@ -71,7 +71,11 @@ Windows DPI/托盘、Linux Symbolic、离线 OTA 与脱敏诊断。
 - 配对草稿保护：返回/下滑关闭已输入 URI/PSK 时先确认放弃：完成。
 - 离线 OTA：断链后显示「设备正在离线升级」并隐藏缓存进度：`OfflineOtaTest` 3/3。
 - Windows 配对窗按工作区 85% 高度限制、点击复制内联反馈：完成（Rect/剪贴板实测）。
-- 单测合计：44 项通过（BreezeColors 2、BreezeUiState 6、协议 27、OfflineOta 3、QuickSwitch 6）。
+- Windows 托盘：未监听/等待配对/已配对待连接/已连接四态图标与文案；托盘菜单同步状态；
+  QR 窗口 Esc 关闭、Tab 切换复制/关闭、空格/回车执行；`icon` 四态单测 + `win_tray` 键盘单测通过。
+- 上一台/下一台跳过离线：快速面板 `quickSwitchNeighbor` 跳过离线主机；固件 `edge_switch_host`
+  只切到 `connected` 主机，无在线邻居则停留；`QuickSwitchLayoutTest` 7/7。
+- 单测合计：45 项通过（BreezeColors 2、BreezeUiState 6、协议 27、OfflineOta 3、QuickSwitch 7）。
 
 证据、命令输出与未完成清单：`07-phase-b-evidence.md`。
 

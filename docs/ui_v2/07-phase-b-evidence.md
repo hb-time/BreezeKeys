@@ -13,6 +13,7 @@
 | 首页重构 | `DashboardScreen` 去掉 S1/S3 Hero；首次设置清单 / 日常控制（活动目标 + 快速切换 + 紧凑链路 + 详情入口）；BLE 断开显示「控制连接断开 · 最近状态」并禁用切换 | 源码 + 构建；真机截图 **BLOCKED**（见下） |
 | 主机图标 | `HostsScreen` 移除按主机名猜测 OS，统一 `Devices` 通用图标 | 源码 |
 | 主机详情 | 主机列表仅保留状态与动作；地址/总线/加密/RTT/配对/错误下沉到「详情」对话框（通用图标，不猜 OS） | 源码 + 构建 |
+| 主机发现与配对 | 主机 Tab：`host_scan` 去重列表 + 「扫描局域网」+「扫码 / 粘贴 URI · 手动 PSK」；`HostUri` 解析 host/port/psk/bus/enc/name | 源码 + `ControlProtocolTest` 27/27（含 HostUri） |
 | 深色主题迁移 | 新增 `BreezeColors`/`BreezeTheme.colors`；全部控制端页面（Dashboard/Hosts/Keyboard/Wifi/Scan/Settings/QuickSwitch/Firmware/Common）改用自适应 token；`WifiHidControlTheme` 跟随系统深浅色，`MainActivity` 取消强制浅色系统栏 | 源码 + `BreezeColorsTest` 2/2 |
 | 语音/文案安全 | 文字输入卡显示锁定目标「发送至 X（锁定）」；图标/进度由 `BrandOrange` 改 `ActionOrange/IndicatorOrange` | 源码 |
 | 输入页顺序 | 物理键盘状态/扫描移到页面首位，远程文字作为次级工具下沉；主机 RTT 徽章改为石墨字 + 柔橙底（白字橙底不再使用）；未连接时的机型配对步骤默认折叠，保留「查看配对步骤」 | 源码 |
@@ -23,6 +24,9 @@
 | 脱敏诊断复制 | 设置页「复制脱敏诊断」输出设备固件/分区/链路/主机数/OTA 状态等，不含 MAC / IP / PSK / 主机地址 | 源码 + 构建 |
 | 离线 OTA | `OtaInfo.offlineInProgress(connected)`：BLE 在下载/校验/重启/自检阶段断开时显示「设备正在离线升级」，隐藏缓存百分比与进度条（无假进度），重连后读取结果 | `OfflineOtaTest` 3/3 + 构建 |
 | Windows 配对窗 | 窗口限制在工作区 85% 高度并居中（150%/200% 与小屏不越界）；点击复制后 2 秒内联「已复制配对信息（含敏感密钥）」 | 源码 + 窗口 Rect 实测 |
+| Windows 托盘 4 态 | `TrayIconState` 四态徽标：未监听(灰) / 等待配对(橙) / 已配对待连接(琥珀) / 已连接(绿)；菜单标题与 tooltip 同步四态文案 | 源码 + `icon` 单测 + `cargo test` |
+| Windows QR 键盘 | QR 窗口取得焦点；Esc 关闭；Tab 在「复制 / 关闭」间切换；空格或回车执行当前动作；单击窗口仍复制并显示 2 秒反馈 | `win_tray` 单测 1/1 |
+| 上一台/下一台跳过离线 | 快速面板 `quickSwitchNeighbor` 只返回 `connected` 邻居；固件 `edge_switch_host` 只选 `g_conns[i].connected`，没有在线邻居时停留原主机 | `QuickSwitchLayoutTest` 7/7（新增离线跳过用例）+ 源码核对 |
 
 ## 2. 构建与测试（本机实际输出）
 
@@ -33,12 +37,13 @@ BreezeColorsTest:      tests=2  failures=0   (light/dark WCAG contrast)
 BreezeUiStateTest:     tests=6  failures=0
 ControlProtocolTest:   tests=27 failures=0
 OfflineOtaTest:        tests=3  failures=0   (no fake progress on BLE drop)
-QuickSwitchLayoutTest: tests=6  failures=0
+QuickSwitchLayoutTest: tests=7  failures=0
 control-release.apk: 4,340,068 bytes
 
 cargo test
-67 passed (lib) + 2 + 1 integration, 0 failed
-cargo build --release: Finished
+69 passed (lib) + 2 + 1 integration, 0 failed
+  (incl. icon 4-state badge + QR keyboard shortcut unit tests)
+cargo build --release: Finished (temp target dir; the live target exe is locked)
 
 python design/tools/check_tokens.py
 all design token checks passed
@@ -64,7 +69,8 @@ clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制�
 | 配对草稿保护 | 完成 | 返回/下滑关闭前确认是否放弃已输入的 URI/PSK；IME 已 `imePadding()` |
 | 离线 OTA 状态 | 完成 | 断链后只显示离线升级提示与最近阶段，不显示缓存百分比；`OfflineOtaTest` 3/3 |
 | 输入页机型引导折叠 | 完成 | 未连接时的配对步骤默认折叠，保留「查看配对步骤 / 收起步骤」 |
-| Linux 托盘 / Windows 多 DPI 截图 | **BLOCKED** | 需授权桌面/隔离环境；Windows 窗口 Rect 已实测，托盘与多 DPI 截图待验收 |
+| Windows 托盘键盘 / 多 DPI 实机 | **BLOCKED** | 四态图标与 QR 键盘逻辑已单测；真实按键事件、100/150/200% 截图需授权桌面会话；运行中的 target 进程锁定 release exe |
+| Linux 托盘 | **BLOCKED** | 需授权 Linux 桌面会话；Symbolic 图标与 StatusNotifierItem 只能在真实会话验收 |
 
 ## 5. 变更文件
 
@@ -77,13 +83,18 @@ android/control/src/main/java/com/codingme/wifihid/control/ui/screens/HostsScree
 android/control/src/main/java/com/codingme/wifihid/control/ui/screens/KeyboardScreen.kt
 android/control/src/main/java/com/codingme/wifihid/control/model/BreezeUiState.kt
 android/control/src/main/java/com/codingme/wifihid/control/model/DeviceState.kt
+android/control/src/main/java/com/codingme/wifihid/control/model/QuickSwitch.kt
 android/control/src/main/java/com/codingme/wifihid/control/vm/ControlViewModel.kt
 android/control/src/test/java/com/codingme/wifihid/control/BreezeUiStateTest.kt
 android/control/src/test/java/com/codingme/wifihid/control/BreezeColorsTest.kt
 android/control/src/test/java/com/codingme/wifihid/control/OfflineOtaTest.kt
+android/control/src/test/java/com/codingme/wifihid/control/QuickSwitchLayoutTest.kt
 android/app/src/main/java/com/codingme/wifihid/ui/Theme.kt
 android/app/src/main/java/com/codingme/wifihid/ui/ControlScreen.kt
+sender/src/target/icon.rs
+sender/src/target/mod.rs
 sender/src/target/win_tray.rs
+esp/src/wh_esp_main.c
 design/tokens.json
 docs/ui_v2/**
 ```
@@ -91,5 +102,5 @@ docs/ui_v2/**
 ## 6. 下一步
 
 1. 恢复 Android ADB（用户操作）后：安装 `control-release.apk`，在 360×720dp/1.3x 下截图首页（日常/陈旧/首次设置），并截图深色主题、主机详情、离线 OTA 与配对草稿确认。
-2. 继续 P1：输入页机型引导折叠、Bridge 实机布局核对、Linux 托盘 / Windows 多 DPI 桌面验收。
+2. 继续 P1：Bridge 实机布局核对、Windows 托盘键盘/四态实机验收、Linux 托盘 / Windows 多 DPI 桌面验收。
 3. 所有真机/桌面验收未完成前保持 `BLOCKED`，不伪造结果。
