@@ -12,9 +12,10 @@ import androidx.compose.ui.graphics.Color
  * #FF8000, accent #FF9F2A, charcoal #1E1E24, warm surfaces).
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFFFF8000),
+    // v2 action color: white text on #B84B00 is 5.2:1, brand orange stays accent-only.
+    primary = Color(0xFFB84B00),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFF3E6),
+    primaryContainer = Color(0xFFFFF4EB),
     onPrimaryContainer = Color(0xFF1E1E24),
     secondary = Color(0xFFFF9F2A),
     onSecondary = Color(0xFF1E1E24),
@@ -37,10 +38,10 @@ private val LightColors = lightColorScheme(
     surfaceBright = Color(0xFFFFFFFF),
     outline = Color(0xFFE5E6EB),
     outlineVariant = Color(0xFFE5E6EB),
-    error = Color(0xFFEF4444),
+    error = Color(0xFFB91C1C),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEF2F2),
-    onErrorContainer = Color(0xFFEF4444),
+    onErrorContainer = Color(0xFFB91C1C),
 )
 
 private val DarkColors = darkColorScheme(
@@ -69,10 +70,10 @@ private val DarkColors = darkColorScheme(
     surfaceBright = Color(0xFF25252D),
     outline = Color(0xFF343642),
     outlineVariant = Color(0xFF343642),
-    error = Color(0xFFEF4444),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFF2E2E38),
-    onErrorContainer = Color(0xFFFF9F2A),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF1E1E24),
+    errorContainer = Color(0xFF450A0A),
+    onErrorContainer = Color(0xFFFCA5A5),
 )
 
 @Composable

@@ -73,6 +73,7 @@ fun ControlScreen(
     onStop: () -> Unit,
     onRefreshIp: () -> Unit,
     onSelfCheck: () -> Unit,
+    onOpenShizuku: () -> Unit,
 ) {
     val running = state.status.isRunning
     val host = wifiIp ?: "0.0.0.0"
@@ -101,29 +102,35 @@ fun ControlScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatusCard(
+            ServiceHeroCard(
                 state = state,
                 host = host,
                 wifiIp = wifiIp,
-                onRequestPermission = onRequestPermission,
                 onStart = onStart,
                 onStop = onStop,
                 onRefreshIp = onRefreshIp,
-                onSelfCheck = onSelfCheck,
             )
-            if (!running) {
-                ConfigCard(
-                    portInput = portInput,
-                    useUsbBus = useUsbBus,
-                    encrypt = encrypt,
-                    onPortChange = onPortChange,
-                    onUsbBusChange = onUsbBusChange,
-                    onEncryptChange = onEncryptChange,
+            if (!state.binderAlive || !state.permissionGranted || state.permissionPending) {
+                ShizukuRecoveryCard(
+                    state = state,
+                    onRequestPermission = onRequestPermission,
+                    onOpenShizuku = onOpenShizuku,
+                    onSelfCheck = onSelfCheck,
                 )
             }
             if (uri != null && pskHex != null) {
                 QrCard(uri = uri, pskHex = pskHex)
             }
+            ConfigCard(
+                portInput = portInput,
+                useUsbBus = useUsbBus,
+                encrypt = encrypt,
+                enabled = !running,
+                onPortChange = onPortChange,
+                onUsbBusChange = onUsbBusChange,
+                onEncryptChange = onEncryptChange,
+            )
+            DiagnosticsCard(state = state, onSelfCheck = onSelfCheck)
             if (running || state.status.totalConnections > 0) {
                 StatsCard(state.status)
             }
@@ -186,19 +193,200 @@ private fun RomGuideCard() {
 }
 
 @Composable
-private fun StatusCard(
+private fun ServiceHeroCard(
     state: BridgeUiState,
     host: String,
     wifiIp: String?,
-    onRequestPermission: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRefreshIp: () -> Unit,
+) {
+    val running = state.status.isRunning
+    val statusText = when {
+        state.busy -> "处理中"
+        running -> "运行中"
+        else -> "已停止"
+    }
+    val statusBg = when {
+        state.busy -> MaterialTheme.colorScheme.secondaryContainer
+        running -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val statusFg = when {
+        state.busy -> MaterialTheme.colorScheme.onSecondaryContainer
+        running -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val clientText = when {
+        !running -> "服务未启动"
+        state.status.clientConnected -> state.clientAddress.ifBlank { "已连接" }
+        else -> "等待客户端连接"
+    }
+
+    SectionCard(title = "接收服务") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusPill(statusText, statusBg, statusFg)
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (running) "$host:${state.status.port}" else "未监听",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        InfoRow(
+            "当前客户端",
+            clientText,
+            valueColor = if (state.status.clientConnected) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            mono = state.status.clientConnected,
+        )
+        if (!running && wifiIp == null && state.permissionGranted) {
+            InfoRow("本机 IP", "未找到 Wi-Fi IPv4 地址", valueColor = MaterialTheme.colorScheme.error)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (running) {
+                Button(
+                    onClick = onStop,
+                    enabled = !state.busy,
+                    modifier = Modifier.height(48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text(if (state.busy) "停止中…" else "停止服务")
+                }
+            } else {
+                Button(
+                    onClick = onStart,
+                    enabled = state.binderAlive && state.permissionGranted && !state.busy,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(if (state.busy) "启动中…" else "启动服务")
+                }
+            }
+            OutlinedButton(onClick = onRefreshIp, modifier = Modifier.height(48.dp)) {
+                Text("刷新 IP")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, background: Color, foreground: Color) {
+    Surface(color = background, contentColor = foreground, shape = RoundedCornerShape(50)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun ShizukuRecoveryCard(
+    state: BridgeUiState,
+    onRequestPermission: () -> Unit,
+    onOpenShizuku: () -> Unit,
+    onSelfCheck: () -> Unit,
+) {
+    var showSteps by remember { mutableStateOf(false) }
+    val hint = when {
+        !state.binderAlive -> "未检测到 Shizuku。请先安装并启动 Shizuku，再回到本页授权。"
+        state.permissionPending -> "已在 Shizuku 弹出授权请求，请点击「允许」。"
+        else -> "Shizuku 权限未授予，无法启动接收服务。"
+    }
+
+    SectionCard(title = "Shizuku 恢复") {
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!state.binderAlive) {
+                Button(onClick = onOpenShizuku, modifier = Modifier.height(48.dp)) {
+                    Text("打开 Shizuku")
+                }
+            } else if (!state.permissionGranted) {
+                Button(
+                    onClick = onRequestPermission,
+                    enabled = !state.permissionPending,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(if (state.permissionPending) "等待授权…" else "重新授权")
+                }
+            }
+            OutlinedButton(onClick = { showSteps = true }, modifier = Modifier.height(48.dp)) {
+                Text("排查步骤")
+            }
+            TextButton(onClick = onSelfCheck, enabled = state.permissionGranted) {
+                Text("环境自检")
+            }
+        }
+    }
+
+    if (showSteps) {
+        AlertDialog(
+            onDismissRequest = { showSteps = false },
+            confirmButton = {
+                TextButton(onClick = { showSteps = false }) { Text("知道了") }
+            },
+            title = { Text("Shizuku 排查步骤") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RecoveryStep("1", "安装 Shizuku（moe.shizuku.privileged.api），并从应用内启动服务。")
+                    RecoveryStep("2", "无线调试：开发者选项 → 无线调试 → 在 Shizuku 中按提示配对并启动；部分 ROM 需保持无线调试常开。")
+                    RecoveryStep("3", "Root：在 Shizuku 设置中允许 Root 启动；或通过 adb 启动 Shizuku 服务（见 docs/verify-phase3.md）。")
+                    RecoveryStep("4", "回到 BreezeKeys，点「重新授权」并在弹窗中允许；若仍失败，重启 Shizuku 后重试。")
+                    RecoveryStep("5", "环境自检失败（/dev/uhid 不可读写）时，打开「高级设置」启用 BUS_USB 回退，或检查 ROM 的 SELinux 限制。")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RecoveryStep(index: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            text = index,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(18.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsCard(
+    state: BridgeUiState,
     onSelfCheck: () -> Unit,
 ) {
     val running = state.status.isRunning
-    val ok = MaterialTheme.colorScheme.primary
-    val warn = MaterialTheme.colorScheme.error
     val selfCheckCode = state.selfCheckCode
     val selfCheckPassed = selfCheckCode == 0
     val selfCheckText = when {
@@ -206,7 +394,6 @@ private fun StatusCard(
         selfCheckPassed -> "通过：/dev/uhid 可读写"
         else -> "未通过（代码 $selfCheckCode）"
     }
-
     val shizukuText = when {
         !state.binderAlive -> "未运行"
         state.shizukuVersion >= 0 -> "已连接 · 服务版本 ${state.shizukuVersion}"
@@ -218,17 +405,6 @@ private fun StatusCard(
         state.permissionPending -> "等待弹窗确认…"
         else -> "未授权"
     }
-    val bridgeText = when {
-        state.busy -> "处理中…"
-        running -> "运行中"
-        else -> "已停止"
-    }
-    val listenText = if (running) "$host:${state.status.port}" else "—"
-    val clientText = when {
-        !running -> "—"
-        state.status.clientConnected -> "已连接 ${state.clientAddress}"
-        else -> "等待客户端连接"
-    }
     val deviceText = when {
         !running -> "—"
         else -> buildString {
@@ -239,34 +415,50 @@ private fun StatusCard(
         }
     }
 
-    SectionCard(title = "服务状态") {
-        InfoRow("Shizuku", shizukuText, valueColor = if (state.binderAlive) ok else warn)
-        InfoRow("权限", permText, valueColor = if (state.permissionGranted) ok else MaterialTheme.colorScheme.onSurface)
-        InfoRow("桥接服务", bridgeText, valueColor = if (running) ok else MaterialTheme.colorScheme.onSurface)
-        InfoRow("监听地址", listenText, mono = running)
-        InfoRow("客户端", clientText)
+    CollapsibleSectionCard(
+        title = "诊断",
+        summary = "Shizuku $shizukuText · 自检 $selfCheckText",
+    ) {
+        InfoRow(
+            "Shizuku",
+            shizukuText,
+            valueColor = if (state.binderAlive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+        )
+        InfoRow(
+            "权限",
+            permText,
+            valueColor = if (state.permissionGranted) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                Color.Unspecified
+            },
+        )
         InfoRow("虚拟设备", deviceText)
         InfoRow(
             "环境自检",
             selfCheckText,
             valueColor = when {
-                selfCheckCode == null -> MaterialTheme.colorScheme.onSurface
-                selfCheckPassed -> ok
-                else -> warn
+                selfCheckCode == null -> Color.Unspecified
+                selfCheckPassed -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.error
             },
         )
         if (selfCheckCode != null) {
             Text(
                 text = state.selfCheckMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (selfCheckPassed) MaterialTheme.colorScheme.onSurfaceVariant else warn,
+                color = if (selfCheckPassed) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
                 modifier = Modifier.padding(start = 88.dp, bottom = 4.dp),
             )
         }
-        if (!running && wifiIp == null && state.permissionGranted) {
-            InfoRow("本机 IP", "未找到 Wi-Fi IPv4 地址，请连接 Wi-Fi", valueColor = warn)
-        }
-
         if (state.lastMessage.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Surface(
@@ -281,51 +473,13 @@ private fun StatusCard(
                 )
             }
         }
-
-        Spacer(Modifier.height(12.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onSelfCheck,
+            enabled = state.permissionGranted,
+            modifier = Modifier.height(48.dp),
         ) {
-            if (state.binderAlive && !state.permissionGranted) {
-                Button(onClick = onRequestPermission, enabled = !state.permissionPending) {
-                    Text(if (state.permissionPending) "等待授权…" else "授权 Shizuku")
-                }
-            }
-            if (running) {
-                Button(
-                    onClick = onStop,
-                    enabled = !state.busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text(if (state.busy) "停止中…" else "停止服务")
-                }
-            } else {
-                Button(
-                    onClick = onStart,
-                    enabled = state.binderAlive && state.permissionGranted && !state.busy,
-                ) {
-                    Text(if (state.busy) "启动中…" else "启动服务")
-                }
-            }
-            TextButton(onClick = onRefreshIp) { Text("刷新 IP") }
-            TextButton(onClick = onSelfCheck) { Text("环境自检") }
-        }
-
-        if (!state.binderAlive) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "未检测到 Shizuku 服务：请先安装 Shizuku 并启动它（无线调试 / adb 启动方式见 docs/verify-phase3.md）。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else if (!state.permissionGranted && !state.permissionPending) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "需要先授予 Shizuku 权限：点击“授权 Shizuku”并在弹窗中允许。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("运行环境自检")
         }
     }
 }
@@ -335,13 +489,18 @@ private fun ConfigCard(
     portInput: String,
     useUsbBus: Boolean,
     encrypt: Boolean,
+    enabled: Boolean,
     onPortChange: (String) -> Unit,
     onUsbBusChange: (Boolean) -> Unit,
     onEncryptChange: (Boolean) -> Unit,
 ) {
     val portValid = portInput.toIntOrNull()?.let { it in 1024..65535 } == true
 
-    SectionCard(title = "启动设置") {
+    CollapsibleSectionCard(
+        title = "高级设置",
+        summary = "端口 $portInput · ${if (useUsbBus) "BUS_USB" else "BUS_VIRTUAL"} · " +
+            "加密${if (encrypt) "开" else "关"}" + if (enabled) "" else " · 运行中不可修改",
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -351,6 +510,7 @@ private fun ConfigCard(
                 onValueChange = onPortChange,
                 label = { Text("监听端口") },
                 singleLine = true,
+                enabled = enabled,
                 isError = !portValid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 supportingText = { if (!portValid) Text("范围 1024..65535") },
@@ -376,7 +536,7 @@ private fun ConfigCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = useUsbBus, onCheckedChange = onUsbBusChange)
+            Switch(checked = useUsbBus, onCheckedChange = if (enabled) onUsbBusChange else null, enabled = enabled)
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -389,7 +549,7 @@ private fun ConfigCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = encrypt, onCheckedChange = onEncryptChange)
+            Switch(checked = encrypt, onCheckedChange = if (enabled) onEncryptChange else null, enabled = enabled)
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -501,6 +661,44 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
             )
             Spacer(Modifier.height(10.dp))
             content()
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSectionCard(
+    title: String,
+    summary: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (expanded) "详情" else summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收起" else "展开")
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(10.dp))
+                content()
+            }
         }
     }
 }

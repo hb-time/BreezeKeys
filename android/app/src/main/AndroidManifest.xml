@@ -15,6 +15,11 @@
     <!-- Required by the Shizuku provider for the permission flow. -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
+    <!-- Android 11+ package visibility: lets the recovery card open the Shizuku app. -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application
         android:name=".WifiHidApp"
         android:allowBackup="false"

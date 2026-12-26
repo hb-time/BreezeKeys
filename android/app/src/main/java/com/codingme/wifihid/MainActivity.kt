@@ -76,6 +76,18 @@ class MainActivity : ComponentActivity() {
                     onRequestPermission = { controller.requestShizukuPermission() },
                     onRefreshIp = { wifiIp = LocalAddress.lanIpv4() },
                     onSelfCheck = { controller.runSelfCheck() },
+                    onOpenShizuku = {
+                        val launch = packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+                        if (launch != null) {
+                            startActivity(launch)
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "未安装 Shizuku，请先从 GitHub 安装 moe.shizuku.privileged.api",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
                     onStart = {
                         val port = portInput.toIntOrNull()
                         if (port == null || port !in 1024..65535) {
@@ -110,3 +122,5 @@ class MainActivity : ComponentActivity() {
         controller.setForeground(false)
     }
 }
+
+private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
