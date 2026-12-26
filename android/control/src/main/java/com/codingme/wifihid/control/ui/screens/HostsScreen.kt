@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +124,7 @@ fun HostsScreen(
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var pairTarget by remember { mutableStateOf<PairTarget?>(null) }
     var deleteTarget by remember { mutableStateOf<HostRow?>(null) }
+    var detailTarget by remember { mutableStateOf<HostRow?>(null) }
 
     // Follow explicit tab navigations (e.g. dashboard「切换主机」→ Manage, bottom tab → Discover).
     LaunchedEffect(initialTab) {
@@ -160,6 +163,7 @@ fun HostsScreen(
                     onConnect = onConnect,
                     onDisconnect = onDisconnect,
                     onUse = onUse,
+                    onDetails = { detailTarget = it },
                 )
             }
             HostTab.Manage -> {
@@ -174,6 +178,7 @@ fun HostsScreen(
                     onDelete = { row -> deleteTarget = row },
                     onRepair = { row -> pairTarget = PairTarget(row.name, row.host, row.port) },
                     onSwap = onSwap,
+                    onDetails = { detailTarget = it },
                 )
             }
         }
@@ -194,6 +199,10 @@ fun HostsScreen(
             },
             onDismiss = { deleteTarget = null },
         )
+    }
+
+    detailTarget?.let { row ->
+        HostDetailDialog(row = row, onClose = { detailTarget = null })
     }
 
     pairTarget?.let { target ->
@@ -261,6 +270,7 @@ private fun DiscoverTabContent(
     onConnect: (Int) -> Unit,
     onDisconnect: (Int) -> Unit,
     onUse: (Int) -> Unit,
+    onDetails: (HostRow) -> Unit,
 ) {
     val rows = state.hostRows
 
@@ -364,6 +374,7 @@ private fun DiscoverTabContent(
                             onDelete = {},
                             onRepair = { onOpenPair(PairTarget(row.name, row.host, row.port)) },
                             onPair = { onOpenPair(PairTarget(row.name, row.host, row.port)) },
+                            onDetails = { onDetails(row) },
                         )
                     }
                 }
@@ -405,6 +416,7 @@ private fun ManageTabContent(
     onDelete: (HostRow) -> Unit,
     onRepair: (HostRow) -> Unit,
     onSwap: (from: Int, to: Int) -> Unit,
+    onDetails: (HostRow) -> Unit,
 ) {
     val pairedRows = state.hostRows.filter { it.paired }
     val online = pairedRows.filter { it.connected }.sortedByDescending { it.active }
@@ -496,6 +508,7 @@ private fun ManageTabContent(
                         onDelete = { onDelete(row) },
                         onRepair = { onRepair(row) },
                         onPair = { onRepair(row) },
+                        onDetails = { onDetails(row) },
                     )
                 }
             }
@@ -517,6 +530,7 @@ private fun ManageTabContent(
                         onDelete = { onDelete(row) },
                         onRepair = { onRepair(row) },
                         onPair = { onRepair(row) },
+                        onDetails = { onDetails(row) },
                     )
                 }
             }
@@ -621,6 +635,7 @@ private fun HostCard(
     onDelete: () -> Unit,
     onRepair: () -> Unit,
     onPair: () -> Unit,
+    onDetails: () -> Unit,
 ) {
     val active = row.active && row.connected
     val shape = RoundedCornerShape(20.dp)
@@ -663,31 +678,21 @@ private fun HostCard(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (active) PulseDot(color = HbColors.BrandOrange, size = 7.dp)
+                    Text(
+                        "详情",
+                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.IndicatorOrange, fontWeight = FontWeight.Bold),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDetails)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    row.endpoint,
-                    style = MonoSmallStyle.copy(color = HbColors.Graphite, fontSize = 11.sp),
-                    maxLines = 1,
-                )
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     PhasePill(row)
-                    if (row.paired) {
-                        PillBadge(
-                            text = if (row.enc) "ChaCha20" else "明文 v1",
-                            foreground = if (row.enc) HbColors.Success else HbColors.Graphite,
-                            background = if (row.enc) HbColors.SuccessBg else HbColors.Background,
-                            icon = Icons.Rounded.Lock,
-                            fontSize = 10,
-                        )
-                    }
-                    if (row.connected && row.rttMs != null) {
-                        PillBadge("${row.rttMs} ms", HbColors.Charcoal, HbColors.OrangeWash, fontSize = 10)
-                    }
                 }
             }
         }
@@ -1232,6 +1237,57 @@ private fun PairErrorStrip(error: String?) {
         Text(
             error,
             style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontWeight = FontWeight.Medium, fontSize = 11.sp),
+        )
+    }
+}
+
+/** Read-only diagnostics; low-frequency fields live here instead of the list. */
+@Composable
+private fun HostDetailDialog(row: HostRow, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            Text(
+                "主机详情",
+                style = MaterialTheme.typography.titleMedium,
+                color = HbColors.Charcoal,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                DetailLine("槽位", row.index?.toString() ?: "未分配")
+                DetailLine("名称", row.name)
+                DetailLine("状态", row.phase.label)
+                DetailLine("地址", row.endpoint, mono = true)
+                DetailLine("总线", if (row.bus == "usb") "USB" else "Virtual")
+                DetailLine("加密", if (row.enc) "ChaCha20-Poly1305" else "明文 v1")
+                DetailLine("RTT", row.rttMs?.let { "$it ms" } ?: "—")
+                DetailLine("配对", if (row.paired) "已配对" else "未配对")
+                if (row.error != null) DetailLine("错误", row.error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun DetailLine(label: String, value: String, mono: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+            modifier = Modifier.width(72.dp),
+        )
+        Text(
+            value,
+            style = if (mono) {
+                MonoSmallStyle.copy(fontSize = 12.sp, color = HbColors.Charcoal)
+            } else {
+                MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal)
+            },
+            modifier = Modifier.weight(1f),
         )
     }
 }

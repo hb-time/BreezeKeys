@@ -12,6 +12,7 @@
 | 统一状态模型 | `model/BreezeUiState.kt`：ControlLink / Network / Input / Target / Active / Availability + `DataFreshness.Stale` + `toBreezeUiState()` + `validateSimulatorState()` | `BreezeUiStateTest` 6/6 |
 | 首页重构 | `DashboardScreen` 去掉 S1/S3 Hero；首次设置清单 / 日常控制（活动目标 + 快速切换 + 紧凑链路 + 详情入口）；BLE 断开显示「控制连接断开 · 最近状态」并禁用切换 | 源码 + 构建；真机截图 **BLOCKED**（见下） |
 | 主机图标 | `HostsScreen` 移除按主机名猜测 OS，统一 `Devices` 通用图标 | 源码 |
+| 主机详情 | 主机列表仅保留状态与动作；地址/总线/加密/RTT/配对/错误下沉到「详情」对话框（通用图标，不猜 OS） | 源码 + 构建 |
 | 语音/文案安全 | 文字输入卡显示锁定目标「发送至 X（锁定）」；图标/进度由 `BrandOrange` 改 `ActionOrange/IndicatorOrange` | 源码 |
 | 输入页顺序 | 物理键盘状态/扫描移到页面首位，远程文字作为次级工具下沉；主机 RTT 徽章改为石墨字 + 柔橙底（白字橙底不再使用） | 源码 |
 | Bridge 凭据遮盖 | 配对卡默认显示 `PSK •••• … 后四位`，不再展示完整 URI/PSK；复制按钮复制完整 URI 并 Toast「含敏感密钥」 | 源码 + `:app:compileDebugKotlin` |
@@ -51,7 +52,7 @@ clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制�
 | Android 真机安装、360×720dp/1.3x 截图、首次设置/陈旧态实测 | **BLOCKED** | `adb` 设备 `farmer-3:5555` 已离线（TCP 5555 不通），需用户在手机重新开启无线调试/USB 调试 |
 | Wi-Fi 错误密码真机复测 | BLOCKED | 需同一手机与可控 AP；代码中失败分支已用 `StepState.Error`（无 spinner），`started=false` 后保留密码 |
 | 深色主题实机 | 未启用 | 控制端页面仍有 `HbColors.White` 等硬编码，待 Phase C 全页迁移后统一开启 |
-| 主机详情/低频信息下沉 | 未完成 | Phase C |
+| 主机详情/低频信息下沉 | 完成 | 列表只保留状态/动作；地址/总线/加密/RTT/配对/错误进入「详情」对话框 |
 | 输入页机型引导折叠、配对草稿保护 | 未完成 | Phase C |
 | Linux 托盘 / Windows 多 DPI 截图 / OTA 离线态 | BLOCKED/未完成 | 需授权桌面/隔离设备；Phase C |
 
