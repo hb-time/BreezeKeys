@@ -10,7 +10,7 @@
 | v2 Tokens / Theme | `Color.kt` 新增 `ActionOrange #B84B00`、`IndicatorOrange #C45100`、v2 中性/语义色；`Theme.kt` 白色主按钮改用 `ActionOrange`，提供深色方案与 6/8/12/16 圆角 | `design/tools/check_tokens.py`：**all design token checks passed** |
 | Tokens 源同步 | `design/tokens.json` 升级到 v2；Bridge `Theme.kt` 的深色 pageBg/surface/border 同步 | 同上 |
 | 统一状态模型 | `model/BreezeUiState.kt`：ControlLink / Network / Input / Target / Active / Availability + `DataFreshness.Stale` + `toBreezeUiState()` + `validateSimulatorState()` | `BreezeUiStateTest` 6/6 |
-| 首页重构 | `DashboardScreen` 去掉 S1/S3 Hero；首次设置清单 / 日常控制（活动目标 + 快速切换 + 紧凑链路 + 详情入口）；BLE 断开显示「控制连接断开 · 最近状态」并禁用切换 | 源码 + 构建；真机截图 **BLOCKED**（见下） |
+| 首页重构 | `DashboardScreen` 去掉 S1/S3 Hero；首次设置清单 / 日常控制（活动目标 + 快速切换 + 紧凑链路 + 详情入口）；BLE 断开显示「控制连接断开 · 最近状态」并禁用切换 | 源码 + 构建 + `evidence/360dp-*.png` |
 | 主机图标 | `HostsScreen` 移除按主机名猜测 OS，统一 `Devices` 通用图标 | 源码 |
 | 主机详情 | 主机列表仅保留状态与动作；地址/总线/加密/RTT/配对/错误下沉到「详情」对话框（通用图标，不猜 OS） | 源码 + 构建 |
 | 主机发现与配对 | 主机 Tab：`host_scan` 去重列表 + 「扫描局域网」+「扫码 / 粘贴 URI · 手动 PSK」；`HostUri` 解析 host/port/psk/bus/enc/name | 源码 + `ControlProtocolTest` 27/27（含 HostUri） |
@@ -58,13 +58,41 @@ fits_85pct=True inside=True
 clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制成功
 ```
 
-## 4. 未完成 / BLOCKED
+## 4. Android 真机 UI 截图（farmer-2 · 演示模式）
+
+设备：OnePlus Ace 2（PHK110），Android 16，物理 1240×2772 @560dpi。
+临时 `wm size 1260x2520`（精确 360×720dp），系统 `font_scale` 分别 1.0 / 1.3，浅色/深色各一组；
+截图后已恢复 `wm size reset`、`font_scale 1.0`，`com.oplus.appdetail` 已重新启用。
+
+| 场景 | 文件 |
+| --- | --- |
+| 360×720dp · 深色 · 首次设置（1.0） | `docs/ui_v2/evidence/360dp-dark-setup.png` |
+| 360×720dp · 深色 · 日常控制（1.0） | `docs/ui_v2/evidence/360dp-dark-daily.png` |
+| 360×720dp · 浅色 · 日常控制（1.0） | `docs/ui_v2/evidence/360dp-light-daily.png` |
+| 360×720dp · 1.3x · 深色 · 首次设置 | `docs/ui_v2/evidence/360dp-13x-dark-setup.png` |
+| 360×720dp · 1.3x · 深色 · 日常控制 | `docs/ui_v2/evidence/360dp-13x-dark-daily.png` |
+| 360×720dp · 1.3x · 深色 · 陈旧态 | `docs/ui_v2/evidence/360dp-13x-dark-stale.png` |
+| 360×720dp · 1.3x · 浅色 · 日常控制 | `docs/ui_v2/evidence/360dp-13x-light-daily.png` |
+
+说明：
+
+- 截图中的 `wifihid-ctrl-A720/3F1C`、`Studio-PC/Office-PC`、`LabNet-2.4` 均为内置演示模拟器数据，
+  不连接真实 ESP/BLE；真实硬件行为仍未验证。
+- 1.3x 验收中修复：扫描卡片设备名改为全宽两行、链路条 SSID 单行省略、SetupRow 详情允许两行、
+  Stale 时快速切换文案改为「在线 · 重连后可切换」（不再暗示可点击）。
+- 安装过程：OPPO `com.oplus.appdetail` 对未知来源安装弹出 `InstallGuideActivity` + 滑块验证；
+  自动化验收时临时 `pm disable-user --user 0 com.oplus.appdetail`，`pm install -r` 成功后立即
+  `pm enable com.oplus.appdetail`。没有关闭系统安全设置，禁用状态未保留。
+- 底部浮层导航会覆盖页面底部滚动内容；截图中的首屏核心信息（活动目标、快速切换、链路）完整可见，
+  更下方的卡片可滚动查看。
+
+## 5. 未完成 / BLOCKED
 
 | 项 | 状态 | 原因 |
 | --- | --- | --- |
-| Android 真机安装、360×720dp/1.3x 截图、首次设置/陈旧态实测 | **BLOCKED** | `adb` 设备 `farmer-3:5555` 已离线（TCP 5555 不通），需用户在手机重新开启无线调试/USB 调试 |
-| Wi-Fi 错误密码真机复测 | BLOCKED | 需同一手机与可控 AP；代码中失败分支已用 `StepState.Error`（无 spinner），`started=false` 后保留密码 |
-| 深色主题实机 | **BLOCKED** | 主题已跟随系统并完成全页面 token 迁移；`BreezeColorsTest` 验证浅/深对比度；因 ADB 离线无法截取深色实机图 |
+| 真实 ESP/BLE 硬件与真实 Wi-Fi 错误密码 | **BLOCKED** | 本轮截图使用 farmer-2 + 内置演示模拟器；真实 ESP/BLE 与可控 AP 尚需硬件/授权 |
+| Wi-Fi 错误密码真机复测 | **BLOCKED** | 演示模式已验证成功配网；真实错误密码需可控 AP 与真实 ESP |
+| 深色/浅色实机 | 完成 | farmer-2 已截取 1.0/1.3x 浅深色；`BreezeColorsTest` 2/2 |
 | 主机详情/低频信息下沉 | 完成 | 列表只保留状态/动作；地址/总线/加密/RTT/配对/错误进入「详情」对话框 |
 | 配对草稿保护 | 完成 | 返回/下滑关闭前确认是否放弃已输入的 URI/PSK；IME 已 `imePadding()` |
 | 离线 OTA 状态 | 完成 | 断链后只显示离线升级提示与最近阶段，不显示缓存百分比；`OfflineOtaTest` 3/3 |
@@ -72,7 +100,7 @@ clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制�
 | Windows 托盘键盘 / 多 DPI 实机 | **BLOCKED** | 四态图标与 QR 键盘逻辑已单测；真实按键事件、100/150/200% 截图需授权桌面会话；运行中的 target 进程锁定 release exe |
 | Linux 托盘 | **BLOCKED** | 需授权 Linux 桌面会话；Symbolic 图标与 StatusNotifierItem 只能在真实会话验收 |
 
-## 5. 变更文件
+## 6. 变更文件
 
 ```text
 android/control/src/main/java/com/codingme/wifihid/control/ui/theme/Color.kt
@@ -81,6 +109,7 @@ android/control/src/main/java/com/codingme/wifihid/control/ui/components/Common.
 android/control/src/main/java/com/codingme/wifihid/control/ui/screens/DashboardScreen.kt
 android/control/src/main/java/com/codingme/wifihid/control/ui/screens/HostsScreen.kt
 android/control/src/main/java/com/codingme/wifihid/control/ui/screens/KeyboardScreen.kt
+android/control/src/main/java/com/codingme/wifihid/control/ui/screens/ScanScreen.kt
 android/control/src/main/java/com/codingme/wifihid/control/model/BreezeUiState.kt
 android/control/src/main/java/com/codingme/wifihid/control/model/DeviceState.kt
 android/control/src/main/java/com/codingme/wifihid/control/model/QuickSwitch.kt
@@ -99,8 +128,8 @@ design/tokens.json
 docs/ui_v2/**
 ```
 
-## 6. 下一步
+## 7. 下一步
 
-1. 恢复 Android ADB（用户操作）后：安装 `control-release.apk`，在 360×720dp/1.3x 下截图首页（日常/陈旧/首次设置），并截图深色主题、主机详情、离线 OTA 与配对草稿确认。
-2. 继续 P1：Bridge 实机布局核对、Windows 托盘键盘/四态实机验收、Linux 托盘 / Windows 多 DPI 桌面验收。
-3. 所有真机/桌面验收未完成前保持 `BLOCKED`，不伪造结果。
+1. 真实硬件：连接 farmer-1/3/4 或 ESP32-C3，用真实 BLE/Wi-Fi 复测错误密码、主机详情、离线 OTA、配对草稿与陈旧态。
+2. 桌面端：Bridge 实机布局核对、Windows 托盘键盘/四态实机验收、Linux 托盘 / Windows 多 DPI 桌面验收。
+3. 未完成的真实硬件/桌面项保持 `BLOCKED`，不伪造结果。

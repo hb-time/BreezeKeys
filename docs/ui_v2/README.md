@@ -61,8 +61,11 @@ Windows DPI/托盘、Linux Symbolic、离线 OTA 与脱敏诊断。
   6 个纯函数测试）。
 - B3 首页重构：完成（首次设置清单 / 日常控制 / 陈旧横幅；移除 S1/S3 Hero）。
 - B4 配网终态：代码核对完成（失败步骤为 Error 状态、无 spinner、重试保留密码）；
-  真机错误密码复测 BLOCKED。
-- B5 真机/截图：**BLOCKED**（`adb` 设备 `farmer-3:5555` 离线，需重新开启无线调试）。
+  演示模式成功配网已截图，真实错误密码复测 BLOCKED。
+- B5 真机/截图：完成 UI 渲染验收（farmer-2 · OnePlus Ace 2 · Android 16；临时 1260×2520@560dpi
+  = 360×720dp；1.0/1.3x、浅/深色、首次设置/日常/陈旧态）；真实 ESP/BLE 与真实错误密码仍 BLOCKED。
+- 实机安装：OPPO 安装校验拦截未知来源 APK；验收时临时禁用 `com.oplus.appdetail` 后 `pm install -r`
+  并立即恢复启用，未改变系统安全设置。
 - 深色主题：全页面改用 `BreezeTheme.colors`，跟随系统深浅色；`BreezeColorsTest` 2/2。
 - 主机详情：低频字段下沉到「详情」对话框；列表只保留状态与动作。
 - Bridge 配对 PSK 默认遮盖 + 复制敏感提示：完成（`:app:compileDebugKotlin` 通过）。

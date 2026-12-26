@@ -38,7 +38,8 @@
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | Phase B 代码 | 已完成（本地） | P0 + 主机详情、深色迁移、Bridge 重排、配对草稿、离线 OTA；45 项单测通过 |
-| 真机 360dp/1.3x/深色截图 | BLOCKED | ADB 离线；需用户在 farmer-3 重新开启调试 |
+| 真机 360dp/1.3x/浅深色截图 | 完成（演示模式） | farmer-2（OnePlus Ace 2 / Android 16）截图；`360dp-*.png` 见 `07-phase-b-evidence.md` |
+| 真实 ESP/BLE 硬件与真实 Wi-Fi 错误密码 | BLOCKED | 截图使用内置演示模拟器；真实 ESP/BLE/可控 AP 仍需硬件与授权 |
 | Windows 100/150/200% DPI 实机 | BLOCKED | 需授权桌面会话（窗口 Rect 已单点实测） |
 | Windows 托盘真实按键事件 | BLOCKED | 四态图标/文案与 QR 键盘逻辑已单测；真实按键与截图待授权桌面会话 |
 | Linux 托盘真实运行 | BLOCKED | 需 Linux 桌面会话 |
@@ -48,9 +49,10 @@
 
 ## 发布判定
 
-- 当前：**NO-GO（代码与本地构建就绪，真机/桌面验收未完成）**。
+- 当前：**NO-GO（代码与本地构建就绪，真实硬件/桌面验收未完成）**。
 - 已满足：P0 状态模型/首页/配网终态完成；主机详情、深色迁移、Bridge 重排、配对草稿、离线 OTA 已接入；
   `:control:testDebugUnitTest` 45 项 0 失败，`:control:assembleRelease` 与 `:app:compileDebugKotlin` 通过；
+  farmer-2 已截取 360×720dp / 1.0 / 1.3x / 浅深色 / 首次设置 / 日常 / 陈旧态；
   对比度有 `BreezeColorsTest` 覆盖，触控主操作 ≥48dp。
-- 进入 GO 的最低条件：真机 360dp/1.3x/深色截图、Wi-Fi 失败复测、Linux/Windows 桌面验收完成；
+- 进入 GO 的最低条件：真实 ESP/BLE 与真实错误密码复测、Linux/Windows 桌面验收完成；
   未验证项保持 `BLOCKED`，不伪造任何通过项。
