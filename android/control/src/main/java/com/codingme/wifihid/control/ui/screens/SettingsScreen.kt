@@ -2,6 +2,7 @@ package com.codingme.wifihid.control.ui.screens
 
 import com.codingme.wifihid.control.ui.theme.BreezeTheme
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +100,8 @@ fun SettingsScreen(
 ) {
     var showRebootConfirm by remember { mutableStateOf(false) }
     var showFactoryConfirm by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -260,12 +266,21 @@ fun SettingsScreen(
                             )
                         }
                         if (h.active) {
-                            PillBadge("活动", BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface, fontSize = 10)
+                            PillBadge("活动", BreezeTheme.colors.onSurface, BreezeTheme.colors.activeSurface, fontSize = 10)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = "复制脱敏诊断",
+                onClick = {
+                    clipboard.setText(AnnotatedString(controlDiagnosticSnapshot(state)))
+                    Toast.makeText(context, "已复制脱敏诊断（不含 MAC / IP / PSK / 主机地址）", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                height = 48.dp,
+            )
         }
 
         // ---- Maintenance ----
@@ -530,4 +545,23 @@ private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
             maxLines = 1,
         )
     }
+}
+
+/** Redacted support blob: no MAC, IP, PSK or peer addresses. */
+private fun controlDiagnosticSnapshot(state: DeviceState): String = buildString {
+    appendLine("BreezeKeys control diagnostics")
+    appendLine("ble.link=${state.ble.label}")
+    appendLine("fw=${state.device.firmware}")
+    appendLine("partition=${state.device.partition ?: "unknown"}")
+    appendLine("wifi.connected=${state.wifi.connected}")
+    appendLine("wifi.rssi=${state.wifi.rssi ?: "n/a"}")
+    appendLine("keyboard.connected=${state.keyboard.connected}")
+    appendLine("hosts.total=${state.hosts.size}")
+    appendLine("hosts.online=${state.hosts.count { it.connected }}")
+    appendLine("ota.state=${state.device.ota.state.wire}")
+    appendLine("freeFlashKB=${state.device.freeFlashBytes?.let { it / 1024 } ?: "unknown"}")
+    appendLine("freeHeapKB=${state.device.freeHeapBytes?.let { it / 1024 } ?: "unknown"}")
+    appendLine("uptimeSec=${state.device.uptimeSec}")
+    appendLine("mac=redacted")
+    append("ip=redacted")
 }
