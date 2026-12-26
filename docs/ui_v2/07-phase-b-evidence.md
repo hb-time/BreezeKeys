@@ -24,10 +24,11 @@
 ```text
 gradlew :control:testDebugUnitTest :control:assembleRelease :app:compileDebugKotlin
 BUILD SUCCESSFUL
-BreezeUiStateTest:   tests=6 failures=0
-ControlProtocolTest: tests=27 failures=0
-QuickSwitchLayoutTest: tests=6 failures=0
-control-release.apk: 4,307,300 bytes
+BreezeColorsTest:      tests=2  failures=0   (light/dark WCAG contrast)
+BreezeUiStateTest:     tests=6  failures=0
+ControlProtocolTest:   tests=27 failures=0
+QuickSwitchLayoutTest: tests=6  failures=0
+control-release.apk: 4,340,068 bytes
 
 cargo test
 67 passed (lib) + 2 + 1 integration, 0 failed
