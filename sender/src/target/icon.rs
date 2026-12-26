@@ -26,7 +26,34 @@ pub const THEME_ICON_SIZES: &[u32] = &[16, 22, 24, 32, 48, 64, 128, 256];
 pub const CHARCOAL: [f32; 4] = [0x1E as f32, 0x1E as f32, 0x24 as f32, 1.0];
 pub const ORANGE: [f32; 4] = [0xFF as f32, 0x80 as f32, 0x00 as f32, 1.0];
 pub const GREEN: [f32; 4] = [0x10 as f32, 0xB9 as f32, 0x81 as f32, 1.0];
+pub const AMBER: [f32; 4] = [0xF5 as f32, 0x9E as f32, 0x0B as f32, 1.0];
+pub const MUTED: [f32; 4] = [0x94 as f32, 0xA3 as f32, 0xB8 as f32, 1.0];
 pub const WHITE: [f32; 4] = [255.0, 255.0, 255.0, 1.0];
+
+/// The four live tray states. Bytes are shown via the badge colour; the tooltip
+/// carries the matching wording.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrayIconState {
+    /// Listener not running yet (startup or fatal bind error).
+    NotListening,
+    /// Listening, no controller paired yet.
+    WaitingPair,
+    /// Pairing exists from this or a previous run, no live session.
+    PairedIdle,
+    /// At least one authenticated session is live.
+    Connected,
+}
+
+impl TrayIconState {
+    pub fn badge(self) -> [f32; 4] {
+        match self {
+            TrayIconState::NotListening => MUTED,
+            TrayIconState::WaitingPair => ORANGE,
+            TrayIconState::PairedIdle => AMBER,
+            TrayIconState::Connected => GREEN,
+        }
+    }
+}
 
 fn blend(dst: &mut [u8], size: u32, x: i32, y: i32, color: [f32; 4], coverage: f32) {
     if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 || coverage <= 0.0 {
@@ -106,8 +133,8 @@ fn circle(dst: &mut [u8], size: u32, cx: f32, cy: f32, radius: f32, color: [f32;
     }
 }
 
-/// Renders a `size`×`size` RGBA8 icon (top-down rows).
-pub fn render_rgba(size: u32, connected: bool) -> Vec<u8> {
+/// Renders a `size`×`size` RGBA8 icon (top-down rows) for one tray state.
+pub fn render_state_rgba(size: u32, state: TrayIconState) -> Vec<u8> {
     let s = size as f32;
     let mut out = vec![0u8; (size * size * 4) as usize];
 
@@ -168,15 +195,18 @@ pub fn render_rgba(size: u32, connected: bool) -> Vec<u8> {
     let cx = s * 0.765;
     let cy = s * 0.765;
     circle(&mut out, size, cx, cy, s * 0.235, WHITE);
-    circle(
-        &mut out,
-        size,
-        cx,
-        cy,
-        s * 0.175,
-        if connected { GREEN } else { ORANGE },
-    );
+    circle(&mut out, size, cx, cy, s * 0.175, state.badge());
     out
+}
+
+/// Backwards-compatible two-state wrapper used by the Linux theme icon dump.
+pub fn render_rgba(size: u32, connected: bool) -> Vec<u8> {
+    let state = if connected {
+        TrayIconState::Connected
+    } else {
+        TrayIconState::WaitingPair
+    };
+    render_state_rgba(size, state)
 }
 
 // ---------------------------------------------------------------------------
@@ -382,6 +412,33 @@ mod tests {
             dot_conn[0] < 40 && dot_conn[1] > 150 && dot_conn[2] > 100,
             "green dot {dot_conn:?}"
         );
+    }
+
+    #[test]
+    fn four_tray_states_have_distinct_badges() {
+        let size = 32;
+        let states = [
+            TrayIconState::NotListening,
+            TrayIconState::WaitingPair,
+            TrayIconState::PairedIdle,
+            TrayIconState::Connected,
+        ];
+        let mut badges = Vec::new();
+        for state in states {
+            let rgba = render_state_rgba(size, state);
+            let p = pixel(&rgba, size, 25, 25);
+            assert_eq!(p[3], 255, "{state:?} badge must be opaque: {p:?}");
+            badges.push((state, p[..3].to_vec()));
+        }
+        for i in 0..badges.len() {
+            for j in i + 1..badges.len() {
+                assert_ne!(
+                    badges[i].1, badges[j].1,
+                    "{:?} and {:?} must not share a badge colour",
+                    badges[i].0, badges[j].0
+                );
+            }
+        }
     }
 
     #[test]

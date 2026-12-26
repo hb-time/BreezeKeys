@@ -39,6 +39,7 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
@@ -52,11 +53,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenuEx, TranslateMessage, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HICON, HMENU,
     ICONINFO, IDC_ARROW, MB_ICONERROR, MB_OK, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
     SM_CXSMICON, SPI_GETWORKAREA, SW_HIDE, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NULL,
-    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
+    WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_NULL, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
 };
 
-use super::icon;
+use super::icon::{self, TrayIconState};
 use super::qr::{self, QrMatrix};
 use super::{TargetShared, TargetStatus, TargetUi};
 
@@ -79,6 +80,32 @@ const IDM_QUIT: usize = 3;
 const IDM_SWITCH_PREV: usize = 4;
 const IDM_SWITCH_NEXT: usize = 5;
 const IDM_TOGGLE_EDGE: usize = 6;
+
+// QR window keyboard support (no child controls; Tab switches the virtual focus).
+const VK_TAB_KEY: usize = 0x09;
+const VK_RETURN_KEY: usize = 0x0D;
+const VK_ESCAPE_KEY: usize = 0x1B;
+const VK_SPACE_KEY: usize = 0x20;
+const QR_FOCUS_COPY: u8 = 0;
+const QR_FOCUS_CLOSE: u8 = 1;
+
+#[derive(Debug, PartialEq, Eq)]
+enum QrKeyAction {
+    None,
+    Copy,
+    Close,
+    ToggleFocus,
+}
+
+fn qr_key_action(vk: usize, focus: u8) -> QrKeyAction {
+    match vk {
+        VK_ESCAPE_KEY => QrKeyAction::Close,
+        VK_TAB_KEY => QrKeyAction::ToggleFocus,
+        VK_RETURN_KEY | VK_SPACE_KEY if focus == QR_FOCUS_CLOSE => QrKeyAction::Close,
+        VK_RETURN_KEY | VK_SPACE_KEY => QrKeyAction::Copy,
+        _ => QrKeyAction::None,
+    }
+}
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -141,8 +168,10 @@ struct WindowState {
     tray_hwnd: HWND,
     qr_hwnd: HWND,
     icon_waiting: HICON,
+    icon_paired_idle: HICON,
+    icon_offline: HICON,
     icon_connected: HICON,
-    current_connected: bool,
+    current_state: TrayIconState,
     tray_added: bool,
     last_tip: String,
     last_uri: String,
@@ -150,6 +179,8 @@ struct WindowState {
     qr_generation: u32,
     /// Set for ~2s after the QR window copy action; drives the inline hint.
     qr_copied_at: Option<Instant>,
+    /// Keyboard focus in the QR window: 0 = copy action, 1 = close action.
+    qr_focus: u8,
 }
 
 /// Tray handle returned to the receiver; `refresh` is non-blocking.
@@ -188,8 +219,8 @@ pub fn spawn(shared: Arc<TargetShared>) -> Result<Arc<WinTrayUi>> {
     }
 }
 
-unsafe fn make_hicon(size: u32, connected: bool) -> HICON {
-    let rgba = icon::render_rgba(size, connected);
+unsafe fn make_hicon(size: u32, state: TrayIconState) -> HICON {
+    let rgba = icon::render_state_rgba(size, state);
     let bgra = icon::to_bgra(&rgba);
     let hdc = GetDC(null_mut());
     if hdc.is_null() {
@@ -252,14 +283,21 @@ unsafe fn fill_notify_data(
 
 unsafe fn update_tray(state: &mut WindowState) {
     let status = state.shared.snapshot();
-    let connected = status.connected();
-    if connected != state.current_connected {
-        state.current_connected = connected;
-    }
-    let icon = if connected {
-        state.icon_connected
+    let icon_state = if status.connected() {
+        TrayIconState::Connected
+    } else if !status.listening {
+        TrayIconState::NotListening
+    } else if status.paired {
+        TrayIconState::PairedIdle
     } else {
-        state.icon_waiting
+        TrayIconState::WaitingPair
+    };
+    state.current_state = icon_state;
+    let icon = match icon_state {
+        TrayIconState::Connected => state.icon_connected,
+        TrayIconState::PairedIdle => state.icon_paired_idle,
+        TrayIconState::WaitingPair => state.icon_waiting,
+        TrayIconState::NotListening => state.icon_offline,
     };
     let tip = status.tooltip();
     let tip_changed = tip != state.last_tip || status.uri != state.last_uri;
@@ -384,6 +422,7 @@ unsafe fn open_qr_window(state: &mut WindowState) {
         InvalidateRect(state.qr_hwnd, null(), 1);
     }
     state.qr_generation = state.qr_generation.wrapping_add(1);
+    state.qr_focus = QR_FOCUS_COPY;
     ShowWindow(state.qr_hwnd, SW_SHOWNORMAL);
     // If the process was started with STARTUPINFO.wShowWindow = SW_HIDE (e.g.
     // launched hidden by a script), Windows applies that value to the first
@@ -392,6 +431,7 @@ unsafe fn open_qr_window(state: &mut WindowState) {
         ShowWindow(state.qr_hwnd, SW_SHOWNORMAL);
     }
     SetForegroundWindow(state.qr_hwnd);
+    SetFocus(state.qr_hwnd);
     UpdateWindow(state.qr_hwnd);
 }
 
@@ -410,15 +450,16 @@ unsafe fn show_tray_menu(state: &mut WindowState) {
         return;
     }
     let status = state.shared.snapshot();
-    let header = wide(&format!(
-        "{} · {}",
-        status.name,
-        if status.connected() {
-            "已连接"
-        } else {
-            "等待配对"
-        }
-    ));
+    let state_text = if status.connected() {
+        "已连接"
+    } else if !status.listening {
+        "未监听"
+    } else if status.paired {
+        "已配对 · 等待连接"
+    } else {
+        "等待配对"
+    };
+    let header = wide(&format!("{} · {}", status.name, state_text));
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     let edge_on = state.shared.edge_switch_enabled();
@@ -657,10 +698,12 @@ unsafe fn paint_qr_window(state: &WindowState, hwnd: HWND) {
             right: w - px(s, 16.0),
             bottom: h - px(s, 12.0),
         };
-        let hint = wide(if copied {
-            "已复制配对信息（含敏感密钥）"
+        let hint = wide(&if copied {
+            "已复制配对信息（含敏感密钥）".to_string()
+        } else if state.qr_focus == QR_FOCUS_CLOSE {
+            "复制配对信息 · ▶ 关闭（空格/回车） · Tab 切换 · Esc 关闭".to_string()
         } else {
-            "点击本窗口复制配对 URI · 右键托盘图标可再次打开 · 关闭窗口后托盘继续运行"
+            "▶ 复制配对信息（空格/回车） · 关闭 · Tab 切换 · Esc 关闭".to_string()
         });
         DrawTextW(
             hdc,
@@ -734,12 +777,41 @@ unsafe extern "system" fn wnd_proc(
             }
             WM_LBUTTONDOWN => {
                 if is_qr {
+                    state.qr_focus = QR_FOCUS_COPY;
                     let uri = state.shared.snapshot().uri;
                     if copy_text_to_clipboard(hwnd, &uri) {
                         println!("[tray] pairing URI copied to clipboard");
                         state.qr_copied_at = Some(Instant::now());
                         SetTimer(hwnd, 1, 2000, None);
                         InvalidateRect(hwnd, null(), 0);
+                    }
+                    return 0;
+                }
+            }
+            WM_KEYDOWN => {
+                if is_qr {
+                    match qr_key_action(wparam as usize, state.qr_focus) {
+                        QrKeyAction::Close => {
+                            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                        }
+                        QrKeyAction::ToggleFocus => {
+                            state.qr_focus = if state.qr_focus == QR_FOCUS_COPY {
+                                QR_FOCUS_CLOSE
+                            } else {
+                                QR_FOCUS_COPY
+                            };
+                            InvalidateRect(hwnd, null(), 0);
+                        }
+                        QrKeyAction::Copy => {
+                            let uri = state.shared.snapshot().uri;
+                            if copy_text_to_clipboard(hwnd, &uri) {
+                                println!("[tray] pairing URI copied to clipboard (keyboard)");
+                                state.qr_copied_at = Some(Instant::now());
+                                SetTimer(hwnd, 1, 2000, None);
+                                InvalidateRect(hwnd, null(), 0);
+                            }
+                        }
+                        QrKeyAction::None => {}
                     }
                     return 0;
                 }
@@ -834,9 +906,15 @@ unsafe fn run_ui_thread(
     // Render the tray icon at the system small-icon size (16 px at 100%,
     // 32 px at 200% scaling) so it stays sharp in the notification area.
     let icon_px = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
-    let icon_waiting = make_hicon(icon_px, false);
-    let icon_connected = make_hicon(icon_px, true);
-    if icon_waiting.is_null() || icon_connected.is_null() {
+    let icon_waiting = make_hicon(icon_px, TrayIconState::WaitingPair);
+    let icon_paired_idle = make_hicon(icon_px, TrayIconState::PairedIdle);
+    let icon_offline = make_hicon(icon_px, TrayIconState::NotListening);
+    let icon_connected = make_hicon(icon_px, TrayIconState::Connected);
+    if icon_waiting.is_null()
+        || icon_paired_idle.is_null()
+        || icon_offline.is_null()
+        || icon_connected.is_null()
+    {
         let _ = ready.send(Err("CreateIconIndirect failed".into()));
         return;
     }
@@ -848,14 +926,17 @@ unsafe fn run_ui_thread(
         tray_hwnd,
         qr_hwnd: null_mut(),
         icon_waiting,
+        icon_paired_idle,
+        icon_offline,
         icon_connected,
-        current_connected: false,
+        current_state: TrayIconState::NotListening,
         tray_added: false,
         last_tip: String::new(),
         last_uri: String::new(),
         qr: None,
         qr_generation: 0,
         qr_copied_at: None,
+        qr_focus: 0,
     });
     let state_ptr: *mut WindowState = &mut *state;
     SetWindowLongPtrW(tray_hwnd, GWLP_USERDATA, state_ptr as isize);
@@ -876,11 +957,57 @@ unsafe fn run_ui_thread(
     }
 
     // Cleanup icons (window already destroyed in WM_DESTROY).
-    if !state.icon_waiting.is_null() {
-        DestroyIcon(state.icon_waiting);
-    }
-    if !state.icon_connected.is_null() {
-        DestroyIcon(state.icon_connected);
+    for icon in [
+        state.icon_waiting,
+        state.icon_paired_idle,
+        state.icon_offline,
+        state.icon_connected,
+    ] {
+        if !icon.is_null() {
+            DestroyIcon(icon);
+        }
     }
     handle.hwnd.store(0, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr_keyboard_shortcuts_are_explicit() {
+        assert_eq!(
+            qr_key_action(VK_ESCAPE_KEY, QR_FOCUS_COPY),
+            QrKeyAction::Close
+        );
+        assert_eq!(
+            qr_key_action(VK_ESCAPE_KEY, QR_FOCUS_CLOSE),
+            QrKeyAction::Close
+        );
+        assert_eq!(
+            qr_key_action(VK_TAB_KEY, QR_FOCUS_COPY),
+            QrKeyAction::ToggleFocus
+        );
+        assert_eq!(
+            qr_key_action(VK_TAB_KEY, QR_FOCUS_CLOSE),
+            QrKeyAction::ToggleFocus
+        );
+        assert_eq!(
+            qr_key_action(VK_RETURN_KEY, QR_FOCUS_COPY),
+            QrKeyAction::Copy
+        );
+        assert_eq!(
+            qr_key_action(VK_SPACE_KEY, QR_FOCUS_COPY),
+            QrKeyAction::Copy
+        );
+        assert_eq!(
+            qr_key_action(VK_RETURN_KEY, QR_FOCUS_CLOSE),
+            QrKeyAction::Close
+        );
+        assert_eq!(
+            qr_key_action(VK_SPACE_KEY, QR_FOCUS_CLOSE),
+            QrKeyAction::Close
+        );
+        assert_eq!(qr_key_action(0x41, QR_FOCUS_COPY), QrKeyAction::None);
+    }
 }

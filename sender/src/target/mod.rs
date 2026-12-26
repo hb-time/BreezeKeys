@@ -75,19 +75,17 @@ impl TargetStatus {
 
     /// Short single-line tray tooltip (Windows szTip is limited to 127 chars).
     pub fn tooltip(&self) -> String {
-        // Windows wording (verified tray text); Linux uses `linux_tooltip`.
-        self.tooltip_text(false)
+        self.tooltip_text()
     }
 
-    /// Linux tray tooltip. A paired, idle target says「已配对 · 等待连接」so it
-    /// does not read as "pairing was lost"; Windows keeps its existing wording
-    /// until it can be re-verified there.
+    /// Linux tray tooltip (same wording as Windows now that both distinguish
+    /// "paired / waiting for connection" from "never paired").
     #[cfg(target_os = "linux")]
     pub fn linux_tooltip(&self) -> String {
-        self.tooltip_text(true)
+        self.tooltip_text()
     }
 
-    fn tooltip_text(&self, linux_wording: bool) -> String {
+    fn tooltip_text(&self) -> String {
         let addr = match (&self.ip, self.listening) {
             (Some(ip), true) => format!("{ip}:{}", self.port),
             (Some(ip), false) => format!("{ip}:{} (启动中)", self.port),
@@ -119,14 +117,10 @@ impl TargetStatus {
                 126,
             )
         } else if self.listening {
-            let state = if linux_wording {
-                if self.paired {
-                    "已配对 · 等待连接（右键可查看二维码）"
-                } else {
-                    "等待连接 · 右键显示配对二维码"
-                }
+            let state = if self.paired {
+                "已配对 · 等待连接（右键显示二维码）"
             } else {
-                "等待配对（右键显示二维码）"
+                "等待连接 · 右键显示配对二维码"
             };
             truncate_chars(
                 &format!("BreezeKeys {} · 监听 {addr} · {state}", self.name),
@@ -581,11 +575,10 @@ mod tests {
     fn tooltip_reflects_listening_and_connected_states() {
         let mut st = status(false);
         st.sessions.clear();
-        assert!(st.tooltip().contains("等待配对"));
-        // Linux-only wording (the Windows tooltip text is intentionally kept).
-        #[cfg(target_os = "linux")]
-        assert!(st.linux_tooltip().contains("已配对 · 等待连接"));
+        assert!(st.tooltip().contains("已配对 · 等待连接"));
         assert!(st.tooltip().contains("192.168.2.204:37650"));
+        st.paired = false;
+        assert!(st.tooltip().contains("等待连接 · 右键显示配对二维码"));
 
         let st = status(false);
         assert!(st.tooltip().contains("已连接 192.168.2.244:50000"));
