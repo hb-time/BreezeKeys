@@ -1,5 +1,6 @@
 package com.codingme.wifihid.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -402,6 +403,7 @@ private fun ConfigCard(
 @Composable
 private fun QrCard(uri: String, pskHex: String) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val qr = remember(uri) { QrCode.encode(uri, 720) }
 
     SectionCard(title = "扫码连接（Host Sender）") {
@@ -422,35 +424,24 @@ private fun QrCard(uri: String, pskHex: String) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        SelectionContainer {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = uri,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                )
-                Text(
-                    text = "PSK: $pskHex",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                )
-            }
-        }
+        InfoRow("配对地址", uri.substringBefore("?"), mono = true)
+        InfoRow("PSK", "•••• •••• •••• ${pskHex.takeLast(4)}", mono = true)
+        Text(
+            "完整配对密钥默认隐藏；复制内容包含敏感密钥，请勿分享给他人。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(8.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(uri)) }) {
-                Text("复制连接 URI")
+            OutlinedButton(onClick = {
+                clipboard.setText(AnnotatedString(uri))
+                Toast.makeText(context, "已复制配对信息（含敏感密钥）", Toast.LENGTH_SHORT).show()
+            }) {
+                Text("复制配对信息")
             }
-            Text(
-                "URI 含明文 PSK，仅限可信局域网",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

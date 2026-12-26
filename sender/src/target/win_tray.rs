@@ -22,7 +22,7 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -46,13 +46,14 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
     DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, IsWindowVisible, LoadCursorW, MessageBoxW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SetForegroundWindow, SetProcessDPIAware, SetWindowLongPtrW,
-    SetWindowTextW, ShowWindow, TrackPopupMenuEx, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    GWLP_USERDATA, HICON, HMENU, ICONINFO, IDC_ARROW, MB_ICONERROR, MB_OK, MF_CHECKED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_HIDE, SW_SHOWNORMAL, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_NULL, WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
+    GetSystemMetrics, GetWindowLongPtrW, IsWindowVisible, KillTimer, LoadCursorW, MessageBoxW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SetForegroundWindow, SetProcessDPIAware,
+    SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+    TrackPopupMenuEx, TranslateMessage, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HICON, HMENU,
+    ICONINFO, IDC_ARROW, MB_ICONERROR, MB_OK, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+    SM_CXSMICON, SPI_GETWORKAREA, SW_HIDE, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
+    WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NULL,
+    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_SYSMENU,
 };
 
 use super::icon;
@@ -147,6 +148,8 @@ struct WindowState {
     last_uri: String,
     qr: Option<QrRender>,
     qr_generation: u32,
+    /// Set for ~2s after the QR window copy action; drives the inline hint.
+    qr_copied_at: Option<Instant>,
 }
 
 /// Tray handle returned to the receiver; `refresh` is non-blocking.
@@ -337,15 +340,34 @@ unsafe fn open_qr_window(state: &mut WindowState) {
     if state.qr_hwnd.is_null() {
         let hinstance = GetModuleHandleW(null());
         let class = wide(WINDOW_CLASS);
+        // Cap the QR window to the monitor work area (85% height) so 150%/
+        // 200% scaling and small 1366x768 screens never open an unreachable
+        // window; the painter rescales the QR to the client rect.
+        let mut work: RECT = zeroed();
+        let mut win_w = px(state.scale, 480.0);
+        let mut win_h = px(state.scale, 700.0);
+        let mut win_x = px(state.scale, 140.0);
+        let mut win_y = px(state.scale, 90.0);
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut c_void, 0) != 0
+        {
+            let work_w = work.right - work.left;
+            let work_h = work.bottom - work.top;
+            win_w = win_w.min((work_w - px(state.scale, 16.0)).max(px(state.scale, 320.0)));
+            win_h = win_h
+                .min(((work_h as f32) * 0.85) as i32)
+                .max(px(state.scale, 420.0));
+            win_x = work.left + (work_w - win_w).max(0) / 2;
+            win_y = work.top + (work_h - win_h).max(0) / 2;
+        }
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
             title.as_ptr(),
             WS_CAPTION | WS_SYSMENU,
-            px(state.scale, 140.0),
-            px(state.scale, 90.0),
-            px(state.scale, 480.0),
-            px(state.scale, 700.0),
+            win_x,
+            win_y,
+            win_w,
+            win_h,
             null_mut(),
             null_mut(),
             hinstance,
@@ -620,14 +642,26 @@ unsafe fn paint_qr_window(state: &WindowState, hwnd: HWND) {
             wide("Microsoft YaHei UI").as_ptr(),
         );
         let old_small = SelectObject(hdc, small_font as HGDIOBJ);
-        SetTextColor(hdc, rgb(0x5A, 0x5A, 0x66));
+        let copied = state
+            .qr_copied_at
+            .map(|t| t.elapsed() < Duration::from_millis(2000))
+            .unwrap_or(false);
+        if copied {
+            SetTextColor(hdc, rgb(0x16, 0x65, 0x34));
+        } else {
+            SetTextColor(hdc, rgb(0x52, 0x55, 0x60));
+        }
         let mut hint_rect = RECT {
             left: px(s, 16.0),
             top: h - px(s, 56.0),
             right: w - px(s, 16.0),
             bottom: h - px(s, 12.0),
         };
-        let hint = wide("点击本窗口复制配对 URI · 右键托盘图标可再次打开 · 关闭窗口后托盘继续运行");
+        let hint = wide(if copied {
+            "已复制配对信息（含敏感密钥）"
+        } else {
+            "点击本窗口复制配对 URI · 右键托盘图标可再次打开 · 关闭窗口后托盘继续运行"
+        });
         DrawTextW(
             hdc,
             hint.as_ptr(),
@@ -703,12 +737,24 @@ unsafe extern "system" fn wnd_proc(
                     let uri = state.shared.snapshot().uri;
                     if copy_text_to_clipboard(hwnd, &uri) {
                         println!("[tray] pairing URI copied to clipboard");
+                        state.qr_copied_at = Some(Instant::now());
+                        SetTimer(hwnd, 1, 2000, None);
+                        InvalidateRect(hwnd, null(), 0);
                     }
                     return 0;
                 }
             }
+            WM_TIMER => {
+                if is_qr && wparam == 1 {
+                    state.qr_copied_at = None;
+                    KillTimer(hwnd, 1);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return 0;
+            }
             WM_CLOSE => {
                 if is_qr {
+                    KillTimer(hwnd, 1);
                     ShowWindow(hwnd, SW_HIDE);
                     return 0;
                 }
@@ -809,6 +855,7 @@ unsafe fn run_ui_thread(
         last_uri: String::new(),
         qr: None,
         qr_generation: 0,
+        qr_copied_at: None,
     });
     let state_ptr: *mut WindowState = &mut *state;
     SetWindowLongPtrW(tray_hwnd, GWLP_USERDATA, state_ptr as isize);
