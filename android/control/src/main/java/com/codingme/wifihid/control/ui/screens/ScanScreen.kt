@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -401,27 +402,38 @@ private fun ScanResultCard(device: BleDevice, onConnect: () -> Unit) {
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
+                Text(
+                    device.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                    color = BreezeTheme.colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PillBadge("ESP32-C3", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, fontSize = 10)
                     Text(
-                        device.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = BreezeTheme.colors.onSurface,
+                        "ID ${device.shortId}",
+                        style = MonoSmallStyle.copy(color = BreezeTheme.colors.muted, fontSize = 10.sp),
                         maxLines = 1,
                     )
-                    PillBadge("ESP32-C3", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, fontSize = 10)
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "ID ${device.shortId} · ${device.address}",
+                    device.address,
                     style = MonoSmallStyle.copy(color = BreezeTheme.colors.muted, fontSize = 10.sp),
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SignalBars(rssi = device.rssi, height = 13.dp)
                     Text(
-                        "${device.rssi} dBm · 信号${signalWord(device.rssi)}",
+                        "${device.rssi} dBm · ${signalWord(device.rssi)}",
                         style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

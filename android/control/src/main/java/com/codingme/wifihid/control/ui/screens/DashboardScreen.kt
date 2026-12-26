@@ -274,7 +274,12 @@ private fun SetupRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = BreezeTheme.colors.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (action != null) {
             MiniButton(action, onClick = onAction, primary = true, height = 36.dp)
@@ -522,7 +527,8 @@ private fun QuickSwitchTile(
         Text(
             when {
                 active -> "当前接收输入"
-                host.connectionState == com.codingme.wifihid.control.model.TargetConnectionState.ONLINE -> "在线 · 点击切换"
+                host.connectionState == com.codingme.wifihid.control.model.TargetConnectionState.ONLINE ->
+                    if (enabled) "在线 · 点击切换" else "在线 · 重连后可切换"
                 host.pairingState == com.codingme.wifihid.control.model.PairingState.AUTH_FAILED -> "认证失败 · 重新配对"
                 else -> "离线 · 点击重连"
             },
@@ -598,9 +604,14 @@ private fun LinkCell(
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 10.sp))
-            Text(value, style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface, fontSize = 11.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
