@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.codingme.wifihid.BuildConfig
 import com.codingme.wifihid.model.BridgeStatus
 import com.codingme.wifihid.net.ConnectionUri
 import com.codingme.wifihid.shizuku.BridgeUiState
@@ -386,6 +387,8 @@ private fun DiagnosticsCard(
     state: BridgeUiState,
     onSelfCheck: () -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val running = state.status.isRunning
     val selfCheckCode = state.selfCheckCode
     val selfCheckPassed = selfCheckCode == 0
@@ -474,14 +477,48 @@ private fun DiagnosticsCard(
             }
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onSelfCheck,
-            enabled = state.permissionGranted,
-            modifier = Modifier.height(48.dp),
-        ) {
-            Text("运行环境自检")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(diagnosticSnapshot(state)))
+                    Toast.makeText(context, "已复制脱敏诊断（不含 PSK / 地址）", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text("复制脱敏诊断")
+            }
+            OutlinedButton(
+                onClick = onSelfCheck,
+                enabled = state.permissionGranted,
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text("环境自检")
+            }
         }
     }
+}
+
+/** A support blob with no PSK, client IP or local IP. */
+private fun diagnosticSnapshot(state: BridgeUiState): String = buildString {
+    appendLine("BreezeKeys bridge ${BuildConfig.VERSION_NAME}")
+    appendLine("shizuku.binder=${state.binderAlive}")
+    appendLine("shizuku.version=${state.shizukuVersion}")
+    appendLine(
+        "shizuku.permission=" + when {
+            !state.binderAlive -> "unavailable"
+            state.permissionGranted -> "granted"
+            state.permissionPending -> "pending"
+            else -> "denied"
+        },
+    )
+    appendLine("bridge.running=${state.status.isRunning}")
+    appendLine("bridge.port=${state.status.port}")
+    appendLine("bridge.bus=${if (state.status.bus == BridgeStatus.BUS_USB) "usb" else "virtual"}")
+    appendLine("client.connected=${state.status.clientConnected}")
+    appendLine("hid.keyboard=${state.status.keyboardEnabled}")
+    appendLine("hid.mouse=${state.status.mouseEnabled}")
+    appendLine("selfCheck=${state.selfCheckCode ?: "not_run"}")
+    append("note.omitted=${if (state.lastMessage.isBlank()) "none" else "present"}")
 }
 
 @Composable
