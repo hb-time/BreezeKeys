@@ -81,6 +81,20 @@ class QuickSwitchLayoutTest {
     }
 
     @Test
+    fun neighboursSkipOfflineHosts() {
+        val hosts = listOf(
+            host(0, active = true),
+            host(1, connected = false),
+            host(2),
+        )
+        assertEquals(host(2), quickSwitchNeighbor(hosts, 0, 1))
+        assertEquals(host(0, active = true), quickSwitchNeighbor(hosts, 2, -1))
+        // No online host further in that direction: stop instead of jumping offline.
+        assertNull(quickSwitchNeighbor(listOf(host(0, active = true), host(1, connected = false)), 0, 1))
+        assertNull(quickSwitchNeighbor(listOf(host(1, connected = false), host(2, active = true)), 2, -1))
+    }
+
+    @Test
     fun slotLabelsAreOneBasedTwoDigits() {
         assertEquals("01", quickSwitchSlotLabel(0))
         assertEquals("02", quickSwitchSlotLabel(1))

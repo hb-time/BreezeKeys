@@ -44,10 +44,10 @@ fun quickSwitchInitialPage(hosts: List<HostEntry>): Int {
 /**
  * Left/right neighbour of [currentIndex] in the visual layout.
  *
- * The current implementation is a straight table-order row. Edge snapping will
- * later ask for direction (left/right/up/down) and per-host positions; keeping
- * the neighbour calculation here means the panel and the future edge gesture
- * share one definition of "adjacent".
+ * Neighbours skip hosts without a live session: a "previous / next" step must
+ * never land on an offline machine (the user can still tap an offline card to
+ * trigger an explicit reconnect). The firmware applies the same rule to the
+ * PC-target switch intent, so the panel and the desktop tray agree.
  */
 fun quickSwitchNeighbor(
     hosts: List<HostEntry>,
@@ -57,8 +57,12 @@ fun quickSwitchNeighbor(
     if (hosts.isEmpty() || step == 0) return null
     val from = hosts.indexOfFirst { it.index == currentIndex }
     if (from < 0) return null
-    val to = (from + step).coerceIn(0, hosts.lastIndex)
-    return if (to == from) null else hosts[to]
+    var to = from + step
+    while (to in hosts.indices) {
+        if (hosts[to].connected) return hosts[to]
+        to += step
+    }
+    return null
 }
 
 /** Short "01"-style slot label for the landscape cards. */
