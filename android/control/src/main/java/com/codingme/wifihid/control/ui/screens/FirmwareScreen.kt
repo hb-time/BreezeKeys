@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.codingme.wifihid.control.model.DeviceState
 import com.codingme.wifihid.control.model.OtaOutcome
 import com.codingme.wifihid.control.model.OtaPhase
+import com.codingme.wifihid.control.model.offlineInProgress
 import com.codingme.wifihid.control.ui.components.ConfirmDialog
 import com.codingme.wifihid.control.ui.components.HbCard
 import com.codingme.wifihid.control.ui.components.InfoRow
@@ -64,6 +65,7 @@ fun FirmwareScreen(
 ) {
     val ota = state.device.ota
     val connected = state.connected
+    val offlineOta = ota.offlineInProgress(connected)
     var url by remember { mutableStateOf(manifestUrl) }
     var showConfirm by remember { mutableStateOf(false) }
 
@@ -94,6 +96,37 @@ fun FirmwareScreen(
             onBack = onBack,
         )
         Spacer(Modifier.height(10.dp))
+
+        if (offlineOta) {
+            HbCard(
+                modifier = Modifier.fillMaxWidth(),
+                background = BreezeTheme.colors.warningBg,
+                borderColor = BreezeTheme.colors.warningText.copy(alpha = 0.35f),
+            ) {
+                Text(
+                    "设备正在离线升级",
+                    fontFamily = NotoScFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = BreezeTheme.colors.warningText,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "控制连接已断开，升级与重启期间设备不会上报进度；重新连接后自动读取 ${ota.targetVersion ?: "新固件"} 的结果。" +
+                        "此处不显示假进度，请不要断电或手动重启 ESP。",
+                    fontFamily = NotoScFamily,
+                    fontSize = 13.sp,
+                    color = BreezeTheme.colors.warningText,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "最近已知阶段：${ota.state.label} · 目标 ${ota.targetVersion ?: "—"}",
+                    style = MonoSmallStyle.copy(fontSize = 11.sp, color = BreezeTheme.colors.warningText.copy(alpha = 0.85f)),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -193,7 +226,7 @@ fun FirmwareScreen(
             )
         }
 
-        if (ota.inProgress || ota.percent > 0) {
+        if (connected && (ota.inProgress || ota.percent > 0)) {
             Spacer(Modifier.height(16.dp))
             SectionLabel("升级状态")
             Spacer(Modifier.height(8.dp))

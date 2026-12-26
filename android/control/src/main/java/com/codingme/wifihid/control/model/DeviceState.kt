@@ -138,6 +138,22 @@ data class OtaInfo(
         }
 }
 
+/**
+ * True when the control link dropped after the device started the actual
+ * upgrade (download/verify/reboot). The last percent snapshot is stale, so the
+ * UI must show an offline-upgrade banner instead of a fake progress bar.
+ */
+fun OtaInfo.offlineInProgress(connected: Boolean): Boolean =
+    !connected && state in OFFLINE_OTA_STATES
+
+private val OFFLINE_OTA_STATES = setOf(
+    OtaPhase.Downloading,
+    OtaPhase.Verifying,
+    OtaPhase.Ready,
+    OtaPhase.Rebooting,
+    OtaPhase.SelfTest,
+)
+
 data class DeviceInfo(
     val name: String = "wifihid-ctrl",
     val firmware: String = "0.8.0-ctrl",

@@ -2,6 +2,7 @@ package com.codingme.wifihid.control.ui.screens
 
 import com.codingme.wifihid.control.ui.theme.BreezeTheme
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -848,6 +849,7 @@ private fun HostPairSheet(
 
     var mode by remember { mutableStateOf(PairMode.Uri) }
     var showQr by remember { mutableStateOf(false) }
+    var showDiscard by remember { mutableStateOf(false) }
     var uriText by remember { mutableStateOf("") }
 
     var host by remember { mutableStateOf(target.host) }
@@ -868,9 +870,27 @@ private fun HostPairSheet(
     val portValid = HostUri.isValidPort(portText)
     val manualValid = host.isNotBlank() && portValid && pskValid
     val busy = pairState.busy
+    val hasDraft = !busy && (
+        uriText.isNotBlank() ||
+            psk.isNotBlank() ||
+            (
+                mode == PairMode.Manual &&
+                    (
+                        host != target.host ||
+                            portText != target.port.toString() ||
+                            name != target.name.orEmpty()
+                        )
+                )
+        )
+
+    BackHandler(enabled = hasDraft) { showDiscard = true }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = {
+            if (!busy) {
+                if (hasDraft) showDiscard = true else onDismiss()
+            }
+        },
         sheetState = sheetState,
         containerColor = BreezeTheme.colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -1153,6 +1173,30 @@ private fun HostPairSheet(
                 }
             }
         }
+    }
+
+    if (showDiscard) {
+        AlertDialog(
+            onDismissRequest = { showDiscard = false },
+            title = { Text("放弃配对草稿？") },
+            text = {
+                Text(
+                    "已填写的配对 URI、PSK 或主机信息不会保存；关闭后需要重新扫码或粘贴。",
+                    style = MaterialTheme.typography.bodyMedium.copy(color = BreezeTheme.colors.onSurfaceVariant),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscard = false
+                    onDismiss()
+                }) {
+                    Text("放弃草稿", color = BreezeTheme.colors.errorText)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscard = false }) { Text("继续编辑") }
+            },
+        )
     }
 
     if (showQr) {
