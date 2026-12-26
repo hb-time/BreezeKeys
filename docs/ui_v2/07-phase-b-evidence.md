@@ -15,7 +15,7 @@
 | 主机详情 | 主机列表仅保留状态与动作；地址/总线/加密/RTT/配对/错误下沉到「详情」对话框（通用图标，不猜 OS） | 源码 + 构建 |
 | 深色主题迁移 | 新增 `BreezeColors`/`BreezeTheme.colors`；全部控制端页面（Dashboard/Hosts/Keyboard/Wifi/Scan/Settings/QuickSwitch/Firmware/Common）改用自适应 token；`WifiHidControlTheme` 跟随系统深浅色，`MainActivity` 取消强制浅色系统栏 | 源码 + `BreezeColorsTest` 2/2 |
 | 语音/文案安全 | 文字输入卡显示锁定目标「发送至 X（锁定）」；图标/进度由 `BrandOrange` 改 `ActionOrange/IndicatorOrange` | 源码 |
-| 输入页顺序 | 物理键盘状态/扫描移到页面首位，远程文字作为次级工具下沉；主机 RTT 徽章改为石墨字 + 柔橙底（白字橙底不再使用） | 源码 |
+| 输入页顺序 | 物理键盘状态/扫描移到页面首位，远程文字作为次级工具下沉；主机 RTT 徽章改为石墨字 + 柔橙底（白字橙底不再使用）；未连接时的机型配对步骤默认折叠，保留「查看配对步骤」 | 源码 |
 | Bridge 凭据遮盖 | 配对卡默认显示 `PSK •••• … 后四位`，不再展示完整 URI/PSK；复制按钮复制完整 URI 并 Toast「含敏感密钥」 | 源码 + `:app:compileDebugKotlin` |
 | Bridge 状态重排 | `接收服务` 主卡（运行状态 / 监听地址 / 当前客户端 / 48dp 启动停止）→ 条件出现 `Shizuku 恢复`（打开 Shizuku / 重新授权 / 排查步骤 / 环境自检）→ 配对二维码 → 可折叠 `高级设置` → 可折叠 `诊断`（复制脱敏诊断 / 环境自检）→ 统计 | 源码 + `:app:compileDebugKotlin` |
 | Bridge 对比度 | 浅色主行动改为 `#B84B00`：白字 5.19:1；停止键白字 `#B91C1C` 6.47:1；深色 `#FF9F2A`/石墨 8.09:1；危险底 `#FCA5A5`/`#450A0A` 8.51:1 | 源码计算 |
@@ -62,7 +62,7 @@ clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制�
 | 主机详情/低频信息下沉 | 完成 | 列表只保留状态/动作；地址/总线/加密/RTT/配对/错误进入「详情」对话框 |
 | 配对草稿保护 | 完成 | 返回/下滑关闭前确认是否放弃已输入的 URI/PSK；IME 已 `imePadding()` |
 | 离线 OTA 状态 | 完成 | 断链后只显示离线升级提示与最近阶段，不显示缓存百分比；`OfflineOtaTest` 3/3 |
-| 输入页机型引导折叠 | 未完成 | Phase C（不影响当前连接流程） |
+| 输入页机型引导折叠 | 完成 | 未连接时的配对步骤默认折叠，保留「查看配对步骤 / 收起步骤」 |
 | Linux 托盘 / Windows 多 DPI 截图 | **BLOCKED** | 需授权桌面/隔离环境；Windows 窗口 Rect 已实测，托盘与多 DPI 截图待验收 |
 
 ## 5. 变更文件

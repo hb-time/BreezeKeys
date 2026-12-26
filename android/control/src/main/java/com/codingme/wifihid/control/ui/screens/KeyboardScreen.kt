@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +89,7 @@ fun KeyboardScreen(
 ) {
     var showForgetConfirm by remember { mutableStateOf(false) }
     var showRepairConfirm by remember { mutableStateOf(false) }
+    var guideExpanded by remember { mutableStateOf(false) }
 
     val kbd = state.keyboard
     val connected = kbd.connected
@@ -153,9 +155,24 @@ fun KeyboardScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                GuideStep(number = "1", text = "打开 B.O.W 等 BLE 键盘电源，长按配对键，直到指示灯闪烁（进入广播）。")
-                Spacer(Modifier.height(8.dp))
-                GuideStep(number = "2", text = "点击下方「开始扫描」，在结果列表中选择要连接的键盘并点击「连接」。")
+                if (guideExpanded) {
+                    GuideStep(number = "1", text = "打开 B.O.W 等 BLE 键盘电源，长按配对键，直到指示灯闪烁（进入广播）。")
+                    Spacer(Modifier.height(8.dp))
+                    GuideStep(number = "2", text = "点击下方「开始扫描」，在结果列表中选择要连接的键盘并点击「连接」。")
+                    TextButton(
+                        onClick = { guideExpanded = false },
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text("收起步骤")
+                    }
+                } else {
+                    TextButton(
+                        onClick = { guideExpanded = true },
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text("查看配对步骤")
+                    }
+                }
             }
 
             Spacer(Modifier.height(14.dp))
