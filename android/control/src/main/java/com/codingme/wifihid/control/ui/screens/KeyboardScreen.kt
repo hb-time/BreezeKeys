@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,13 +116,13 @@ fun KeyboardScreen(
                 onRepair = { showRepairConfirm = true },
             )
             Spacer(Modifier.height(12.dp))
-            HbCard(modifier = Modifier.fillMaxWidth(), background = HbColors.WarningBg, borderColor = HbColors.Warning.copy(alpha = 0.25f), padding = PaddingValues(12.dp)) {
+            HbCard(modifier = Modifier.fillMaxWidth(), background = BreezeTheme.colors.warningBg, borderColor = BreezeTheme.colors.warningText.copy(alpha = 0.25f), padding = PaddingValues(12.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = HbColors.Warning, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = BreezeTheme.colors.warningText, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "B.O.W 每次重新进入 BLE 配对模式后地址都会变化。若键盘无法自动重连，请点击「重新配对」清空旧记录并重新扫描。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal, lineHeight = 18.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface, lineHeight = 18.sp),
                     )
                 }
             }
@@ -128,25 +130,25 @@ fun KeyboardScreen(
             // ---- Instruction card ----
             HbCard(
                 modifier = Modifier.fillMaxWidth(),
-                background = HbColors.OrangeWash,
-                borderColor = HbColors.BrandOrange.copy(alpha = 0.25f),
+                background = BreezeTheme.colors.activeSurface,
+                borderColor = BreezeTheme.colors.brand.copy(alpha = 0.25f),
                 padding = PaddingValues(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(
                         icon = Icons.Rounded.BluetoothSearching,
-                        tint = HbColors.White,
-                        background = HbColors.BrandOrange,
+                        tint = BreezeTheme.colors.surface,
+                        background = BreezeTheme.colors.brand,
                         size = 44.dp,
                         iconSize = 22.dp,
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("请先让键盘进入 BLE 配对模式", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = HbColors.Charcoal)
+                        Text("请先让键盘进入 BLE 配对模式", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = BreezeTheme.colors.onSurface)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "ESP32-C3 仅支持 BLE（低功耗蓝牙），不支持经典蓝牙键盘。",
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                         )
                     }
                 }
@@ -172,30 +174,30 @@ fun KeyboardScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 "扫描期间请保持键盘靠近 ESP32-C3（1 米内），并确保它没有被手机或电脑占用。",
-                style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+                style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
             )
 
             if (failed) {
                 Spacer(Modifier.height(12.dp))
                 HbCard(
                     modifier = Modifier.fillMaxWidth(),
-                    background = HbColors.ErrorBg,
-                    borderColor = HbColors.Error.copy(alpha = 0.25f),
+                    background = BreezeTheme.colors.errorBg,
+                    borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.25f),
                     padding = PaddingValues(14.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Error, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Error, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "连接失败${kbd.name?.let { "：$it" } ?: ""}",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = HbColors.Error,
+                                color = BreezeTheme.colors.errorText,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 kbd.errorMessage ?: "请确认键盘处于配对模式后重试",
-                                style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error),
+                                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText),
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -218,8 +220,8 @@ fun KeyboardScreen(
                     trailing = {
                         if (scanning) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(11.dp), color = HbColors.BrandOrange, strokeWidth = 1.8.dp)
-                                Text("扫描中…", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.BrandOrange))
+                                CircularProgressIndicator(modifier = Modifier.size(11.dp), color = BreezeTheme.colors.brand, strokeWidth = 1.8.dp)
+                                Text("扫描中…", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.brand))
                             }
                         }
                     },
@@ -254,14 +256,14 @@ fun KeyboardScreen(
             if (connecting) {
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HbColors.WarningBg).padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BreezeTheme.colors.warningBg).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(15.dp), color = HbColors.Warning, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), color = BreezeTheme.colors.warningText, strokeWidth = 2.dp)
                     Text(
                         "正在连接 ${kbd.name ?: "BLE 键盘"}，请稍候（超时约 10 秒）…",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Warning, fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.warningText, fontWeight = FontWeight.Medium),
                     )
                 }
             }
@@ -306,7 +308,7 @@ fun KeyboardScreen(
 private fun GuideStep(number: String, text: String) {
     Row(verticalAlignment = Alignment.Top) {
         Box(
-            modifier = Modifier.size(20.dp).clip(CircleShape).background(HbColors.White),
+            modifier = Modifier.size(20.dp).clip(CircleShape).background(BreezeTheme.colors.surface),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -314,13 +316,13 @@ private fun GuideStep(number: String, text: String) {
                 fontFamily = com.codingme.wifihid.control.ui.theme.JakartaFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
-                color = HbColors.BrandOrange,
+                color = BreezeTheme.colors.brand,
             )
         }
         Spacer(Modifier.width(8.dp))
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
             modifier = Modifier.weight(1f),
         )
     }
@@ -336,14 +338,14 @@ private fun ConnectedKeyboardCard(
     val kbd = state.keyboard
     HbCard(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = HbColors.Success.copy(alpha = 0.35f),
+        borderColor = BreezeTheme.colors.successText.copy(alpha = 0.35f),
         padding = PaddingValues(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = Icons.Rounded.Keyboard,
-                tint = HbColors.Success,
-                background = HbColors.SuccessBg,
+                tint = BreezeTheme.colors.successText,
+                background = BreezeTheme.colors.successBg,
                 size = 52.dp,
                 iconSize = 26.dp,
                 corner = 17.dp,
@@ -351,14 +353,14 @@ private fun ConnectedKeyboardCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PillBadge("已连接", HbColors.Success, HbColors.SuccessBg, dot = true, fontSize = 10)
-                    PillBadge("BLE HID", HbColors.Graphite, HbColors.Background, fontSize = 10)
+                    PillBadge("已连接", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, dot = true, fontSize = 10)
+                    PillBadge("BLE HID", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, fontSize = 10)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     kbd.name ?: "BLE 键盘",
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -366,24 +368,24 @@ private fun ConnectedKeyboardCard(
         }
         Spacer(Modifier.height(12.dp))
         Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HbColors.Background).padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BreezeTheme.colors.background).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("BLE 地址", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted), modifier = Modifier.width(72.dp))
-                Text(kbd.address ?: "—", style = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 11.sp))
+                Text("BLE 地址", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted), modifier = Modifier.width(72.dp))
+                Text(kbd.address ?: "—", style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 11.sp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("信号", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted), modifier = Modifier.width(72.dp))
+                Text("信号", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted), modifier = Modifier.width(72.dp))
                 SignalBars(rssi = kbd.rssi, height = 13.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("${kbd.rssi ?: "—"} dBm", style = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 11.sp))
+                Text("${kbd.rssi ?: "—"} dBm", style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 11.sp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("电量", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted), modifier = Modifier.width(72.dp))
-                Icon(Icons.Rounded.BatteryFull, contentDescription = null, tint = HbColors.Success, modifier = Modifier.size(15.dp))
+                Text("电量", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted), modifier = Modifier.width(72.dp))
+                Icon(Icons.Rounded.BatteryFull, contentDescription = null, tint = BreezeTheme.colors.successText, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
-                Text(kbd.battery?.let { "$it%" } ?: "未上报", style = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 11.sp))
+                Text(kbd.battery?.let { "$it%" } ?: "未上报", style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 11.sp))
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -400,8 +402,8 @@ private fun ConnectedKeyboardCard(
                 onClick = onForget,
                 modifier = Modifier.weight(1f),
                 height = 44.dp,
-                contentColor = HbColors.Error,
-                borderColor = HbColors.Error.copy(alpha = 0.3f),
+                contentColor = BreezeTheme.colors.errorText,
+                borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -425,21 +427,21 @@ private fun CandidateRow(
     HbCard(
         modifier = Modifier.fillMaxWidth(),
         padding = PaddingValues(14.dp),
-        borderColor = if (connecting) HbColors.BrandOrange else HbColors.Border,
-        background = if (connecting) HbColors.OrangeWash else HbColors.White,
+        borderColor = if (connecting) BreezeTheme.colors.brand else BreezeTheme.colors.border,
+        background = if (connecting) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = if (candidate.isHid) Icons.Rounded.Keyboard else Icons.Rounded.Bluetooth,
                 tint = when {
-                    connecting -> HbColors.BrandOrange
-                    candidate.isHid -> HbColors.Charcoal
-                    else -> HbColors.Muted
+                    connecting -> BreezeTheme.colors.brand
+                    candidate.isHid -> BreezeTheme.colors.onSurface
+                    else -> BreezeTheme.colors.muted
                 },
                 background = when {
-                    connecting -> HbColors.White
-                    candidate.isHid -> HbColors.Background
-                    else -> HbColors.Background
+                    connecting -> BreezeTheme.colors.surface
+                    candidate.isHid -> BreezeTheme.colors.background
+                    else -> BreezeTheme.colors.background
                 },
                 size = 44.dp,
                 iconSize = 21.dp,
@@ -450,7 +452,7 @@ private fun CandidateRow(
                     Text(
                         candidate.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = if (candidate.isHid) HbColors.Charcoal else HbColors.Muted,
+                        color = if (candidate.isHid) BreezeTheme.colors.onSurface else BreezeTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -459,7 +461,7 @@ private fun CandidateRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     candidate.address,
-                    style = MonoSmallStyle.copy(color = HbColors.Muted, fontSize = 10.sp),
+                    style = MonoSmallStyle.copy(color = BreezeTheme.colors.muted, fontSize = 10.sp),
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(5.dp))
@@ -467,12 +469,12 @@ private fun CandidateRow(
                     SignalBars(rssi = candidate.rssi, height = 12.dp)
                     Text(
                         "${candidate.rssi} dBm",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 10.sp),
                     )
                     if (candidate.isHid) {
-                        PillBadge("HID 输入设备", HbColors.Success, HbColors.SuccessBg, fontSize = 10)
+                        PillBadge("HID 输入设备", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, fontSize = 10)
                     } else {
-                        PillBadge("非 HID", HbColors.Muted, HbColors.Background, fontSize = 10)
+                        PillBadge("非 HID", BreezeTheme.colors.muted, BreezeTheme.colors.background, fontSize = 10)
                     }
                 }
             }
@@ -521,17 +523,17 @@ private fun TextInputCard(
         else -> "支持中文等 BMP 字符（需新版 Windows 目标端）"
     }
     val statusColor = when {
-        send.phase == TextPhase.Error || send.phase == TextPhase.Aborted -> HbColors.Error
-        send.phase == TextPhase.Done -> HbColors.Success
-        else -> HbColors.Muted
+        send.phase == TextPhase.Error || send.phase == TextPhase.Aborted -> BreezeTheme.colors.errorText
+        send.phase == TextPhase.Done -> BreezeTheme.colors.successText
+        else -> BreezeTheme.colors.muted
     }
 
     HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = Icons.Rounded.Keyboard,
-                tint = HbColors.White,
-                background = HbColors.ActionOrange,
+                tint = BreezeTheme.colors.surface,
+                background = BreezeTheme.colors.action,
                 size = 40.dp,
                 iconSize = 20.dp,
             )
@@ -540,7 +542,7 @@ private fun TextInputCard(
                 Text(
                     "远程文字输入",
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                 )
                 Text(
                     if (busy) {
@@ -550,13 +552,13 @@ private fun TextInputCard(
                     } else {
                         "等待活动主机"
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                 )
             }
             if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    color = HbColors.IndicatorOrange,
+                    color = BreezeTheme.colors.indicator,
                     strokeWidth = 2.dp,
                 )
             }
@@ -603,7 +605,7 @@ private fun TextInputCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 "单块 ${info.maxChars} 字符 · ${info.defaultIntervalMs} ms 间隔 · 支持中文（BMP），emoji 不支持",
-                style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+                style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
             )
         }
     }

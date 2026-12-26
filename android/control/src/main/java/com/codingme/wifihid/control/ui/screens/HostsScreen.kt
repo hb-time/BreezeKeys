@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -228,7 +230,7 @@ private fun HostTabSwitcher(tab: HostTab, onSelect: (HostTab) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFFEDEEF2))
+            .background(BreezeTheme.colors.mutedSurface)
             .padding(4.dp),
     ) {
         HostTab.entries.forEach { item ->
@@ -237,14 +239,14 @@ private fun HostTabSwitcher(tab: HostTab, onSelect: (HostTab) -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) HbColors.White else Color.Transparent)
+                    .background(if (selected) BreezeTheme.colors.surface else Color.Transparent)
                     .clickable { onSelect(item) }
                     .padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (selected) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(HbColors.BrandOrange))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -252,7 +254,7 @@ private fun HostTabSwitcher(tab: HostTab, onSelect: (HostTab) -> Unit) {
                     fontFamily = NotoScFamily,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 13.sp,
-                    color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+                    color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
                 )
             }
         }
@@ -277,18 +279,18 @@ private fun DiscoverTabContent(
     if (!state.wifi.connected) {
         HbCard(
             modifier = Modifier.fillMaxWidth(),
-            background = HbColors.WarningBg,
-            borderColor = HbColors.Warning.copy(alpha = 0.25f),
+            background = BreezeTheme.colors.warningBg,
+            borderColor = BreezeTheme.colors.warningText.copy(alpha = 0.25f),
             padding = PaddingValues(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = HbColors.Warning, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = BreezeTheme.colors.warningText, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("尚未配网", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = HbColors.Charcoal)
+                    Text("尚未配网", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = BreezeTheme.colors.onSurface)
                     Text(
                         "主机发现依赖 ESP32-C3 的 Wi-Fi 网络，请先完成 2.4G 配网。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -303,15 +305,15 @@ private fun DiscoverTabContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = Icons.Rounded.Devices,
-                tint = HbColors.BrandOrange,
-                background = HbColors.OrangeWash,
+                tint = BreezeTheme.colors.brand,
+                background = BreezeTheme.colors.activeSurface,
                 size = 46.dp,
                 iconSize = 22.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("局域网主机", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = HbColors.Charcoal)
-                Text("UDP 37652 发现 · 去重展示", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite))
+                Text("局域网主机", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = BreezeTheme.colors.onSurface)
+                Text("UDP 37652 发现 · 去重展示", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant))
             }
             Spacer(Modifier.width(8.dp))
             MiniButton(
@@ -326,7 +328,7 @@ private fun DiscoverTabContent(
         Spacer(Modifier.height(10.dp))
         Text(
             "发现基于 WHID-DISC/1 广播：请确保手机桥接 App 已启动服务或 PC 目标 serve 正在运行，并与 ESP32-C3 处于同一局域网。",
-            style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+            style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
         )
     }
     Spacer(Modifier.height(10.dp))
@@ -351,14 +353,14 @@ private fun DiscoverTabContent(
             if (state.hostScanning) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(12.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
-                    Text("正在发现局域网广播…", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.BrandOrange))
+                    CircularProgressIndicator(modifier = Modifier.size(12.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
+                    Text("正在发现局域网广播…", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.brand))
                 }
             } else if (state.hostScanDone && state.discoveredHosts.isEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "本次扫描未发现新的主机；已配对主机仍列在下方。",
-                    style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted),
+                    style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted),
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -395,7 +397,7 @@ private fun DiscoverTabContent(
             HbCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "点击「扫描局域网」发现手机桥接 / PC 目标主机；也可以直接扫码或粘贴配对 URI。",
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 18.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 18.sp),
                 )
             }
         }
@@ -442,27 +444,27 @@ private fun ManageTabContent(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(HbColors.Charcoal),
+            .background(MaterialTheme.colorScheme.inverseSurface),
     ) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .width(54.dp)
                 .height(10.dp)
-                .background(HbColors.BrandOrange),
+                .background(BreezeTheme.colors.brand),
         )
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         "当前活动主机",
-                        style = MaterialTheme.typography.labelSmall.copy(color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.6.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f), letterSpacing = 0.6.sp),
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         active?.name ?: "未选择",
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -472,14 +474,14 @@ private fun ManageTabContent(
                         } else {
                             "点击下方在线主机即可瞬时切换"
                         },
-                        style = MonoSmallStyle.copy(color = Color.White.copy(alpha = 0.68f), fontSize = 10.sp),
+                        style = MonoSmallStyle.copy(color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.68f), fontSize = 10.sp),
                         maxLines = 2,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    PillBadge("在线 ${online.size}", HbColors.Success, HbColors.SuccessBg, dot = true, fontSize = 10)
-                    PillBadge("离线 ${offline.size}", HbColors.Graphite, Color.White, fontSize = 10)
+                    PillBadge("在线 ${online.size}", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, dot = true, fontSize = 10)
+                    PillBadge("离线 ${offline.size}", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.surface, fontSize = 10)
                 }
             }
         }
@@ -556,7 +558,7 @@ private fun HostOrderSection(rows: List<HostRow>, onSwap: (from: Int, to: Int) -
     Spacer(Modifier.height(6.dp))
     Text(
         "贴边、分区和快速切换面板都按这个顺序。上移/下移会与相邻主机交换槽位，当前活动目标不变。",
-        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
+        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.muted),
     )
     Spacer(Modifier.height(10.dp))
     HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
@@ -570,7 +572,7 @@ private fun HostOrderSection(rows: List<HostRow>, onSwap: (from: Int, to: Int) -
             ) {
                 Text(
                     (pos + 1).toString().padStart(2, '0'),
-                    style = MonoSmallStyle.copy(fontSize = 11.sp, color = HbColors.Muted),
+                    style = MonoSmallStyle.copy(fontSize = 11.sp, color = BreezeTheme.colors.muted),
                     modifier = Modifier.width(26.dp),
                 )
                 Column(Modifier.weight(1f)) {
@@ -582,7 +584,7 @@ private fun HostOrderSection(rows: List<HostRow>, onSwap: (from: Int, to: Int) -
                     )
                     Text(
                         row.endpoint,
-                        style = MonoSmallStyle.copy(fontSize = 10.sp, color = HbColors.Muted),
+                        style = MonoSmallStyle.copy(fontSize = 10.sp, color = BreezeTheme.colors.muted),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -591,7 +593,7 @@ private fun HostOrderSection(rows: List<HostRow>, onSwap: (from: Int, to: Int) -
                     Text(
                         "活动",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = HbColors.BrandOrange,
+                            color = BreezeTheme.colors.brand,
                             fontSize = 10.sp,
                         ),
                         modifier = Modifier.padding(end = 2.dp),
@@ -639,8 +641,8 @@ private fun HostCard(
 ) {
     val active = row.active && row.connected
     val shape = RoundedCornerShape(20.dp)
-    val bg = if (active) HbColors.OrangeWash else HbColors.White
-    val border = if (active) HbColors.BrandOrange else HbColors.Border
+    val bg = if (active) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface
+    val border = if (active) BreezeTheme.colors.brand else BreezeTheme.colors.border
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -653,15 +655,15 @@ private fun HostCard(
             IconBadge(
                 icon = Icons.Rounded.Devices,
                 tint = when {
-                    active -> HbColors.ActionOrange
-                    row.connected -> HbColors.Charcoal
-                    !row.paired -> HbColors.IndicatorOrange
-                    else -> HbColors.Muted
+                    active -> BreezeTheme.colors.action
+                    row.connected -> BreezeTheme.colors.onSurface
+                    !row.paired -> BreezeTheme.colors.indicator
+                    else -> BreezeTheme.colors.muted
                 },
                 background = when {
-                    active -> HbColors.White
-                    !row.paired -> HbColors.OrangeWash
-                    else -> HbColors.Background
+                    active -> BreezeTheme.colors.surface
+                    !row.paired -> BreezeTheme.colors.activeSurface
+                    else -> BreezeTheme.colors.background
                 },
                 size = 44.dp,
                 iconSize = 21.dp,
@@ -672,15 +674,15 @@ private fun HostCard(
                     Text(
                         text = row.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                        color = if (row.connected || !row.paired) HbColors.Charcoal else HbColors.Graphite,
+                        color = if (row.connected || !row.paired) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (active) PulseDot(color = HbColors.BrandOrange, size = 7.dp)
+                    if (active) PulseDot(color = BreezeTheme.colors.brand, size = 7.dp)
                     Text(
                         "详情",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.IndicatorOrange, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.indicator, fontWeight = FontWeight.Bold),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onDetails)
@@ -703,22 +705,22 @@ private fun HostCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(HbColors.WarningBg)
+                    .background(BreezeTheme.colors.warningBg)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(Icons.Rounded.Warning, contentDescription = null, tint = HbColors.Warning, modifier = Modifier.size(15.dp))
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = BreezeTheme.colors.warningText, modifier = Modifier.size(15.dp))
                 Text(
                     row.error ?: "认证失败：PSK 已轮换（如手机桥接服务重启），需重新配对",
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Warning, fontWeight = FontWeight.Medium, fontSize = 11.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.warningText, fontWeight = FontWeight.Medium, fontSize = 11.sp),
                 )
             }
         } else if (!row.authFailed && row.error != null && row.op == null) {
             Spacer(Modifier.height(10.dp))
             Text(
                 row.error,
-                style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontSize = 11.sp),
+                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText, fontSize = 11.sp),
             )
         }
 
@@ -730,10 +732,10 @@ private fun HostCard(
             when {
                 row.op != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
                         Text(
                             row.op.label,
-                            style = MaterialTheme.typography.labelMedium.copy(color = HbColors.BrandOrange, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.brand, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -741,14 +743,14 @@ private fun HostCard(
                     MiniButton(text = "配对", onClick = onPair, primary = true, icon = Icons.Rounded.Add, height = 36.dp)
                     Text(
                         "已发现 · 尚未配对",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     )
                 }
                 row.authFailed -> {
                     MiniButton(text = "重新配对", onClick = onRepair, primary = true, icon = Icons.Rounded.Sync, height = 36.dp)
                     Text(
                         "需要新的 PSK",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Warning, fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.warningText, fontSize = 11.sp),
                     )
                 }
                 active -> {
@@ -758,7 +760,7 @@ private fun HostCard(
                     }
                     Text(
                         "输入已指向此主机",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.BrandOrange, fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.brand, fontSize = 11.sp),
                     )
                 }
                 row.connected -> {
@@ -768,7 +770,7 @@ private fun HostCard(
                     } else {
                         Text(
                             "在线 · 点击切换",
-                            style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Success, fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.successText, fontSize = 11.sp),
                         )
                     }
                 }
@@ -783,8 +785,8 @@ private fun HostCard(
                     icon = Icons.Rounded.DeleteOutline,
                     contentDescription = "删除主机",
                     onClick = onDelete,
-                    tint = HbColors.Error.copy(alpha = 0.8f),
-                    background = HbColors.White,
+                    tint = BreezeTheme.colors.errorText.copy(alpha = 0.8f),
+                    background = BreezeTheme.colors.surface,
                     size = 36.dp,
                     iconSize = 17.dp,
                     enabled = row.op == null,
@@ -798,17 +800,17 @@ private fun HostCard(
 private fun PhasePill(row: HostRow) {
     when (row.phase) {
         com.codingme.wifihid.control.model.HostPhase.OnlineActive ->
-            PillBadge("在线 · 活动中", HbColors.BrandOrange, Color.White, dot = true, fontSize = 10)
+            PillBadge("在线 · 活动中", BreezeTheme.colors.onSurface, BreezeTheme.colors.activeSurface, dot = true, fontSize = 10)
         com.codingme.wifihid.control.model.HostPhase.OnlineInactive ->
-            PillBadge("在线", HbColors.Success, HbColors.SuccessBg, dot = true, fontSize = 10)
+            PillBadge("在线", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, dot = true, fontSize = 10)
         com.codingme.wifihid.control.model.HostPhase.AuthFailed ->
-            PillBadge("认证失败", HbColors.Warning, HbColors.WarningBg, dot = true, fontSize = 10)
+            PillBadge("认证失败", BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, dot = true, fontSize = 10)
         com.codingme.wifihid.control.model.HostPhase.PairedOffline ->
-            PillBadge("已配对 · 离线", HbColors.Graphite, HbColors.Background, dot = true, fontSize = 10)
+            PillBadge("已配对 · 离线", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, dot = true, fontSize = 10)
         com.codingme.wifihid.control.model.HostPhase.Discovered ->
-            PillBadge("已发现 · 未配对", HbColors.BrandOrange, HbColors.OrangeWash, fontSize = 10)
+            PillBadge("已发现 · 未配对", BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface, fontSize = 10)
         com.codingme.wifihid.control.model.HostPhase.Undiscovered ->
-            PillBadge("未发现", HbColors.Muted, HbColors.Background, fontSize = 10)
+            PillBadge("未发现", BreezeTheme.colors.muted, BreezeTheme.colors.background, fontSize = 10)
     }
 }
 
@@ -818,19 +820,19 @@ private enum class PairMode { Uri, Manual }
 
 @Composable
 private fun hbFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = HbColors.BrandOrange,
-    unfocusedBorderColor = HbColors.Border,
-    disabledBorderColor = HbColors.Border,
-    focusedContainerColor = HbColors.White,
-    unfocusedContainerColor = HbColors.White,
-    disabledContainerColor = HbColors.Background,
-    cursorColor = HbColors.BrandOrange,
-    focusedTextColor = HbColors.Charcoal,
-    unfocusedTextColor = HbColors.Charcoal,
-    focusedLabelColor = HbColors.BrandOrange,
-    unfocusedLabelColor = HbColors.Graphite,
-    errorBorderColor = HbColors.Error,
-    errorLabelColor = HbColors.Error,
+    focusedBorderColor = BreezeTheme.colors.brand,
+    unfocusedBorderColor = BreezeTheme.colors.border,
+    disabledBorderColor = BreezeTheme.colors.border,
+    focusedContainerColor = BreezeTheme.colors.surface,
+    unfocusedContainerColor = BreezeTheme.colors.surface,
+    disabledContainerColor = BreezeTheme.colors.background,
+    cursorColor = BreezeTheme.colors.brand,
+    focusedTextColor = BreezeTheme.colors.onSurface,
+    unfocusedTextColor = BreezeTheme.colors.onSurface,
+    focusedLabelColor = BreezeTheme.colors.brand,
+    unfocusedLabelColor = BreezeTheme.colors.onSurfaceVariant,
+    errorBorderColor = BreezeTheme.colors.errorText,
+    errorLabelColor = BreezeTheme.colors.errorText,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -870,9 +872,9 @@ private fun HostPairSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
-        containerColor = HbColors.White,
+        containerColor = BreezeTheme.colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = HbColors.Border) },
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = BreezeTheme.colors.border) },
     ) {
         Column(
             modifier = Modifier
@@ -885,21 +887,21 @@ private fun HostPairSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(
                     icon = Icons.Rounded.Devices,
-                    tint = HbColors.BrandOrange,
-                    background = HbColors.OrangeWash,
+                    tint = BreezeTheme.colors.brand,
+                    background = BreezeTheme.colors.activeSurface,
                     size = 42.dp,
                     iconSize = 21.dp,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("配对主机", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp), color = HbColors.Charcoal)
+                    Text("配对主机", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp), color = BreezeTheme.colors.onSurface)
                     Text(
                         if (target.host.isNotBlank()) {
                             "${target.name ?: target.host} · ${target.host}:${target.port}"
                         } else {
                             "扫码 / 粘贴 URI（推荐）或手动输入 64 位 PSK"
                         },
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -911,7 +913,7 @@ private fun HostPairSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEDEEF2))
+                    .background(BreezeTheme.colors.mutedSurface)
                     .padding(4.dp),
             ) {
                 PairModeTab(
@@ -932,7 +934,7 @@ private fun HostPairSheet(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "方式 ① 推荐：自动解析 host / port / psk / bus / enc",
-                    style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted),
+                    style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted),
                 )
                 Spacer(Modifier.height(12.dp))
                 SecondaryButton(
@@ -941,15 +943,15 @@ private fun HostPairSheet(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Rounded.QrCodeScanner,
                     height = 48.dp,
-                    contentColor = HbColors.BrandOrange,
-                    borderColor = HbColors.BrandOrange.copy(alpha = 0.4f),
-                    background = HbColors.OrangeWash,
+                    contentColor = BreezeTheme.colors.brand,
+                    borderColor = BreezeTheme.colors.brand.copy(alpha = 0.4f),
+                    background = BreezeTheme.colors.activeSurface,
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).height(1.dp).background(HbColors.Border))
-                    Text("  或粘贴 URI  ", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted))
-                    Box(Modifier.weight(1f).height(1.dp).background(HbColors.Border))
+                    Box(Modifier.weight(1f).height(1.dp).background(BreezeTheme.colors.border))
+                    Text("  或粘贴 URI  ", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted))
+                    Box(Modifier.weight(1f).height(1.dp).background(BreezeTheme.colors.border))
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -958,11 +960,11 @@ private fun HostPairSheet(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     maxLines = 5,
-                    textStyle = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 12.sp),
+                    textStyle = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 12.sp),
                     placeholder = {
                         Text(
                             "wifihid://192.168.2.204:37650/?psk=<64位hex>&bus=virtual&enc=1",
-                            style = MonoSmallStyle.copy(color = HbColors.Muted, fontSize = 11.sp),
+                            style = MonoSmallStyle.copy(color = BreezeTheme.colors.muted, fontSize = 11.sp),
                         )
                     },
                     trailingIcon = {
@@ -970,7 +972,7 @@ private fun HostPairSheet(
                             val text = clipboard.getText()?.text
                             if (!text.isNullOrBlank()) uriText = text.trim()
                         }) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "粘贴", tint = HbColors.Graphite)
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = "粘贴", tint = BreezeTheme.colors.onSurfaceVariant)
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -980,7 +982,7 @@ private fun HostPairSheet(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "URI 无效：$uriError",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Medium),
                     )
                 }
                 if (parsed != null) {
@@ -989,32 +991,32 @@ private fun HostPairSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(HbColors.SuccessBg)
-                            .border(1.dp, HbColors.Success.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                            .background(BreezeTheme.colors.successBg)
+                            .border(1.dp, BreezeTheme.colors.successText.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = HbColors.Success, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BreezeTheme.colors.successText, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 "已识别配对 URI",
-                                style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Success, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.successText, fontWeight = FontWeight.Bold),
                             )
                         }
                         ParsedLine("主机", "${parsed.host}:${parsed.port}")
                         ParsedLine("PSK", maskPsk(parsed.psk))
                         ParsedLine("总线", parsed.bus)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PillBadge(if (parsed.enc) "enc=1 · 加密会话" else "未带 enc=1 · 明文 v1", if (parsed.enc) HbColors.Success else HbColors.Warning, HbColors.White, fontSize = 10)
-                            parsed.name?.let { PillBadge("name=$it", HbColors.Graphite, HbColors.White, fontSize = 10) }
+                            PillBadge(if (parsed.enc) "enc=1 · 加密会话" else "未带 enc=1 · 明文 v1", if (parsed.enc) BreezeTheme.colors.successText else BreezeTheme.colors.warningText, BreezeTheme.colors.surface, fontSize = 10)
+                            parsed.name?.let { PillBadge("name=$it", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.surface, fontSize = 10) }
                         }
                     }
                 } else if (parsed == null && uriText.isBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "示例：wifihid://192.168.2.204:37650/?psk=<64 位 hex>&bus=virtual&enc=1\n可从手机桥接 App 二维码或 PC 目标 serve 输出中获取。",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
                     )
                 }
 
@@ -1050,7 +1052,7 @@ private fun HostPairSheet(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "方式 ② 手动：在手机桥接 App 或 PC 目标 serve 输出中复制 64 位十六进制 PSK",
-                    style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1059,7 +1061,7 @@ private fun HostPairSheet(
                         onValueChange = { host = it.trim() },
                         modifier = Modifier.weight(1.5f),
                         label = { Text("主机 / IP") },
-                        placeholder = { Text("192.168.2.204", color = HbColors.Muted) },
+                        placeholder = { Text("192.168.2.204", color = BreezeTheme.colors.muted) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = hbFieldColors(),
@@ -1081,7 +1083,7 @@ private fun HostPairSheet(
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("名称（可选）") },
-                    placeholder = { Text("如 PC-Target", color = HbColors.Muted) },
+                    placeholder = { Text("如 PC-Target", color = BreezeTheme.colors.muted) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = hbFieldColors(),
@@ -1092,8 +1094,8 @@ private fun HostPairSheet(
                     onValueChange = { value -> psk = value.filter { it.isLetterOrDigit() }.take(64) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("PSK（64 位十六进制）") },
-                    placeholder = { Text("粘贴或输入 64 位 hex", color = HbColors.Muted) },
-                    textStyle = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 13.sp),
+                    placeholder = { Text("粘贴或输入 64 位 hex", color = BreezeTheme.colors.muted) },
+                    textStyle = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 13.sp),
                     singleLine = true,
                     isError = psk.isNotEmpty() && !pskValid,
                     supportingText = {
@@ -1102,9 +1104,9 @@ private fun HostPairSheet(
                                 + if (!portValid && portText.isNotEmpty()) " · 端口需为 1–65535" else "",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = when {
-                                    pskValid && portValid -> HbColors.Success
-                                    psk.isNotEmpty() || (!portValid && portText.isNotEmpty()) -> HbColors.Error
-                                    else -> HbColors.Muted
+                                    pskValid && portValid -> BreezeTheme.colors.successText
+                                    psk.isNotEmpty() || (!portValid && portText.isNotEmpty()) -> BreezeTheme.colors.errorText
+                                    else -> BreezeTheme.colors.muted
                                 },
                             ),
                         )
@@ -1113,7 +1115,7 @@ private fun HostPairSheet(
                     colors = hbFieldColors(),
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("传输安全与总线", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Graphite, fontWeight = FontWeight.Bold))
+                Text("传输安全与总线", style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurfaceVariant, fontWeight = FontWeight.Bold))
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceChip(text = if (enc) "ChaCha20-Poly1305 已启用" else "明文 v1", selected = enc, onClick = { enc = !enc })
@@ -1170,7 +1172,7 @@ private fun PairModeTab(label: String, selected: Boolean, modifier: Modifier = M
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) HbColors.White else Color.Transparent)
+            .background(if (selected) BreezeTheme.colors.surface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
@@ -1180,7 +1182,7 @@ private fun PairModeTab(label: String, selected: Boolean, modifier: Modifier = M
             fontFamily = NotoScFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 12.sp,
-            color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+            color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
             maxLines = 1,
         )
     }
@@ -1192,20 +1194,20 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) HbColors.OrangeWash else HbColors.White)
-            .border(1.dp, if (selected) HbColors.BrandOrange else HbColors.Border, shape)
+            .background(if (selected) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface)
+            .border(1.dp, if (selected) BreezeTheme.colors.brand else BreezeTheme.colors.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(HbColors.BrandOrange))
+        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
         Text(
             text = text,
             fontFamily = NotoScFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 11.sp,
-            color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+            color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
             maxLines = 1,
         )
     }
@@ -1214,8 +1216,8 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ParsedLine(label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite), modifier = Modifier.width(56.dp))
-        Text(value, style = MonoSmallStyle.copy(color = HbColors.Charcoal, fontSize = 12.sp))
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant), modifier = Modifier.width(56.dp))
+        Text(value, style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurface, fontSize = 12.sp))
     }
 }
 
@@ -1227,16 +1229,16 @@ private fun PairErrorStrip(error: String?) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(HbColors.ErrorBg)
-            .border(1.dp, HbColors.Error.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .background(BreezeTheme.colors.errorBg)
+            .border(1.dp, BreezeTheme.colors.errorText.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Icon(Icons.Rounded.Error, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(15.dp))
+        Icon(Icons.Rounded.Error, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(15.dp))
         Text(
             error,
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontWeight = FontWeight.Medium, fontSize = 11.sp),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Medium, fontSize = 11.sp),
         )
     }
 }
@@ -1250,7 +1252,7 @@ private fun HostDetailDialog(row: HostRow, onClose: () -> Unit) {
             Text(
                 "主机详情",
                 style = MaterialTheme.typography.titleMedium,
-                color = HbColors.Charcoal,
+                color = BreezeTheme.colors.onSurface,
             )
         },
         text = {
@@ -1277,15 +1279,15 @@ private fun DetailLine(label: String, value: String, mono: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
         Text(
             label,
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
             modifier = Modifier.width(72.dp),
         )
         Text(
             value,
             style = if (mono) {
-                MonoSmallStyle.copy(fontSize = 12.sp, color = HbColors.Charcoal)
+                MonoSmallStyle.copy(fontSize = 12.sp, color = BreezeTheme.colors.onSurface)
             } else {
-                MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal)
+                MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface)
             },
             modifier = Modifier.weight(1f),
         )

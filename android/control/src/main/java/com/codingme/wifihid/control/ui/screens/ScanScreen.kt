@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -148,21 +150,21 @@ fun ScanScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(HbColors.White)
-                    .border(1.dp, HbColors.Border, CircleShape)
+                    .background(BreezeTheme.colors.surface)
+                    .border(1.dp, BreezeTheme.colors.border, CircleShape)
                     .clickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = HbColors.Charcoal, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = BreezeTheme.colors.onSurface, modifier = Modifier.size(20.dp))
             }
         }
 
         Spacer(Modifier.height(22.dp))
-        Text("连接控制设备", fontFamily = FredokaFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = HbColors.Charcoal, lineHeight = 34.sp)
+        Text("连接控制设备", fontFamily = FredokaFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = BreezeTheme.colors.onSurface, lineHeight = 34.sp)
         Spacer(Modifier.height(6.dp))
         Text(
             "扫描附近广播 wifihid-ctrl 的 ESP32-C3。控制链路走 BLE，不依赖 Wi-Fi，未配网也能使用。",
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 19.sp),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 19.sp),
         )
         Spacer(Modifier.height(16.dp))
 
@@ -171,7 +173,7 @@ fun ScanScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFFEDEEF2))
+                .background(BreezeTheme.colors.mutedSurface)
                 .padding(4.dp),
         ) {
             ModeTab(
@@ -194,7 +196,7 @@ fun ScanScreen(
             } else {
                 "真实 BLE 模式：需要蓝牙与附近设备权限，扫描广播 wifihid-ctrl 的设备。"
             },
-            style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+            style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
         )
 
         Spacer(Modifier.height(18.dp))
@@ -222,17 +224,17 @@ fun ScanScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(HbColors.ErrorBg)
-                            .border(1.dp, HbColors.Error.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .background(BreezeTheme.colors.errorBg)
+                            .border(1.dp, BreezeTheme.colors.errorText.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Error, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Error, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = error,
                             modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Medium),
                         )
                         Text(
                             text = "重试",
@@ -243,7 +245,7 @@ fun ScanScreen(
                                     requestScan()
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Error, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Bold),
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -270,10 +272,10 @@ fun ScanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
                         Text(
                             "正在扫描 BLE 广播（低延迟模式）…",
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                         )
                     }
                 }
@@ -304,46 +306,46 @@ fun ScanScreen(
         Spacer(Modifier.height(18.dp))
 
         // Permissions + security footer notes
-        HbCard(modifier = Modifier.fillMaxWidth(), background = HbColors.White, padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+        HbCard(modifier = Modifier.fillMaxWidth(), background = BreezeTheme.colors.surface, padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = HbColors.Graphite, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = BreezeTheme.colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             "权限说明",
-                            style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Charcoal, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurface, fontWeight = FontWeight.Bold),
                         )
                         if (!state.mockMode) {
                             if (permissionsGranted) {
-                                PillBadge("已授权", HbColors.Success, HbColors.SuccessBg)
+                                PillBadge("已授权", BreezeTheme.colors.successText, BreezeTheme.colors.successBg)
                             } else {
-                                PillBadge("未授权", HbColors.Warning, HbColors.WarningBg)
+                                PillBadge("未授权", BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg)
                             }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Android 12+ 需 BLUETOOTH_SCAN / BLUETOOTH_CONNECT；Android 10 / 11 需定位权限用于 BLE 扫描。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(HbColors.Border))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(BreezeTheme.colors.border))
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = HbColors.Warning, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Security, contentDescription = null, tint = BreezeTheme.colors.warningText, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         "安全提示 · Just Works 配对",
-                        style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Charcoal, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurface, fontWeight = FontWeight.Bold),
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "第一版 BLE 控制服务使用 Just Works 配对，不防御近距离中间人攻击。请仅在可信环境使用；后续版本将升级为 LE Secure Connections 绑定。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                     )
                 }
             }
@@ -366,14 +368,14 @@ private fun ModeTab(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) HbColors.White else Color.Transparent)
+            .background(if (selected) BreezeTheme.colors.surface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(HbColors.BrandOrange))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -381,7 +383,7 @@ private fun ModeTab(
             fontFamily = NotoScFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 13.sp,
-            color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+            color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
         )
     }
 }
@@ -392,8 +394,8 @@ private fun ScanResultCard(device: BleDevice, onConnect: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = Icons.Rounded.Bluetooth,
-                tint = HbColors.BrandOrange,
-                background = HbColors.OrangeWash,
+                tint = BreezeTheme.colors.brand,
+                background = BreezeTheme.colors.activeSurface,
                 size = 46.dp,
                 iconSize = 22.dp,
             )
@@ -403,15 +405,15 @@ private fun ScanResultCard(device: BleDevice, onConnect: () -> Unit) {
                     Text(
                         device.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        color = HbColors.Charcoal,
+                        color = BreezeTheme.colors.onSurface,
                         maxLines = 1,
                     )
-                    PillBadge("ESP32-C3", HbColors.Graphite, HbColors.Background, fontSize = 10)
+                    PillBadge("ESP32-C3", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, fontSize = 10)
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
                     "ID ${device.shortId} · ${device.address}",
-                    style = MonoSmallStyle.copy(color = HbColors.Muted, fontSize = 10.sp),
+                    style = MonoSmallStyle.copy(color = BreezeTheme.colors.muted, fontSize = 10.sp),
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(5.dp))
@@ -419,7 +421,7 @@ private fun ScanResultCard(device: BleDevice, onConnect: () -> Unit) {
                     SignalBars(rssi = device.rssi, height = 13.dp)
                     Text(
                         "${device.rssi} dBm · 信号${signalWord(device.rssi)}",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     )
                 }
             }
@@ -451,35 +453,35 @@ private fun ConnectingCard(
     HbCard(modifier = Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(HbColors.OrangeWash),
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(BreezeTheme.colors.activeSurface),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = HbColors.BrandOrange, strokeWidth = 2.4.dp)
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.4.dp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = if (reconnecting) "连接中断，正在自动重连…" else "正在连接控制设备…",
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = state.bleDeviceName ?: "wifihid-ctrl",
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(
             modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-            color = HbColors.BrandOrange,
-            trackColor = HbColors.OrangeWash,
+            color = BreezeTheme.colors.brand,
+            trackColor = BreezeTheme.colors.activeSurface,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             "建立 BLE 连接 → 发现 wifihid-ctrl 服务 → 订阅 Notify → 协商 MTU（目标 247）",
-            style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+            style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -501,43 +503,43 @@ private fun ConnectedDeviceCard(
 ) {
     HbCard(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = HbColors.Success.copy(alpha = 0.35f),
+        borderColor = BreezeTheme.colors.successText.copy(alpha = 0.35f),
         padding = androidx.compose.foundation.layout.PaddingValues(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = Icons.Rounded.CheckCircle,
-                tint = HbColors.Success,
-                background = HbColors.SuccessBg,
+                tint = BreezeTheme.colors.successText,
+                background = BreezeTheme.colors.successBg,
                 size = 48.dp,
                 iconSize = 26.dp,
                 corner = 16.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("已连接 ESP", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Success, fontWeight = FontWeight.Bold))
+                Text("已连接 ESP", style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.successText, fontWeight = FontWeight.Bold))
                 Spacer(Modifier.height(2.dp))
                 Text(
                     state.bleDeviceName ?: "wifihid-ctrl",
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                     maxLines = 1,
                 )
                 Text(
                     "ID ${state.bleDeviceId?.let { id -> id.filter { it.isLetterOrDigit() }.takeLast(4).uppercase() }.orEmpty()} · fw ${state.device.firmware}",
-                    style = MonoSmallStyle.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                    style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                 )
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HbColors.Background).padding(10.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BreezeTheme.colors.background).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PillBadge("GATT", HbColors.BrandOrange, HbColors.OrangeWash)
-            PillBadge("Notify", HbColors.Charcoal, HbColors.Border.copy(alpha = 0.6f))
-            PillBadge("MTU 247 · 244B 分片", HbColors.Graphite, HbColors.White)
+            PillBadge("GATT", BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface)
+            PillBadge("Notify", BreezeTheme.colors.onSurface, BreezeTheme.colors.border.copy(alpha = 0.6f))
+            PillBadge("MTU 247 · 244B 分片", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.surface)
         }
         Spacer(Modifier.height(14.dp))
         PrimaryButton(
@@ -551,8 +553,8 @@ private fun ConnectedDeviceCard(
             text = "断开连接",
             onClick = onDisconnect,
             modifier = Modifier.fillMaxWidth(),
-            contentColor = HbColors.Error,
-            borderColor = HbColors.Error.copy(alpha = 0.3f),
+            contentColor = BreezeTheme.colors.errorText,
+            borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
         )
     }
 }

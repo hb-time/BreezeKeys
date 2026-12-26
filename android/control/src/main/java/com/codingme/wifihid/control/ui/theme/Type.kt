@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 
+
 package com.codingme.wifihid.control.ui.theme
 
 import androidx.compose.material3.Typography
@@ -72,63 +73,54 @@ val AppTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
         lineHeight = 38.sp,
-        color = HbColors.Charcoal,
     ),
     headlineLarge = TextStyle(
         fontFamily = FredokaFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        color = HbColors.Charcoal,
     ),
     headlineMedium = TextStyle(
         fontFamily = FredokaFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        color = HbColors.Charcoal,
     ),
     titleLarge = TextStyle(
         fontFamily = FredokaFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        color = HbColors.Charcoal,
     ),
     titleMedium = TextStyle(
         fontFamily = NotoScFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        color = HbColors.Charcoal,
     ),
     titleSmall = TextStyle(
         fontFamily = NotoScFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        color = HbColors.Charcoal,
     ),
     bodyLarge = TextStyle(
         fontFamily = NotoScFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        color = HbColors.Charcoal,
     ),
     bodyMedium = TextStyle(
         fontFamily = NotoScFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        color = HbColors.Charcoal,
     ),
     bodySmall = TextStyle(
         fontFamily = NotoScFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 17.sp,
-        color = HbColors.Graphite,
     ),
     labelLarge = TextStyle(
         fontFamily = JakartaFamily,
@@ -136,14 +128,12 @@ val AppTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.1.sp,
-        color = HbColors.Charcoal,
     ),
     labelMedium = TextStyle(
         fontFamily = JakartaFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = HbColors.Graphite,
     ),
     labelSmall = TextStyle(
         fontFamily = JakartaFamily,
@@ -151,7 +141,6 @@ val AppTypography = Typography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.2.sp,
-        color = HbColors.Muted,
     ),
 )
 
@@ -160,7 +149,6 @@ val MonoValueStyle = TextStyle(
     fontWeight = FontWeight.Normal,
     fontSize = 13.sp,
     lineHeight = 18.sp,
-    color = HbColors.Charcoal,
 )
 
 val MonoSmallStyle = TextStyle(
@@ -168,5 +156,4 @@ val MonoSmallStyle = TextStyle(
     fontWeight = FontWeight.Normal,
     fontSize = 11.sp,
     lineHeight = 16.sp,
-    color = HbColors.Graphite,
 )

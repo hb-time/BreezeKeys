@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.components
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -84,19 +86,19 @@ fun QrScannerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = HbColors.White,
+        containerColor = BreezeTheme.colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = HbColors.Border) },
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = BreezeTheme.colors.border) },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("扫描主机配对二维码", style = MaterialTheme.typography.titleLarge, color = HbColors.Charcoal)
+            Text("扫描主机配对二维码", style = MaterialTheme.typography.titleLarge, color = BreezeTheme.colors.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
                 "将手机桥接 App 或 PC 目标显示的 wifihid:// 配对二维码放入取景框",
-                style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, textAlign = TextAlign.Center),
+                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, textAlign = TextAlign.Center),
             )
             Spacer(Modifier.height(14.dp))
             Box(
@@ -104,7 +106,7 @@ fun QrScannerSheet(
                     .fillMaxWidth()
                     .height(320.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(HbColors.Charcoal),
+                    .background(BreezeTheme.colors.onSurface),
             ) {
                 if (permissionGranted) {
                     QrCameraPreview(
@@ -130,7 +132,7 @@ fun QrScannerSheet(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = HbColors.OrangeLight, modifier = Modifier.size(42.dp))
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = BreezeTheme.colors.brand, modifier = Modifier.size(42.dp))
                         Spacer(Modifier.height(10.dp))
                         Text(
                             "需要相机权限才能扫描二维码",
@@ -148,7 +150,7 @@ fun QrScannerSheet(
             Spacer(Modifier.height(12.dp))
             Text(
                 "识别成功后会自动填入配对 URI；也可以关闭扫码改为手动粘贴。",
-                style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, textAlign = TextAlign.Center),
+                style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, textAlign = TextAlign.Center),
             )
             Spacer(Modifier.height(14.dp))
             SecondaryButton(text = "改为粘贴 URI", onClick = onDismiss, modifier = Modifier.fillMaxWidth())

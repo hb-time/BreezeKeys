@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -101,21 +103,21 @@ fun FirmwareScreen(
                         fontFamily = NotoScFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = HbColors.Charcoal,
+                        color = BreezeTheme.colors.onSurface,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "分区 ${state.device.partition ?: "—"} · 槽位 " +
                             (state.device.slotSize.takeIf { it > 0 }?.let { "${it / 1024} KB" } ?: "—"),
-                        style = MonoSmallStyle.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                        style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     )
                 }
                 val badge = when (ota.state) {
-                    OtaPhase.Success -> Triple(HbColors.Success, HbColors.SuccessBg, "已升级")
-                    OtaPhase.Failed -> Triple(HbColors.Error, HbColors.ErrorBg, "失败")
-                    OtaPhase.RolledBack -> Triple(HbColors.Warning, HbColors.WarningBg, "已回滚")
-                    OtaPhase.Idle -> Triple(HbColors.Graphite, HbColors.Background, "空闲")
-                    else -> Triple(HbColors.BrandOrange, HbColors.OrangeWash, ota.state.label)
+                    OtaPhase.Success -> Triple(BreezeTheme.colors.successText, BreezeTheme.colors.successBg, "已升级")
+                    OtaPhase.Failed -> Triple(BreezeTheme.colors.errorText, BreezeTheme.colors.errorBg, "失败")
+                    OtaPhase.RolledBack -> Triple(BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, "已回滚")
+                    OtaPhase.Idle -> Triple(BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, "空闲")
+                    else -> Triple(BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface, ota.state.label)
                 }
                 PillBadge(badge.third, badge.first, badge.second, fontSize = 10)
             }
@@ -150,7 +152,7 @@ fun FirmwareScreen(
                         "请按 docs/ota.md 的“首次 USB 迁移”一次烧录 A/B 分区包（NVS 配对信息保留）。",
                     fontFamily = NotoScFamily,
                     fontSize = 13.sp,
-                    color = HbColors.Warning,
+                    color = BreezeTheme.colors.warningText,
                     lineHeight = 20.sp,
                 )
             }
@@ -168,9 +170,9 @@ fun FirmwareScreen(
             textStyle = MonoSmallStyle.copy(fontSize = 12.sp),
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = HbColors.BrandOrange,
-                unfocusedBorderColor = HbColors.Border,
-                focusedLabelColor = HbColors.BrandOrange,
+                focusedBorderColor = BreezeTheme.colors.brand,
+                unfocusedBorderColor = BreezeTheme.colors.border,
+                focusedLabelColor = BreezeTheme.colors.brand,
             ),
         )
         Spacer(Modifier.height(12.dp))
@@ -202,7 +204,7 @@ fun FirmwareScreen(
                         fontFamily = NotoScFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
-                        color = HbColors.Charcoal,
+                        color = BreezeTheme.colors.onSurface,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
@@ -210,15 +212,15 @@ fun FirmwareScreen(
                         fontFamily = NotoScFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
-                        color = HbColors.BrandOrange,
+                        color = BreezeTheme.colors.brand,
                     )
                 }
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { ota.percent / 100f },
                     modifier = Modifier.fillMaxWidth().height(6.dp),
-                    color = HbColors.BrandOrange,
-                    trackColor = HbColors.OrangeWash,
+                    color = BreezeTheme.colors.brand,
+                    trackColor = BreezeTheme.colors.activeSurface,
                 )
                 Spacer(Modifier.height(10.dp))
                 InfoRow("已接收", ota.progressLabel.ifBlank { "—" }, mono = true)
@@ -230,8 +232,8 @@ fun FirmwareScreen(
                         text = "取消升级（仅下载阶段安全）",
                         onClick = onCancel,
                         modifier = Modifier.fillMaxWidth(),
-                        contentColor = HbColors.Error,
-                        borderColor = HbColors.Error.copy(alpha = 0.3f),
+                        contentColor = BreezeTheme.colors.errorText,
+                        borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
                     )
                 }
             }
@@ -255,7 +257,7 @@ fun FirmwareScreen(
                         ota.notes,
                         fontFamily = NotoScFamily,
                         fontSize = 13.sp,
-                        color = HbColors.Graphite,
+                        color = BreezeTheme.colors.onSurfaceVariant,
                         lineHeight = 20.sp,
                     )
                 }
@@ -281,9 +283,9 @@ fun FirmwareScreen(
                     fontFamily = NotoScFamily,
                     fontSize = 13.sp,
                     color = when (ota.state) {
-                        OtaPhase.Success -> HbColors.Success
-                        OtaPhase.Failed, OtaPhase.RolledBack -> HbColors.Error
-                        else -> HbColors.Graphite
+                        OtaPhase.Success -> BreezeTheme.colors.successText
+                        OtaPhase.Failed, OtaPhase.RolledBack -> BreezeTheme.colors.errorText
+                        else -> BreezeTheme.colors.onSurfaceVariant
                     },
                     lineHeight = 20.sp,
                 )
@@ -291,7 +293,7 @@ fun FirmwareScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "${ota.errorCode ?: "error"} · ${ota.errorMessage}",
-                        style = MonoSmallStyle.copy(fontSize = 11.sp, color = HbColors.Graphite),
+                        style = MonoSmallStyle.copy(fontSize = 11.sp, color = BreezeTheme.colors.onSurfaceVariant),
                     )
                 }
             }
@@ -303,7 +305,7 @@ fun FirmwareScreen(
                 "只有签名、芯片/硬件、长度与 SHA-256 全部通过后才切换启动分区。",
             fontFamily = NotoScFamily,
             fontSize = 12.sp,
-            color = HbColors.Muted,
+            color = BreezeTheme.colors.muted,
             lineHeight = 18.sp,
         )
         Spacer(Modifier.height(24.dp))

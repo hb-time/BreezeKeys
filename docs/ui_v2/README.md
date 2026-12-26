@@ -63,6 +63,8 @@ Windows DPI/托盘、Linux Symbolic、离线 OTA 与脱敏诊断。
 - B4 配网终态：代码核对完成（失败步骤为 Error 状态、无 spinner、重试保留密码）；
   真机错误密码复测 BLOCKED。
 - B5 真机/截图：**BLOCKED**（`adb` 设备 `farmer-3:5555` 离线，需重新开启无线调试）。
+- 深色主题：全页面改用 `BreezeTheme.colors`，跟随系统深浅色；`BreezeColorsTest` 2/2。
+- 主机详情：低频字段下沉到「详情」对话框；列表只保留状态与动作。
 - Bridge 配对 PSK 默认遮盖 + 复制敏感提示：完成（`:app:compileDebugKotlin` 通过）。
 - Windows 配对窗按工作区 85% 高度限制、点击复制内联反馈：完成（Rect/剪贴板实测）。
 

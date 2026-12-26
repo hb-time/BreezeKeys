@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -151,8 +153,8 @@ fun WifiScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(13.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
-                Text("正在扫描 2.4G 热点…", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite))
+                CircularProgressIndicator(modifier = Modifier.size(13.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
+                Text("正在扫描 2.4G 热点…", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant))
             }
         }
 
@@ -180,7 +182,7 @@ fun WifiScreen(
                 HbCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         "点击右上角「重新扫描」搜索附近 2.4G 热点。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     )
                 }
             }
@@ -221,24 +223,24 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
         wifi.connected -> {
             HbCard(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = HbColors.Success.copy(alpha = 0.35f),
+                borderColor = BreezeTheme.colors.successText.copy(alpha = 0.35f),
                 padding = PaddingValues(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon = Icons.Rounded.Wifi, tint = HbColors.Success, background = HbColors.SuccessBg, size = 46.dp, iconSize = 23.dp)
+                    IconBadge(icon = Icons.Rounded.Wifi, tint = BreezeTheme.colors.successText, background = BreezeTheme.colors.successBg, size = 46.dp, iconSize = 23.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PillBadge("已连接", HbColors.Success, HbColors.SuccessBg, dot = true, fontSize = 10)
+                            PillBadge("已连接", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, dot = true, fontSize = 10)
                             if (wifi.ssid?.contains("5G", ignoreCase = true) == true) {
-                                PillBadge("2.4G 已启用", HbColors.Graphite, HbColors.Background, fontSize = 10)
+                                PillBadge("2.4G 已启用", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, fontSize = 10)
                             }
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             wifi.ssid ?: "—",
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                            color = HbColors.Charcoal,
+                            color = BreezeTheme.colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -247,15 +249,15 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HbColors.Background).padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BreezeTheme.colors.background).padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("IP 地址", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted))
+                        Text("IP 地址", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted))
                         Spacer(Modifier.height(2.dp))
                         Text(wifi.ip ?: "—", style = MonoValueStyle.copy(fontSize = 13.sp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("信号强度", style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted))
+                        Text("信号强度", style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted))
                         Spacer(Modifier.height(2.dp))
                         Text("${wifi.rssi ?: "—"} dBm", style = MonoValueStyle.copy(fontSize = 13.sp))
                     }
@@ -274,8 +276,8 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
                         onClick = onForget,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
-                        contentColor = HbColors.Error,
-                        borderColor = HbColors.Error.copy(alpha = 0.3f),
+                        contentColor = BreezeTheme.colors.errorText,
+                        borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
                     )
                 }
             }
@@ -283,24 +285,24 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
         wifi.provisioned && wifi.phase == WifiPhase.Failed -> {
             HbCard(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = HbColors.Error.copy(alpha = 0.3f),
+                borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
                 padding = PaddingValues(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon = Icons.Rounded.WifiOff, tint = HbColors.Error, background = HbColors.ErrorBg, size = 46.dp, iconSize = 23.dp)
+                    IconBadge(icon = Icons.Rounded.WifiOff, tint = BreezeTheme.colors.errorText, background = BreezeTheme.colors.errorBg, size = 46.dp, iconSize = 23.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        PillBadge("配网失败", HbColors.Error, HbColors.ErrorBg, dot = true, fontSize = 10)
+                        PillBadge("配网失败", BreezeTheme.colors.errorText, BreezeTheme.colors.errorBg, dot = true, fontSize = 10)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             wifi.ssid ?: "上次网络",
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                            color = HbColors.Charcoal,
+                            color = BreezeTheme.colors.onSurface,
                             maxLines = 1,
                         )
                         Text(
                             wifi.errorMessage ?: "请重试",
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText),
                         )
                     }
                 }
@@ -312,8 +314,8 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
                         onClick = onForget,
                         modifier = Modifier.weight(1f),
                         height = 44.dp,
-                        contentColor = HbColors.Error,
-                        borderColor = HbColors.Error.copy(alpha = 0.3f),
+                        contentColor = BreezeTheme.colors.errorText,
+                        borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
                     )
                 }
             }
@@ -321,21 +323,21 @@ private fun CurrentWifiCard(wifi: WifiInfo, onRescan: () -> Unit, onForget: () -
         else -> {
             HbCard(
                 modifier = Modifier.fillMaxWidth(),
-                background = HbColors.White,
+                background = BreezeTheme.colors.surface,
                 padding = PaddingValues(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon = Icons.Rounded.WifiOff, tint = HbColors.BrandOrange, background = HbColors.OrangeWash, size = 46.dp, iconSize = 23.dp)
+                    IconBadge(icon = Icons.Rounded.WifiOff, tint = BreezeTheme.colors.brand, background = BreezeTheme.colors.activeSurface, size = 46.dp, iconSize = 23.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("尚未配网", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = HbColors.Charcoal)
-                            PillBadge("未配网", HbColors.Warning, HbColors.WarningBg, fontSize = 10)
+                            Text("尚未配网", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = BreezeTheme.colors.onSurface)
+                            PillBadge("未配网", BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, fontSize = 10)
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "从下方列表选择 2.4G 热点，输入密码后由 ESP32-C3 直接连接并保存。",
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 18.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 18.sp),
                         )
                     }
                 }
@@ -350,8 +352,8 @@ private fun NetworkRow(network: WifiNetwork, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
                 icon = if (network.secured) Icons.Rounded.Wifi else Icons.Rounded.Wifi,
-                tint = if (network.secured) HbColors.Charcoal else HbColors.BrandOrange,
-                background = if (network.secured) HbColors.Background else HbColors.OrangeWash,
+                tint = if (network.secured) BreezeTheme.colors.onSurface else BreezeTheme.colors.brand,
+                background = if (network.secured) BreezeTheme.colors.background else BreezeTheme.colors.activeSurface,
                 size = 42.dp,
                 iconSize = 20.dp,
                 corner = 13.dp,
@@ -361,7 +363,7 @@ private fun NetworkRow(network: WifiNetwork, onClick: () -> Unit) {
                 Text(
                     network.ssid,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -370,21 +372,21 @@ private fun NetworkRow(network: WifiNetwork, onClick: () -> Unit) {
                     SignalBars(rssi = network.rssi, height = 13.dp)
                     Text(
                         "${network.rssi} dBm · ${signalLabel(network.rssi)}",
-                        style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     )
                 }
             }
             if (!network.secured) {
-                PillBadge("开放", HbColors.Warning, HbColors.WarningBg, fontSize = 10)
+                PillBadge("开放", BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, fontSize = 10)
                 Spacer(Modifier.width(6.dp))
             }
             Icon(
                 imageVector = if (network.secured) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                 contentDescription = if (network.secured) "加密网络" else "开放网络",
-                tint = HbColors.Muted,
+                tint = BreezeTheme.colors.muted,
                 modifier = Modifier.size(15.dp),
             )
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.Muted, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = BreezeTheme.colors.muted, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -421,9 +423,9 @@ private fun WifiConnectSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!inProgress) onDismiss() },
         sheetState = sheetState,
-        containerColor = HbColors.White,
+        containerColor = BreezeTheme.colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = HbColors.Border) },
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = BreezeTheme.colors.border) },
     ) {
         Column(
             modifier = Modifier
@@ -435,31 +437,31 @@ private fun WifiConnectSheet(
             when {
                 succeeded -> {
                     Spacer(Modifier.height(6.dp))
-                    Box(Modifier.size(60.dp).clip(CircleShape).background(HbColors.SuccessBg), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = HbColors.Success, modifier = Modifier.size(34.dp))
+                    Box(Modifier.size(60.dp).clip(CircleShape).background(BreezeTheme.colors.successBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BreezeTheme.colors.successText, modifier = Modifier.size(34.dp))
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("配网成功", style = MaterialTheme.typography.headlineMedium, color = HbColors.Charcoal)
+                    Text("配网成功", style = MaterialTheme.typography.headlineMedium, color = BreezeTheme.colors.onSurface)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "ESP32-C3 已连接 ${network.ssid} 并获取到 IP 地址",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     )
                     Spacer(Modifier.height(16.dp))
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(HbColors.Background).padding(14.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BreezeTheme.colors.background).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row {
-                            Text("SSID", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite), modifier = Modifier.weight(1f))
+                            Text("SSID", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant), modifier = Modifier.weight(1f))
                             Text(network.ssid, style = MonoValueStyle.copy(fontSize = 13.sp))
                         }
                         Row {
-                            Text("IP 地址", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite), modifier = Modifier.weight(1f))
+                            Text("IP 地址", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant), modifier = Modifier.weight(1f))
                             Text(wifi.ip ?: "—", style = MonoValueStyle.copy(fontSize = 13.sp))
                         }
                         Row {
-                            Text("信号强度", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite), modifier = Modifier.weight(1f))
+                            Text("信号强度", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant), modifier = Modifier.weight(1f))
                             Text("${wifi.rssi ?: "—"} dBm", style = MonoValueStyle.copy(fontSize = 13.sp))
                         }
                     }
@@ -469,16 +471,16 @@ private fun WifiConnectSheet(
 
                 failed -> {
                     Spacer(Modifier.height(6.dp))
-                    Box(Modifier.size(60.dp).clip(CircleShape).background(HbColors.ErrorBg), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Error, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(32.dp))
+                    Box(Modifier.size(60.dp).clip(CircleShape).background(BreezeTheme.colors.errorBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Error, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(32.dp))
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("配网失败", style = MaterialTheme.typography.headlineMedium, color = HbColors.Charcoal)
+                    Text("配网失败", style = MaterialTheme.typography.headlineMedium, color = BreezeTheme.colors.onSurface)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         wifi.errorMessage ?: "连接失败，请重试",
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HbColors.ErrorBg).padding(12.dp),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = HbColors.Error, fontWeight = FontWeight.Medium),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BreezeTheme.colors.errorBg).padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Medium),
                     )
                     Spacer(Modifier.height(16.dp))
                     StepsRow(failedAtConnecting = wifi.errorCode != "timeout")
@@ -501,11 +503,11 @@ private fun WifiConnectSheet(
 
                 inProgress -> {
                     Spacer(Modifier.height(6.dp))
-                    Text("正在连接 ${network.ssid}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp), color = HbColors.Charcoal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("正在连接 ${network.ssid}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp), color = BreezeTheme.colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "请保持手机靠近设备，配网期间不要关闭 App。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     )
                     Spacer(Modifier.height(22.dp))
                     StepsRow(
@@ -514,14 +516,14 @@ private fun WifiConnectSheet(
                     )
                     Spacer(Modifier.height(20.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HbColors.OrangeWash).padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BreezeTheme.colors.activeSurface).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
                         Text(
                             if (phase == WifiPhase.ObtainingIp) "已关联热点，正在通过 DHCP 获取 IP…" else "正在关联 2.4G 热点并校验密码…",
-                            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal, fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface, fontWeight = FontWeight.Medium),
                         )
                     }
                 }
@@ -531,8 +533,8 @@ private fun WifiConnectSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(
                             icon = if (network.secured) Icons.Rounded.Wifi else Icons.Rounded.WifiFind,
-                            tint = HbColors.BrandOrange,
-                            background = HbColors.OrangeWash,
+                            tint = BreezeTheme.colors.brand,
+                            background = BreezeTheme.colors.activeSurface,
                             size = 44.dp,
                             iconSize = 21.dp,
                         )
@@ -541,7 +543,7 @@ private fun WifiConnectSheet(
                             Text(
                                 network.ssid,
                                 style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                                color = HbColors.Charcoal,
+                                color = BreezeTheme.colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -549,7 +551,7 @@ private fun WifiConnectSheet(
                                 SignalBars(rssi = network.rssi, height = 12.dp)
                                 Text(
                                     "${network.rssi} dBm · ${if (network.secured) "加密网络（WPA2）" else "开放网络"}",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                                 )
                             }
                         }
@@ -558,20 +560,20 @@ private fun WifiConnectSheet(
                     if (previousError) {
                         Spacer(Modifier.height(12.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HbColors.ErrorBg).padding(10.dp),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BreezeTheme.colors.errorBg).padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.Error, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Error, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(16.dp))
                             Text(
                                 wifi.errorMessage ?: "上次连接失败，请检查密码后重试",
-                                style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Error, fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.errorText, fontWeight = FontWeight.Medium),
                             )
                         }
                     }
 
                     Spacer(Modifier.height(16.dp))
-                    Text("Wi-Fi 密码", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Graphite, fontWeight = FontWeight.Bold))
+                    Text("Wi-Fi 密码", style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurfaceVariant, fontWeight = FontWeight.Bold))
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = password,
@@ -583,7 +585,7 @@ private fun WifiConnectSheet(
                         placeholder = {
                             Text(
                                 if (network.secured) "输入 2.4G Wi-Fi 密码" else "开放网络无需密码",
-                                style = MaterialTheme.typography.bodyMedium.copy(color = HbColors.Muted),
+                                style = MaterialTheme.typography.bodyMedium.copy(color = BreezeTheme.colors.muted),
                             )
                         },
                         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -600,21 +602,21 @@ private fun WifiConnectSheet(
                                     Icon(
                                         imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = if (visible) "隐藏密码" else "显示密码",
-                                        tint = HbColors.Graphite,
+                                        tint = BreezeTheme.colors.onSurfaceVariant,
                                     )
                                 }
                             }
                         },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = HbColors.BrandOrange,
-                            unfocusedBorderColor = HbColors.Border,
-                            focusedContainerColor = HbColors.White,
-                            unfocusedContainerColor = HbColors.White,
-                            cursorColor = HbColors.BrandOrange,
-                            focusedTextColor = HbColors.Charcoal,
-                            unfocusedTextColor = HbColors.Charcoal,
-                            disabledBorderColor = HbColors.Border,
-                            disabledContainerColor = HbColors.Background,
+                            focusedBorderColor = BreezeTheme.colors.brand,
+                            unfocusedBorderColor = BreezeTheme.colors.border,
+                            focusedContainerColor = BreezeTheme.colors.surface,
+                            unfocusedContainerColor = BreezeTheme.colors.surface,
+                            cursorColor = BreezeTheme.colors.brand,
+                            focusedTextColor = BreezeTheme.colors.onSurface,
+                            unfocusedTextColor = BreezeTheme.colors.onSurface,
+                            disabledBorderColor = BreezeTheme.colors.border,
+                            disabledContainerColor = BreezeTheme.colors.background,
                         ),
                     )
                     Spacer(Modifier.height(6.dp))
@@ -625,7 +627,7 @@ private fun WifiConnectSheet(
                             "该热点为开放网络，无需密码即可连接。"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (network.secured && password.isNotEmpty() && password.length < 8) HbColors.Warning else HbColors.Muted,
+                            color = if (network.secured && password.isNotEmpty() && password.length < 8) BreezeTheme.colors.warningText else BreezeTheme.colors.muted,
                             lineHeight = 15.sp,
                         ),
                     )
@@ -633,8 +635,8 @@ private fun WifiConnectSheet(
                     if (relevant && wifi.inProgress) {
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(13.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
-                            Text("正在连接…", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.BrandOrange))
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
+                            Text("正在连接…", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.brand))
                         }
                     }
 
@@ -653,7 +655,7 @@ private fun WifiConnectSheet(
                         SecondaryButton(
                             text = "取消",
                             onClick = onDismiss,
-                            contentColor = HbColors.Graphite,
+                            contentColor = BreezeTheme.colors.onSurfaceVariant,
                             borderColor = Color.Transparent,
                             background = Color.Transparent,
                         )
@@ -689,22 +691,22 @@ private fun StepsRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when (state) {
-                    StepState.Done -> Box(Modifier.size(28.dp).clip(CircleShape).background(HbColors.Success), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    StepState.Done -> Box(Modifier.size(28.dp).clip(CircleShape).background(BreezeTheme.colors.successBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = BreezeTheme.colors.successText, modifier = Modifier.size(16.dp))
                     }
-                    StepState.Active -> Box(Modifier.size(28.dp).clip(CircleShape).background(HbColors.OrangeWash).border(2.dp, HbColors.BrandOrange, CircleShape), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
+                    StepState.Active -> Box(Modifier.size(28.dp).clip(CircleShape).background(BreezeTheme.colors.activeSurface).border(2.dp, BreezeTheme.colors.brand, CircleShape), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
                     }
-                    StepState.Error -> Box(Modifier.size(28.dp).clip(CircleShape).background(HbColors.Error), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    StepState.Error -> Box(Modifier.size(28.dp).clip(CircleShape).background(BreezeTheme.colors.errorBg), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(16.dp))
                     }
-                    StepState.Pending -> Box(Modifier.size(28.dp).clip(CircleShape).background(HbColors.Background).border(1.dp, HbColors.Border, CircleShape), contentAlignment = Alignment.Center) {
+                    StepState.Pending -> Box(Modifier.size(28.dp).clip(CircleShape).background(BreezeTheme.colors.background).border(1.dp, BreezeTheme.colors.border, CircleShape), contentAlignment = Alignment.Center) {
                         Text(
                             "${index + 1}",
                             fontFamily = JakartaFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = HbColors.Muted,
+                            color = BreezeTheme.colors.muted,
                         )
                     }
                 }
@@ -715,9 +717,9 @@ private fun StepsRow(
                     fontWeight = if (state == StepState.Active || state == StepState.Error) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 11.sp,
                     color = when (state) {
-                        StepState.Active, StepState.Error -> HbColors.Charcoal
-                        StepState.Done -> HbColors.Success
-                        StepState.Pending -> HbColors.Muted
+                        StepState.Active, StepState.Error -> BreezeTheme.colors.onSurface
+                        StepState.Done -> BreezeTheme.colors.successText
+                        StepState.Pending -> BreezeTheme.colors.muted
                     },
                     maxLines = 1,
                 )

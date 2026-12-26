@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -142,15 +144,15 @@ private fun StaleBanner(lastKnownAt: Long?, onReconnect: () -> Unit) {
     }
     HbCard(
         modifier = Modifier.fillMaxWidth(),
-        background = HbColors.WarningBg,
-        borderColor = HbColors.Warning.copy(alpha = 0.55f),
+        background = BreezeTheme.colors.warningBg,
+        borderColor = BreezeTheme.colors.warningText.copy(alpha = 0.55f),
         padding = PaddingValues(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.WifiOff,
                 contentDescription = null,
-                tint = HbColors.Warning,
+                tint = BreezeTheme.colors.warningText,
                 modifier = Modifier.size(22.dp),
             )
             Spacer(Modifier.width(10.dp))
@@ -158,11 +160,11 @@ private fun StaleBanner(lastKnownAt: Long?, onReconnect: () -> Unit) {
                 Text(
                     "控制连接断开 · 最近状态（$age）",
                     style = MaterialTheme.typography.titleSmall,
-                    color = HbColors.Warning,
+                    color = BreezeTheme.colors.warningText,
                 )
                 Text(
                     "管理链路中断不代表键鼠转发已停止；重连后同步实时状态。",
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Warning),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.warningText),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -185,12 +187,12 @@ private fun SetupChecklist(
     Text(
         "完成基础配置，开始多设备键鼠控制",
         style = MaterialTheme.typography.titleLarge,
-        color = HbColors.Charcoal,
+        color = BreezeTheme.colors.onSurface,
     )
     Spacer(Modifier.height(4.dp))
     Text(
         "各项可以任意顺序完成；键盘可稍后连接，远程文字不依赖物理键盘。",
-        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
     )
     Spacer(Modifier.height(12.dp))
     HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
@@ -260,24 +262,24 @@ private fun SetupRow(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(if (done) HbColors.SuccessBg else HbColors.MutedSurface),
+                .background(if (done) BreezeTheme.colors.successBg else BreezeTheme.colors.mutedSurface),
             contentAlignment = Alignment.Center,
         ) {
             if (done) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = HbColors.Success, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BreezeTheme.colors.successText, modifier = Modifier.size(18.dp))
             } else {
-                Text("$number", style = MaterialTheme.typography.labelMedium, color = HbColors.Graphite)
+                Text("$number", style = MaterialTheme.typography.labelMedium, color = BreezeTheme.colors.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = HbColors.Charcoal)
-            Text(detail, style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = BreezeTheme.colors.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (action != null) {
             MiniButton(action, onClick = onAction, primary = true, height = 36.dp)
         } else {
-            PillBadge("已完成", HbColors.Success, HbColors.SuccessBg, fontSize = 10)
+            PillBadge("已完成", BreezeTheme.colors.successText, BreezeTheme.colors.successBg, fontSize = 10)
         }
     }
 }
@@ -330,10 +332,10 @@ private fun DailyControl(
             Text(
                 "主机详情、诊断与高级控制",
                 style = MaterialTheme.typography.bodyMedium,
-                color = HbColors.Charcoal,
+                color = BreezeTheme.colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.Graphite, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = BreezeTheme.colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -347,14 +349,14 @@ private fun ActiveTargetPanel(
     val active = ui.activeHost
     val switching = ui.switchState as? TargetSwitchState.Switching
     val accent = when {
-        availability.severity == AvailabilitySeverity.STALE -> HbColors.Muted
-        availability.severity == AvailabilitySeverity.READY -> HbColors.BrandOrange
-        else -> HbColors.Warning
+        availability.severity == AvailabilitySeverity.STALE -> BreezeTheme.colors.muted
+        availability.severity == AvailabilitySeverity.READY -> BreezeTheme.colors.brand
+        else -> BreezeTheme.colors.warningText
     }
     HbCard(
         modifier = Modifier.fillMaxWidth(),
-        background = if (active != null) HbColors.OrangeWash else HbColors.White,
-        borderColor = if (active != null) HbColors.IndicatorOrange else HbColors.Border,
+        background = if (active != null) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface,
+        borderColor = if (active != null) BreezeTheme.colors.indicator else BreezeTheme.colors.border,
         borderWidth = if (active != null) 2.dp else 1.dp,
         onClick = onClick,
         padding = PaddingValues(0.dp),
@@ -370,32 +372,32 @@ private fun ActiveTargetPanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "当前活动目标",
-                        style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Graphite),
+                        style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     )
                     Spacer(Modifier.width(8.dp))
                     PillBadge(
                         availability.headline,
                         when (availability.severity) {
-                            AvailabilitySeverity.READY -> HbColors.Success
-                            AvailabilitySeverity.STALE -> HbColors.Muted
-                            else -> HbColors.Warning
+                            AvailabilitySeverity.READY -> BreezeTheme.colors.successText
+                            AvailabilitySeverity.STALE -> BreezeTheme.colors.muted
+                            else -> BreezeTheme.colors.warningText
                         },
                         when (availability.severity) {
-                            AvailabilitySeverity.READY -> HbColors.SuccessBg
-                            AvailabilitySeverity.STALE -> HbColors.MutedSurface
-                            else -> HbColors.WarningBg
+                            AvailabilitySeverity.READY -> BreezeTheme.colors.successBg
+                            AvailabilitySeverity.STALE -> BreezeTheme.colors.mutedSurface
+                            else -> BreezeTheme.colors.warningBg
                         },
                         fontSize = 10,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (active != null) HbColors.ActionOrange else HbColors.Muted, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (active != null) BreezeTheme.colors.action else BreezeTheme.colors.muted, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         active?.displayName ?: "尚未选择活动目标",
                         style = MaterialTheme.typography.titleLarge,
-                        color = if (active != null) HbColors.Charcoal else HbColors.Graphite,
+                        color = if (active != null) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -407,7 +409,7 @@ private fun ActiveTargetPanel(
                         active == null -> availability.subline
                         else -> "输入指向：${inputSourceLabel(ui)} → ${active.displayName}"
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -441,9 +443,9 @@ private fun QuickSwitchSection(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = "横屏快速切换面板", tint = HbColors.IndicatorOrange, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.Fullscreen, contentDescription = "横屏快速切换面板", tint = BreezeTheme.colors.indicator, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("全屏面板", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.IndicatorOrange, fontWeight = FontWeight.Bold))
+                    Text("全屏面板", style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.indicator, fontWeight = FontWeight.Bold))
                 }
                 Spacer(Modifier.width(8.dp))
                 Row(
@@ -453,8 +455,8 @@ private fun QuickSwitchSection(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("管理主机", style = MaterialTheme.typography.labelMedium.copy(color = HbColors.IndicatorOrange, fontWeight = FontWeight.Bold))
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.IndicatorOrange, modifier = Modifier.size(16.dp))
+                    Text("管理主机", style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.indicator, fontWeight = FontWeight.Bold))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = BreezeTheme.colors.indicator, modifier = Modifier.size(16.dp))
                 }
             }
         },
@@ -463,11 +465,11 @@ private fun QuickSwitchSection(
     if (ui.pairedHosts.isEmpty()) {
         HbCard(modifier = Modifier.fillMaxWidth(), onClick = onDiscover) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Devices, contentDescription = null, tint = HbColors.IndicatorOrange, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.Devices, contentDescription = null, tint = BreezeTheme.colors.indicator, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("还没有已配对主机", style = MaterialTheme.typography.titleSmall, color = HbColors.Charcoal)
-                    Text("去发现局域网里的手机桥接或 PC 目标", style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite))
+                    Text("还没有已配对主机", style = MaterialTheme.typography.titleSmall, color = BreezeTheme.colors.onSurface)
+                    Text("去发现局域网里的手机桥接或 PC 目标", style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant))
                 }
             }
         }
@@ -492,8 +494,8 @@ private fun QuickSwitchTile(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val bg = if (active) HbColors.OrangeWash else HbColors.White
-    val border = if (active) HbColors.IndicatorOrange else HbColors.Border
+    val bg = if (active) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface
+    val border = if (active) BreezeTheme.colors.indicator else BreezeTheme.colors.border
     Column(
         modifier = Modifier
             .width(164.dp)
@@ -505,12 +507,12 @@ private fun QuickSwitchTile(
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (active) HbColors.ActionOrange else HbColors.Graphite, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (active) BreezeTheme.colors.action else BreezeTheme.colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 host.displayName,
                 style = MaterialTheme.typography.titleSmall,
-                color = HbColors.Charcoal,
+                color = BreezeTheme.colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -524,7 +526,7 @@ private fun QuickSwitchTile(
                 host.pairingState == com.codingme.wifihid.control.model.PairingState.AUTH_FAILED -> "认证失败 · 重新配对"
                 else -> "离线 · 点击重连"
             },
-            style = MonoSmallStyle.copy(fontSize = 10.sp, color = if (active) HbColors.ActionOrange else HbColors.Graphite),
+            style = MonoSmallStyle.copy(fontSize = 10.sp, color = if (active) BreezeTheme.colors.action else BreezeTheme.colors.onSurfaceVariant),
             maxLines = 1,
         )
     }
@@ -554,7 +556,7 @@ private fun LinkStrip(
                     is NetworkState.Failed -> "连接失败"
                     else -> "未配置"
                 },
-                tint = if (network is NetworkState.Connected) HbColors.Success else HbColors.Warning,
+                tint = if (network is NetworkState.Connected) BreezeTheme.colors.successText else BreezeTheme.colors.warningText,
                 onClick = onGoWifi,
             )
             LinkCell(
@@ -562,7 +564,7 @@ private fun LinkStrip(
                 icon = Icons.Rounded.Keyboard,
                 title = "键盘",
                 value = (hid as? PhysicalHidState.Connected)?.deviceName ?: "未连接",
-                tint = if (hid is PhysicalHidState.Connected) HbColors.Success else HbColors.Muted,
+                tint = if (hid is PhysicalHidState.Connected) BreezeTheme.colors.successText else BreezeTheme.colors.muted,
                 onClick = onGoKeyboard,
             )
             LinkCell(
@@ -574,7 +576,7 @@ private fun LinkStrip(
                     ui.input.remoteText.supported -> "可用"
                     else -> "固件不支持"
                 },
-                tint = if (availability.canSendRemoteTextNow) HbColors.Success else HbColors.Muted,
+                tint = if (availability.canSendRemoteTextNow) BreezeTheme.colors.successText else BreezeTheme.colors.muted,
                 onClick = onGoKeyboard,
             )
         }
@@ -597,8 +599,8 @@ private fun LinkCell(
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Column {
-            Text(title, style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Graphite, fontSize = 10.sp))
-            Text(value, style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 10.sp))
+            Text(value, style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

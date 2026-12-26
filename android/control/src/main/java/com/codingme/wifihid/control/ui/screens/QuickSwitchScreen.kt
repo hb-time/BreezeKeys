@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -130,7 +132,7 @@ fun QuickSwitchScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HbColors.Background)
+            .background(BreezeTheme.colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -209,7 +211,7 @@ private fun PanelHeader(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = "返回",
-            tint = HbColors.Charcoal,
+            tint = BreezeTheme.colors.onSurface,
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
@@ -224,13 +226,13 @@ private fun PanelHeader(
                     fontFamily = NotoScFamily,
                     fontWeight = FontWeight.Black,
                     fontSize = 26.sp,
-                    color = HbColors.Charcoal,
+                    color = BreezeTheme.colors.onSurface,
                 )
                 Spacer(Modifier.width(10.dp))
                 PillBadge(
                     text = if (linkOk) "控制链路在线" else "控制链路断开",
-                    foreground = if (linkOk) HbColors.Success else HbColors.Warning,
-                    background = if (linkOk) HbColors.SuccessBg else HbColors.WarningBg,
+                    foreground = if (linkOk) BreezeTheme.colors.successText else BreezeTheme.colors.warningText,
+                    background = if (linkOk) BreezeTheme.colors.successBg else BreezeTheme.colors.warningBg,
                     dot = true,
                     fontSize = 10,
                 )
@@ -239,7 +241,7 @@ private fun PanelHeader(
                 text = "$hostCount 台已配对主机 · ${mode.hint}",
                 fontFamily = JakartaFamily,
                 fontSize = 12.sp,
-                color = HbColors.Graphite,
+                color = BreezeTheme.colors.onSurfaceVariant,
             )
         }
 
@@ -255,7 +257,7 @@ private fun PanelHeader(
             Icon(
                 imageVector = Icons.Rounded.Devices,
                 contentDescription = null,
-                tint = HbColors.BrandOrange,
+                tint = BreezeTheme.colors.brand,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(5.dp))
@@ -264,7 +266,7 @@ private fun PanelHeader(
                 fontFamily = NotoScFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = HbColors.BrandOrange,
+                color = BreezeTheme.colors.brand,
             )
         }
     }
@@ -275,8 +277,8 @@ private fun ModeSwitch(mode: QuickSwitchMode, onMode: (QuickSwitchMode) -> Unit)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(HbColors.White)
-            .border(1.dp, HbColors.Border, RoundedCornerShape(50))
+            .background(BreezeTheme.colors.surface)
+            .border(1.dp, BreezeTheme.colors.border, RoundedCornerShape(50))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -305,7 +307,7 @@ private fun ModeChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) HbColors.OrangeWash else Color.Transparent)
+            .background(if (selected) BreezeTheme.colors.activeSurface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -313,7 +315,7 @@ private fun ModeChip(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) HbColors.BrandOrange else HbColors.Muted,
+            tint = if (selected) BreezeTheme.colors.brand else BreezeTheme.colors.muted,
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(5.dp))
@@ -322,7 +324,7 @@ private fun ModeChip(
             fontFamily = NotoScFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 11.sp,
-            color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+            color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
         )
     }
 }
@@ -392,8 +394,8 @@ private fun PagerIndicators(
                 modifier = Modifier
                     .padding(horizontal = 3.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (selected) HbColors.Charcoal else HbColors.White)
-                    .border(1.dp, if (selected) HbColors.Charcoal else HbColors.Border, RoundedCornerShape(50))
+                    .background(if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.surface)
+                    .border(1.dp, if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.border, RoundedCornerShape(50))
                     .clickable { onJump(page) }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -404,9 +406,9 @@ private fun PagerIndicators(
                         .clip(CircleShape)
                         .background(
                             when {
-                                host.active && host.connected -> HbColors.BrandOrange
-                                host.connected -> HbColors.Success
-                                else -> if (selected) Color.White.copy(alpha = 0.5f) else HbColors.Muted
+                                host.active && host.connected -> BreezeTheme.colors.brand
+                                host.connected -> BreezeTheme.colors.successText
+                                else -> if (selected) BreezeTheme.colors.surface.copy(alpha = 0.5f) else BreezeTheme.colors.muted
                             },
                         ),
                 )
@@ -416,7 +418,7 @@ private fun PagerIndicators(
                     fontFamily = JakartaFamily,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 10.sp,
-                    color = if (selected) Color.White else HbColors.Graphite,
+                    color = if (selected) BreezeTheme.colors.surface else BreezeTheme.colors.onSurfaceVariant,
                 )
             }
         }
@@ -450,7 +452,7 @@ private fun RowLayout(
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
             "长按卡片拖动 · 松手与目标卡片交换顺序",
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.muted),
             modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 4.dp),
         )
         CompositionLocalProvider(LocalViewConfiguration provides reorderConfig) {
@@ -524,14 +526,14 @@ private fun QuickHostCard(
 ) {
     val shape = RoundedCornerShape(22.dp)
     val bg = when {
-        active -> HbColors.OrangeWash
-        host.connected -> HbColors.White
-        else -> Color(0xFFF1F1F4)
+        active -> BreezeTheme.colors.activeSurface
+        host.connected -> BreezeTheme.colors.surface
+        else -> BreezeTheme.colors.mutedSurface
     }
     val borderColor = when {
-        active -> HbColors.BrandOrange
-        host.connected -> HbColors.Border
-        else -> HbColors.Border.copy(alpha = 0.7f)
+        active -> BreezeTheme.colors.brand
+        host.connected -> BreezeTheme.colors.border
+        else -> BreezeTheme.colors.border.copy(alpha = 0.7f)
     }
     Column(
         modifier = modifier
@@ -546,7 +548,7 @@ private fun QuickHostCard(
                 modifier = Modifier
                     .size(if (large) 40.dp else 34.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (active) HbColors.BrandOrange else Color(0xFFEAEBEF)),
+                    .background(if (active) BreezeTheme.colors.brand else BreezeTheme.colors.mutedSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -554,7 +556,7 @@ private fun QuickHostCard(
                     fontFamily = JakartaFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (large) 17.sp else 14.sp,
-                    color = if (active) Color.White else HbColors.Graphite,
+                    color = if (active) Color(0xFF1E1E24) else BreezeTheme.colors.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -564,7 +566,7 @@ private fun QuickHostCard(
                     fontFamily = NotoScFamily,
                     fontWeight = FontWeight.Black,
                     fontSize = if (large) 24.sp else 20.sp,
-                    color = if (host.connected) HbColors.Charcoal else HbColors.Muted,
+                    color = if (host.connected) BreezeTheme.colors.onSurface else BreezeTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -572,14 +574,14 @@ private fun QuickHostCard(
                     text = host.endpoint,
                     style = MonoSmallStyle.copy(
                         fontSize = if (large) 12.sp else 10.sp,
-                        color = if (host.connected) HbColors.Graphite else HbColors.Muted,
+                        color = if (host.connected) BreezeTheme.colors.onSurfaceVariant else BreezeTheme.colors.muted,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (active) {
-                PulseDot(color = HbColors.BrandOrange, size = 9.dp)
+                PulseDot(color = BreezeTheme.colors.brand, size = 9.dp)
             }
         }
 
@@ -591,15 +593,15 @@ private fun QuickHostCard(
             PhasePill(host)
             PillBadge(
                 text = if (host.enc) "加密" else "明文",
-                foreground = HbColors.Graphite,
-                background = Color.White,
+                foreground = BreezeTheme.colors.onSurfaceVariant,
+                background = BreezeTheme.colors.surface,
                 fontSize = 10,
             )
             if (host.connected && host.rttMs != null) {
                 PillBadge(
                     text = "RTT ${host.rttMs} ms",
-                    foreground = HbColors.Graphite,
-                    background = Color.White,
+                    foreground = BreezeTheme.colors.onSurfaceVariant,
+                    background = BreezeTheme.colors.surface,
                     fontSize = 10,
                 )
             }
@@ -614,7 +616,7 @@ private fun QuickHostCard(
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
-                    color = HbColors.BrandOrange,
+                    color = BreezeTheme.colors.brand,
                     strokeWidth = 2.dp,
                 )
                 Text(
@@ -622,14 +624,14 @@ private fun QuickHostCard(
                     fontFamily = NotoScFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
-                    color = HbColors.BrandOrange,
+                    color = BreezeTheme.colors.brand,
                 )
             }
             active -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = HbColors.BrandOrange,
+                    tint = BreezeTheme.colors.brand,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -638,7 +640,7 @@ private fun QuickHostCard(
                     fontFamily = NotoScFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = HbColors.BrandOrange,
+                    color = BreezeTheme.colors.brand,
                 )
             }
             host.connected -> PrimaryButton(
@@ -654,8 +656,8 @@ private fun QuickHostCard(
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Rounded.Refresh,
                 height = 44.dp,
-                contentColor = HbColors.Warning,
-                borderColor = HbColors.Warning,
+                contentColor = BreezeTheme.colors.warningText,
+                borderColor = BreezeTheme.colors.warningText,
             )
             else -> SecondaryButton(
                 text = "离线 · 重连并切换",
@@ -671,12 +673,12 @@ private fun QuickHostCard(
 @Composable
 private fun PhasePill(host: HostEntry) {
     val (text, fg, bg) = when (host.phase) {
-        HostPhase.OnlineActive -> Triple("当前活动", HbColors.BrandOrange, HbColors.OrangeWash)
-        HostPhase.OnlineInactive -> Triple("在线", HbColors.Success, HbColors.SuccessBg)
-        HostPhase.AuthFailed -> Triple("认证失败", HbColors.Warning, HbColors.WarningBg)
-        HostPhase.PairedOffline -> Triple("离线", HbColors.Muted, Color.White)
-        HostPhase.Discovered -> Triple("未配对", HbColors.Graphite, Color.White)
-        HostPhase.Undiscovered -> Triple("未知", HbColors.Graphite, Color.White)
+        HostPhase.OnlineActive -> Triple("当前活动", BreezeTheme.colors.onSurface, BreezeTheme.colors.activeSurface)
+        HostPhase.OnlineInactive -> Triple("在线", BreezeTheme.colors.successText, BreezeTheme.colors.successBg)
+        HostPhase.AuthFailed -> Triple("认证失败", BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg)
+        HostPhase.PairedOffline -> Triple("离线", BreezeTheme.colors.muted, BreezeTheme.colors.surface)
+        HostPhase.Discovered -> Triple("未配对", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.surface)
+        HostPhase.Undiscovered -> Triple("未知", BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.surface)
     }
     PillBadge(text = text, foreground = fg, background = bg, dot = true, fontSize = 10)
 }
@@ -700,7 +702,7 @@ private fun PanelFooter(
         Icon(
             imageVector = if (mode == QuickSwitchMode.Slide) Icons.Rounded.ViewCarousel else Icons.Rounded.ViewWeek,
             contentDescription = null,
-            tint = HbColors.Muted,
+            tint = BreezeTheme.colors.muted,
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(6.dp))
@@ -711,7 +713,7 @@ private fun PanelFooter(
             },
             fontFamily = JakartaFamily,
             fontSize = 11.sp,
-            color = HbColors.Graphite,
+            color = BreezeTheme.colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -741,7 +743,7 @@ private fun PanelFooter(
                 fontFamily = JakartaFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
-                color = if (activeIndex >= 0) HbColors.BrandOrange else HbColors.Muted,
+                color = if (activeIndex >= 0) BreezeTheme.colors.brand else BreezeTheme.colors.muted,
             )
         }
     }
@@ -755,12 +757,12 @@ private fun NeighborChip(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
-    val fg = if (enabled) HbColors.Charcoal else HbColors.Muted
+    val fg = if (enabled) BreezeTheme.colors.onSurface else BreezeTheme.colors.muted
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(if (enabled) HbColors.White else Color(0xFFF1F1F4))
-            .border(1.dp, HbColors.Border, shape)
+            .background(if (enabled) BreezeTheme.colors.surface else BreezeTheme.colors.mutedSurface)
+            .border(1.dp, BreezeTheme.colors.border, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -769,7 +771,7 @@ private fun NeighborChip(
             Icon(
                 imageVector = Icons.Rounded.ChevronLeft,
                 contentDescription = null,
-                tint = if (enabled) HbColors.BrandOrange else HbColors.Muted,
+                tint = if (enabled) BreezeTheme.colors.brand else BreezeTheme.colors.muted,
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(3.dp))
@@ -787,7 +789,7 @@ private fun NeighborChip(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = if (enabled) HbColors.BrandOrange else HbColors.Muted,
+                tint = if (enabled) BreezeTheme.colors.brand else BreezeTheme.colors.muted,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -800,15 +802,15 @@ fun QuickSwitchEntryHint(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(HbColors.White)
-            .border(1.dp, HbColors.Border, RoundedCornerShape(12.dp))
+            .background(BreezeTheme.colors.surface)
+            .border(1.dp, BreezeTheme.colors.border, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Fullscreen,
             contentDescription = null,
-            tint = HbColors.BrandOrange,
+            tint = BreezeTheme.colors.brand,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(6.dp))
@@ -817,7 +819,7 @@ fun QuickSwitchEntryHint(modifier: Modifier = Modifier) {
             fontFamily = NotoScFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
-            color = HbColors.Charcoal,
+            color = BreezeTheme.colors.onSurface,
         )
     }
 }

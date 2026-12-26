@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -187,9 +189,9 @@ fun ControlApp(vm: ControlViewModel = viewModel()) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(HbColors.Background)) {
+    Box(modifier = Modifier.fillMaxSize().background(BreezeTheme.colors.background)) {
         Scaffold(
-            containerColor = HbColors.Background,
+            containerColor = BreezeTheme.colors.background,
             contentWindowInsets = WindowInsets.safeDrawing,
         ) { inner ->
             Box(modifier = Modifier.fillMaxSize().padding(inner)) {
@@ -418,8 +420,8 @@ private fun HbBottomBar(
                 spotColor = Color(0x1A000000),
             )
             .clip(shape)
-            .background(HbColors.White)
-            .border(1.dp, HbColors.Border, shape)
+            .background(BreezeTheme.colors.surface)
+            .border(1.dp, BreezeTheme.colors.border, shape)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -439,13 +441,13 @@ private fun HbBottomBar(
                         .width(46.dp)
                         .height(28.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) HbColors.OrangeWash else Color.Transparent),
+                        .background(if (selected) BreezeTheme.colors.activeSurface else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) HbColors.BrandOrange else HbColors.Graphite,
+                        tint = if (selected) BreezeTheme.colors.brand else BreezeTheme.colors.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -455,7 +457,7 @@ private fun HbBottomBar(
                     fontFamily = NotoScFamily,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 11.sp,
-                    color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+                    color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
                 )
             }
         }

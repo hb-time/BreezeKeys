@@ -86,8 +86,8 @@
 ## 7. 布局与无障碍红线
 
 - `Scaffold` insets + 顶/底 padding；表单页 `imePadding()`；禁止固定像素宽高。
-- 深色模式：先提供 `darkColorScheme` 与扩展色，页面迁移完成后再统一开启；未迁移页面
-  不得半深半浅。
+- 深色模式：`BreezeColors`/`BreezeTheme.colors` 已覆盖全部控制端页面，主题跟随系统；
+  系统栏使用 `enableEdgeToEdge()` 自动深浅图标。实机深色截图仍 BLOCKED（ADB）。
 - 每页最多一层卡片嵌套；低频信息（IP/端口/RTT/PSK/删除）下沉到详情/诊断。
 - 状态色不得只靠颜色区分，必须配文字/图标。
 

@@ -1,11 +1,13 @@
 package com.codingme.wifihid.control.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -61,13 +63,17 @@ private val HbShapes = Shapes(
 
 @Composable
 fun WifiHidControlTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) HbDarkColorScheme else HbLightColorScheme,
-        typography = AppTypography,
-        shapes = HbShapes,
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalBreezeColors provides if (darkTheme) DarkBreezeColors else LightBreezeColors,
+    ) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) HbDarkColorScheme else HbLightColorScheme,
+            typography = AppTypography,
+            shapes = HbShapes,
+            content = content,
+        )
+    }
 }

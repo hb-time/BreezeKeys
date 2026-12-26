@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.components
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +41,11 @@ fun HbLogo(
     size: Dp = 40.dp,
 ) {
     Box(modifier = modifier.size(size)) {
+        val charcoal = BreezeTheme.colors.onSurface
+        val orange = BreezeTheme.colors.brand
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
-            val charcoal = HbColors.Charcoal
-            val orange = HbColors.BrandOrange
 
             // Balloon + knot
             drawOval(
@@ -154,7 +156,7 @@ fun HbWordmark(
                 fontFamily = FredokaFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (compact) 18.sp else 20.sp,
-                color = if (onDark) Color.White else HbColors.Charcoal,
+                color = if (onDark) Color.White else BreezeTheme.colors.onSurface,
                 lineHeight = if (compact) 20.sp else 22.sp,
             )
             Spacer(Modifier.height(1.dp))
@@ -164,7 +166,7 @@ fun HbWordmark(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = if (compact) 8.sp else 9.sp,
                 letterSpacing = 1.4.sp,
-                color = if (onDark) HbColors.OrangeLight else HbColors.BrandOrange,
+                color = if (onDark) BreezeTheme.colors.brand else BreezeTheme.colors.brand,
                 lineHeight = 11.sp,
             )
         }
@@ -175,9 +177,10 @@ fun HbWordmark(
 @Composable
 fun HbEmptyLogo(modifier: Modifier = Modifier, size: Dp = 96.dp) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        val halo = BreezeTheme.colors.activeSurface
         Canvas(modifier = Modifier.size(size)) {
             // Soft warm halo behind the flat mark
-            drawCircle(color = HbColors.OrangeWash, radius = this.size.minDimension * 0.50f)
+            drawCircle(color = halo, radius = this.size.minDimension * 0.50f)
         }
         HbLogo(size = size * 0.74f)
     }

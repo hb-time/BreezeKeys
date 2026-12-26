@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.screens
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,7 +110,7 @@ fun SettingsScreen(
         HbCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.size(66.dp).clip(CircleShape).background(HbColors.OrangeWash),
+                    modifier = Modifier.size(66.dp).clip(CircleShape).background(BreezeTheme.colors.activeSurface),
                     contentAlignment = Alignment.Center,
                 ) {
                     HbLogo(size = 52.dp)
@@ -121,23 +123,23 @@ fun SettingsScreen(
                             fontFamily = FredokaFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
-                            color = HbColors.Charcoal,
+                            color = BreezeTheme.colors.onSurface,
                             maxLines = 1,
                         )
-                        if (state.mockMode) PillBadge("演示", HbColors.BrandOrange, HbColors.OrangeWash, fontSize = 10)
+                        if (state.mockMode) PillBadge("演示", BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface, fontSize = 10)
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
                         "fw ${state.device.firmware}",
-                        style = MonoSmallStyle.copy(color = HbColors.Graphite, fontSize = 11.sp),
+                        style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     )
                     Spacer(Modifier.height(5.dp))
                     val (fg, bg, label) = when (state.ble) {
-                        BleLinkState.Connected -> Triple(HbColors.Success, HbColors.SuccessBg, "BLE 已连接" + (state.bleDeviceName?.let { " · $it" } ?: ""))
-                        BleLinkState.Connecting -> Triple(HbColors.Warning, HbColors.WarningBg, "BLE 连接中")
-                        BleLinkState.Reconnecting -> Triple(HbColors.Warning, HbColors.WarningBg, "BLE 重连中")
-                        BleLinkState.Failed -> Triple(HbColors.Error, HbColors.ErrorBg, "BLE 连接失败")
-                        BleLinkState.Disconnected -> Triple(HbColors.Graphite, HbColors.Background, "BLE 未连接")
+                        BleLinkState.Connected -> Triple(BreezeTheme.colors.successText, BreezeTheme.colors.successBg, "BLE 已连接" + (state.bleDeviceName?.let { " · $it" } ?: ""))
+                        BleLinkState.Connecting -> Triple(BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, "BLE 连接中")
+                        BleLinkState.Reconnecting -> Triple(BreezeTheme.colors.warningText, BreezeTheme.colors.warningBg, "BLE 重连中")
+                        BleLinkState.Failed -> Triple(BreezeTheme.colors.errorText, BreezeTheme.colors.errorBg, "BLE 连接失败")
+                        BleLinkState.Disconnected -> Triple(BreezeTheme.colors.onSurfaceVariant, BreezeTheme.colors.background, "BLE 未连接")
                     }
                     PillBadge(label, fg, bg, dot = state.ble == BleLinkState.Connected, fontSize = 10)
                 }
@@ -150,8 +152,8 @@ fun SettingsScreen(
                 enabled = state.ble != BleLinkState.Disconnected,
                 icon = Icons.Rounded.BluetoothDisabled,
                 height = 44.dp,
-                contentColor = HbColors.Error,
-                borderColor = HbColors.Error.copy(alpha = 0.3f),
+                contentColor = BreezeTheme.colors.errorText,
+                borderColor = BreezeTheme.colors.errorText.copy(alpha = 0.3f),
             )
         }
 
@@ -167,7 +169,7 @@ fun SettingsScreen(
                         fontFamily = NotoScFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        color = HbColors.Charcoal,
+                        color = BreezeTheme.colors.onSurface,
                     )
                     Spacer(Modifier.height(3.dp))
                     val ota = state.device.ota
@@ -182,7 +184,7 @@ fun SettingsScreen(
                         },
                         fontFamily = NotoScFamily,
                         fontSize = 12.sp,
-                        color = HbColors.Graphite,
+                        color = BreezeTheme.colors.onSurfaceVariant,
                     )
                 }
                 SecondaryButton(
@@ -223,17 +225,17 @@ fun SettingsScreen(
             state.device.resetReason?.let { InfoRow("复位原因", it, mono = true) }
             InfoRow("运行时间", formatUptime(state.device.uptimeSec), mono = true)
 
-            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(HbColors.Border))
+            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(BreezeTheme.colors.border))
             Text(
                 "当前活动连接列表",
-                style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Graphite, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurfaceVariant, fontWeight = FontWeight.Bold),
             )
             Spacer(Modifier.height(6.dp))
             val online = state.hosts.filter { it.connected }.sortedByDescending { it.active }
             if (online.isEmpty()) {
                 Text(
                     "暂无在线主机会话",
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Muted),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.muted),
                 )
             } else {
                 online.forEach { h ->
@@ -244,21 +246,21 @@ fun SettingsScreen(
                     ) {
                         Text(
                             "[${h.index}]",
-                            style = MonoSmallStyle.copy(color = HbColors.BrandOrange, fontSize = 11.sp),
+                            style = MonoSmallStyle.copy(color = BreezeTheme.colors.brand, fontSize = 11.sp),
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "${h.name} · ${h.host}:${h.port}",
-                                style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Charcoal, fontWeight = FontWeight.Medium, fontSize = 12.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurface, fontWeight = FontWeight.Medium, fontSize = 12.sp),
                                 maxLines = 1,
                             )
                             Text(
                                 "${if (h.enc) "ChaCha20-Poly1305" else "明文 v1"} · RTT ${h.rttMs ?: "—"} ms",
-                                style = MonoSmallStyle.copy(color = HbColors.Graphite, fontSize = 10.sp),
+                                style = MonoSmallStyle.copy(color = BreezeTheme.colors.onSurfaceVariant, fontSize = 10.sp),
                             )
                         }
                         if (h.active) {
-                            PillBadge("活动", HbColors.BrandOrange, HbColors.OrangeWash, fontSize = 10)
+                            PillBadge("活动", BreezeTheme.colors.brand, BreezeTheme.colors.activeSurface, fontSize = 10)
                         }
                     }
                 }
@@ -279,18 +281,18 @@ fun SettingsScreen(
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconBadge(icon = Icons.Rounded.RestartAlt, tint = HbColors.Charcoal, background = HbColors.Background, size = 40.dp, iconSize = 20.dp, corner = 12.dp)
+                IconBadge(icon = Icons.Rounded.RestartAlt, tint = BreezeTheme.colors.onSurface, background = BreezeTheme.colors.background, size = 40.dp, iconSize = 20.dp, corner = 12.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("重启 ESP", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = HbColors.Charcoal)
+                    Text("重启 ESP", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = BreezeTheme.colors.onSurface)
                     Text(
                         "释放全部会话并软重启；NVS 中的 Wi-Fi、主机表与键盘记录保留。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                     )
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.Muted, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = BreezeTheme.colors.muted, modifier = Modifier.size(20.dp))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(HbColors.Border))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(BreezeTheme.colors.border))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -299,16 +301,16 @@ fun SettingsScreen(
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconBadge(icon = Icons.Rounded.DeleteForever, tint = HbColors.Error, background = HbColors.ErrorBg, size = 40.dp, iconSize = 20.dp, corner = 12.dp)
+                IconBadge(icon = Icons.Rounded.DeleteForever, tint = BreezeTheme.colors.errorText, background = BreezeTheme.colors.errorBg, size = 40.dp, iconSize = 20.dp, corner = 12.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("恢复出厂设置", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = HbColors.Error)
+                    Text("恢复出厂设置", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = BreezeTheme.colors.errorText)
                     Text(
                         "释放全部会话并清空 NVS：Wi-Fi、主机表 / PSK、键盘记录；重启后回到 S1。",
-                        style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 17.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 17.sp),
                     )
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = HbColors.Error, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = BreezeTheme.colors.errorText, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -357,7 +359,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "用于验证扫描为空、密码错误、获取 IP 超时、非 HID、PSK 轮换、目标离线与断线自动重连等过渡 / 错误态。",
-                    style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
                 )
                 Spacer(Modifier.height(12.dp))
                 SecondaryButton(
@@ -399,11 +401,11 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(panelShape)
-                .background(HbColors.Charcoal)
+                .background(BreezeTheme.colors.onSurface)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(HbColors.BrandOrange))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
                 Text(
                     "wifihid-ctrl · write 0x…0002 / notify 0x…0003",
                     style = MonoSmallStyle.copy(color = Color.White.copy(alpha = 0.55f), fontSize = 9.sp),
@@ -419,9 +421,9 @@ fun SettingsScreen(
             } else {
                 logs.takeLast(16).forEach { entry ->
                     val tagColor = when (entry.dir) {
-                        LogDir.Tx -> HbColors.OrangeLight
-                        LogDir.Rx -> HbColors.Success
-                        LogDir.Sys -> HbColors.Muted
+                        LogDir.Tx -> BreezeTheme.colors.brand
+                        LogDir.Rx -> BreezeTheme.colors.successText
+                        LogDir.Sys -> BreezeTheme.colors.muted
                     }
                     val tag = when (entry.dir) {
                         LogDir.Tx -> "TX"
@@ -457,7 +459,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
         Text(
             "BreezeKeys Control Terminal 0.1.0 · 独立 BLE GATT Client\n控制链路不依赖 Wi-Fi；Just Works 配对仅建议在可信环境使用。",
-            style = MaterialTheme.typography.labelSmall.copy(color = HbColors.Muted, lineHeight = 15.sp),
+            style = MaterialTheme.typography.labelSmall.copy(color = BreezeTheme.colors.muted, lineHeight = 15.sp),
         )
         Spacer(Modifier.height(32.dp))
     }
@@ -494,7 +496,7 @@ fun SettingsScreen(
 private fun ScenarioGroup(label: String, content: @Composable () -> Unit) {
     Text(
         label,
-        style = MaterialTheme.typography.labelMedium.copy(color = HbColors.Graphite, fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.labelMedium.copy(color = BreezeTheme.colors.onSurfaceVariant, fontWeight = FontWeight.Bold),
         modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
     )
     FlowRow(
@@ -511,20 +513,20 @@ private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) HbColors.OrangeWash else HbColors.White)
-            .border(1.dp, if (selected) HbColors.BrandOrange else HbColors.Border, shape)
+            .background(if (selected) BreezeTheme.colors.activeSurface else BreezeTheme.colors.surface)
+            .border(1.dp, if (selected) BreezeTheme.colors.brand else BreezeTheme.colors.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(HbColors.BrandOrange))
+        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
         Text(
             text = label,
             fontFamily = NotoScFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 11.sp,
-            color = if (selected) HbColors.Charcoal else HbColors.Graphite,
+            color = if (selected) BreezeTheme.colors.onSurface else BreezeTheme.colors.onSurfaceVariant,
             maxLines = 1,
         )
     }

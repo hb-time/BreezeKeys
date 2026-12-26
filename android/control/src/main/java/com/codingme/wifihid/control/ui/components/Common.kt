@@ -1,5 +1,7 @@
 package com.codingme.wifihid.control.ui.components
 
+import com.codingme.wifihid.control.ui.theme.BreezeTheme
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -66,8 +68,8 @@ import com.codingme.wifihid.control.ui.theme.NotoScFamily
 @Composable
 fun HbCard(
     modifier: Modifier = Modifier,
-    background: Color = HbColors.White,
-    borderColor: Color = HbColors.Border,
+    background: Color = BreezeTheme.colors.surface,
+    borderColor: Color = BreezeTheme.colors.border,
     borderWidth: Dp = 1.dp,
     corner: Dp = 20.dp,
     padding: PaddingValues = PaddingValues(16.dp),
@@ -96,10 +98,10 @@ fun PrimaryButton(
         modifier = modifier.height(height),
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = HbColors.ActionOrange,
-            contentColor = Color.White,
-            disabledContainerColor = Color(0xFFFFC98F),
-            disabledContentColor = Color.White,
+            containerColor = BreezeTheme.colors.action,
+            contentColor = BreezeTheme.colors.onAction,
+            disabledContainerColor = BreezeTheme.colors.action.copy(alpha = 0.35f),
+            disabledContentColor = BreezeTheme.colors.onAction.copy(alpha = 0.7f),
         ),
         contentPadding = PaddingValues(horizontal = 18.dp),
         elevation = ButtonDefaults.buttonElevation(
@@ -111,7 +113,7 @@ fun PrimaryButton(
         ),
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = BreezeTheme.colors.onAction, strokeWidth = 2.dp)
         } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         }
@@ -135,9 +137,9 @@ fun SecondaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
     height: Dp = 46.dp,
-    contentColor: Color = HbColors.Charcoal,
-    borderColor: Color = HbColors.Border,
-    background: Color = HbColors.White,
+    contentColor: Color = BreezeTheme.colors.onSurface,
+    borderColor: Color = BreezeTheme.colors.border,
+    background: Color = BreezeTheme.colors.surface,
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -147,13 +149,13 @@ fun SecondaryButton(
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = background,
             contentColor = contentColor,
-            disabledContentColor = HbColors.Muted,
+            disabledContentColor = BreezeTheme.colors.muted,
         ),
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         contentPadding = PaddingValues(horizontal = 14.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = HbColors.BrandOrange, strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = BreezeTheme.colors.brand, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -177,21 +179,21 @@ fun MiniButton(
 ) {
     val shape = RoundedCornerShape(12.dp)
     val bg = when {
-        !enabled -> if (primary) Color(0xFFFFD9B3) else HbColors.Background
-        primary -> HbColors.ActionOrange
-        else -> HbColors.White
+        !enabled -> if (primary) BreezeTheme.colors.action.copy(alpha = 0.35f) else BreezeTheme.colors.background
+        primary -> BreezeTheme.colors.action
+        else -> BreezeTheme.colors.surface
     }
     val fg = when {
-        !enabled -> if (primary) Color.White else HbColors.Muted
-        primary -> Color.White
-        else -> HbColors.Charcoal
+        !enabled -> if (primary) BreezeTheme.colors.onAction.copy(alpha = 0.7f) else BreezeTheme.colors.muted
+        primary -> BreezeTheme.colors.onAction
+        else -> BreezeTheme.colors.onSurface
     }
     Row(
         modifier = modifier
             .height(height)
             .clip(shape)
             .background(bg)
-            .then(if (primary) Modifier else Modifier.border(1.dp, HbColors.Border, shape))
+            .then(if (primary) Modifier else Modifier.border(1.dp, BreezeTheme.colors.border, shape))
             .clickable(enabled = enabled && !loading, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -214,9 +216,9 @@ fun IconActionButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = HbColors.Graphite,
-    background: Color = HbColors.White,
-    borderColor: Color = HbColors.Border,
+    tint: Color = BreezeTheme.colors.onSurfaceVariant,
+    background: Color = BreezeTheme.colors.surface,
+    borderColor: Color = BreezeTheme.colors.border,
     enabled: Boolean = true,
     size: Dp = 36.dp,
     iconSize: Dp = 18.dp,
@@ -226,15 +228,15 @@ fun IconActionButton(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(if (enabled) background else HbColors.Background)
-            .border(1.dp, if (enabled) borderColor else HbColors.Border.copy(alpha = 0.5f), shape)
+            .background(if (enabled) background else BreezeTheme.colors.background)
+            .border(1.dp, if (enabled) borderColor else BreezeTheme.colors.border.copy(alpha = 0.5f), shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) tint else HbColors.Muted,
+            tint = if (enabled) tint else BreezeTheme.colors.muted,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -304,8 +306,8 @@ fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
 fun SignalBars(
     rssi: Int?,
     modifier: Modifier = Modifier,
-    activeColor: Color = HbColors.BrandOrange,
-    inactiveColor: Color = HbColors.Border,
+    activeColor: Color = BreezeTheme.colors.brand,
+    inactiveColor: Color = BreezeTheme.colors.border,
     height: Dp = 16.dp,
 ) {
     val active = rssiBars(rssi)
@@ -343,18 +345,18 @@ fun SkeletonList(rows: Int = 3, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(HbColors.White)
-                    .border(1.dp, HbColors.Border, shape)
+                    .background(BreezeTheme.colors.surface)
+                    .border(1.dp, BreezeTheme.colors.border, shape)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(HbColors.Border.copy(alpha = alpha)))
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(BreezeTheme.colors.border.copy(alpha = alpha)))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth(0.52f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(HbColors.Border.copy(alpha = alpha)))
-                    Box(Modifier.fillMaxWidth(0.32f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(HbColors.Border.copy(alpha = alpha)))
+                    Box(Modifier.fillMaxWidth(0.52f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(BreezeTheme.colors.border.copy(alpha = alpha)))
+                    Box(Modifier.fillMaxWidth(0.32f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(BreezeTheme.colors.border.copy(alpha = alpha)))
                 }
-                Box(Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(10.dp)).background(HbColors.Border.copy(alpha = alpha * 0.7f)))
+                Box(Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(10.dp)).background(BreezeTheme.colors.border.copy(alpha = alpha * 0.7f)))
             }
         }
     }
@@ -375,10 +377,10 @@ fun BleStatusCapsule(
         BleLinkState.Failed -> "连接失败"
     }
     val (fg, bg) = when (link) {
-        BleLinkState.Connected -> HbColors.Success to HbColors.SuccessBg
-        BleLinkState.Connecting, BleLinkState.Reconnecting -> HbColors.Warning to HbColors.WarningBg
-        BleLinkState.Failed -> HbColors.Error to HbColors.ErrorBg
-        BleLinkState.Disconnected -> HbColors.Graphite to HbColors.White
+        BleLinkState.Connected -> BreezeTheme.colors.successText to BreezeTheme.colors.successBg
+        BleLinkState.Connecting, BleLinkState.Reconnecting -> BreezeTheme.colors.warningText to BreezeTheme.colors.warningBg
+        BleLinkState.Failed -> BreezeTheme.colors.errorText to BreezeTheme.colors.errorBg
+        BleLinkState.Disconnected -> BreezeTheme.colors.onSurfaceVariant to BreezeTheme.colors.surface
     }
     val shape = RoundedCornerShape(50)
     Row(
@@ -434,7 +436,7 @@ fun TopBarBrand(
             onClick = onSettingsClick,
             shape = CircleShape,
             size = 38.dp,
-            tint = HbColors.Charcoal,
+            tint = BreezeTheme.colors.onSurface,
         )
     }
 }
@@ -459,16 +461,16 @@ fun ScreenHeader(
                 onClick = onBack,
                 shape = CircleShape,
                 size = 40.dp,
-                tint = HbColors.Charcoal,
+                tint = BreezeTheme.colors.onSurface,
             )
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = HbColors.Charcoal, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = BreezeTheme.colors.onSurface, maxLines = 1)
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
                     maxLines = 2,
                 )
             }
@@ -481,7 +483,7 @@ fun ScreenHeader(
                 onClick = onSettings,
                 shape = CircleShape,
                 size = 40.dp,
-                tint = HbColors.Charcoal,
+                tint = BreezeTheme.colors.onSurface,
             )
         }
     }
@@ -499,7 +501,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Compos
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             letterSpacing = 0.6.sp,
-            color = HbColors.Graphite,
+            color = BreezeTheme.colors.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         if (trailing != null) trailing()
@@ -526,19 +528,19 @@ fun EmptyState(
         } else {
             IconBadge(
                 icon = icon,
-                tint = HbColors.BrandOrange,
-                background = HbColors.OrangeWash,
+                tint = BreezeTheme.colors.brand,
+                background = BreezeTheme.colors.activeSurface,
                 size = 68.dp,
                 iconSize = 30.dp,
                 corner = 22.dp,
             )
         }
         Spacer(Modifier.height(14.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = HbColors.Charcoal, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = BreezeTheme.colors.onSurface, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(
             text = body,
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite, lineHeight = 19.sp),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 19.sp),
             textAlign = TextAlign.Center,
         )
         if (actionText != null && onAction != null) {
@@ -565,13 +567,13 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = HbColors.White,
+        containerColor = BreezeTheme.colors.surface,
         shape = RoundedCornerShape(24.dp),
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = HbColors.Charcoal) },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = BreezeTheme.colors.onSurface) },
         text = {
             Text(
                 text = body,
-                style = MaterialTheme.typography.bodyMedium.copy(color = HbColors.Graphite, lineHeight = 21.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(color = BreezeTheme.colors.onSurfaceVariant, lineHeight = 21.sp),
             )
         },
         confirmButton = {
@@ -579,8 +581,8 @@ fun ConfirmDialog(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (danger) HbColors.Error else HbColors.ActionOrange,
-                    contentColor = Color.White,
+                    containerColor = if (danger) BreezeTheme.colors.errorText else BreezeTheme.colors.action,
+                    contentColor = BreezeTheme.colors.surface,
                 ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 elevation = ButtonDefaults.buttonElevation(
@@ -596,7 +598,7 @@ fun ConfirmDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(dismissText, fontFamily = NotoScFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = HbColors.Graphite)
+                Text(dismissText, fontFamily = NotoScFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = BreezeTheme.colors.onSurfaceVariant)
             }
         },
     )
@@ -616,15 +618,15 @@ fun ToastHost(toast: ToastEvent?, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .padding(horizontal = 24.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(HbColors.Charcoal)
+                    .background(BreezeTheme.colors.onSurface)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(HbColors.BrandOrange))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(BreezeTheme.colors.brand))
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.bodySmall.copy(color = Color.White, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.surface, fontWeight = FontWeight.Medium),
                     maxLines = 2,
                 )
             }
@@ -641,8 +643,8 @@ fun BleReconnectBanner(
 ) {
     if (link == BleLinkState.Connected) return
     val busy = link == BleLinkState.Reconnecting || link == BleLinkState.Connecting
-    val fg = if (busy) HbColors.Warning else HbColors.Error
-    val bg = if (busy) HbColors.WarningBg else HbColors.ErrorBg
+    val fg = if (busy) BreezeTheme.colors.warningText else BreezeTheme.colors.errorText
+    val bg = if (busy) BreezeTheme.colors.warningBg else BreezeTheme.colors.errorBg
     val shape = RoundedCornerShape(14.dp)
     val text = when {
         !message.isNullOrBlank() -> message
@@ -689,7 +691,7 @@ fun InfoRow(
     value: String,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
-    valueColor: Color = HbColors.Charcoal,
+    valueColor: Color = BreezeTheme.colors.onSurface,
 ) {
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -697,7 +699,7 @@ fun InfoRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
+            style = MaterialTheme.typography.bodySmall.copy(color = BreezeTheme.colors.onSurfaceVariant),
             modifier = Modifier.width(96.dp),
         )
         Text(
