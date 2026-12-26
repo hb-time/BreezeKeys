@@ -686,7 +686,7 @@ private fun HostCard(
                         )
                     }
                     if (row.connected && row.rttMs != null) {
-                        PillBadge("${row.rttMs} ms", HbColors.BrandOrange, Color.White, fontSize = 10)
+                        PillBadge("${row.rttMs} ms", HbColors.Charcoal, HbColors.OrangeWash, fontSize = 10)
                     }
                 }
             }

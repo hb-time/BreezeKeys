@@ -106,9 +106,6 @@ fun KeyboardScreen(
         )
         Spacer(Modifier.height(12.dp))
 
-        TextInputCard(state = state, onSend = onSendText, onStop = onStopText)
-        Spacer(Modifier.height(12.dp))
-
         if (connected) {
             ConnectedKeyboardCard(
                 state = state,
@@ -269,6 +266,11 @@ fun KeyboardScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(16.dp))
+        SectionLabel("远程文字输入 · 独立于物理键盘")
+        Spacer(Modifier.height(10.dp))
+        TextInputCard(state = state, onSend = onSendText, onStop = onStopText)
 
         Spacer(Modifier.height(110.dp))
     }
