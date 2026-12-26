@@ -510,9 +510,9 @@ private fun TextInputCard(
 
     val status = when {
         !info.supported -> "固件未声明 text_input 能力，升级 ESP 固件后可用"
-        host == null -> "没有活动在线主机：请先在「主机」页连接并切换"
+        host == null && !busy -> "没有活动在线主机：请先在「主机」页连接并切换"
         send.phase == TextPhase.Typing ->
-            "正在输入 ${send.sent}/${send.total} · 队列 ${send.queuedChunks} 块"
+            "正在向 ${send.targetName ?: host?.name ?: "目标"} 输入 ${send.sent}/${send.total} · 队列 ${send.queuedChunks} 块"
         send.phase == TextPhase.Done -> "已完成 ${send.total} 字符"
         send.phase == TextPhase.Aborted -> send.message ?: "已停止输入"
         send.phase == TextPhase.Error -> send.message ?: "输入失败"
@@ -529,7 +529,7 @@ private fun TextInputCard(
             IconBadge(
                 icon = Icons.Rounded.Keyboard,
                 tint = HbColors.White,
-                background = HbColors.BrandOrange,
+                background = HbColors.ActionOrange,
                 size = 40.dp,
                 iconSize = 20.dp,
             )
@@ -541,14 +541,20 @@ private fun TextInputCard(
                     color = HbColors.Charcoal,
                 )
                 Text(
-                    if (host != null) "注入到活动主机 ${host.name}" else "等待活动主机",
+                    if (busy) {
+                        "发送至 ${send.targetName ?: host?.name ?: "目标"}（锁定）"
+                    } else if (host != null) {
+                        "注入到活动主机 ${host.name}"
+                    } else {
+                        "等待活动主机"
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(color = HbColors.Graphite),
                 )
             }
             if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    color = HbColors.BrandOrange,
+                    color = HbColors.IndicatorOrange,
                     strokeWidth = 2.dp,
                 )
             }

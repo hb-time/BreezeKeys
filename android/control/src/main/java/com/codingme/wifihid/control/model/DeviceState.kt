@@ -225,6 +225,9 @@ data class TextSendState(
     val total: Int = 0,
     val remaining: Int = 0,
     val queuedChunks: Int = 0,
+    /** Snapshot of the active host when the send started; never drifts. */
+    val targetIndex: Int? = null,
+    val targetName: String? = null,
     val reason: String? = null,
     val message: String? = null,
 ) {
@@ -387,6 +390,8 @@ data class DeviceState(
     val inFlight: Int = 0,
     val offlinePrompt: OfflinePrompt? = null,
     val mockScenarios: MockScenarios = MockScenarios(),
+    /** Epoch millis of the last accepted ESP snapshot; drives Stale rendering. */
+    val lastStateAt: Long? = null,
 ) {
     val mainState: MainState
         get() = when {

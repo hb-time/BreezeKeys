@@ -96,7 +96,7 @@ fun PrimaryButton(
         modifier = modifier.height(height),
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = HbColors.BrandOrange,
+            containerColor = HbColors.ActionOrange,
             contentColor = Color.White,
             disabledContainerColor = Color(0xFFFFC98F),
             disabledContentColor = Color.White,
@@ -178,7 +178,7 @@ fun MiniButton(
     val shape = RoundedCornerShape(12.dp)
     val bg = when {
         !enabled -> if (primary) Color(0xFFFFD9B3) else HbColors.Background
-        primary -> HbColors.BrandOrange
+        primary -> HbColors.ActionOrange
         else -> HbColors.White
     }
     val fg = when {
@@ -579,7 +579,7 @@ fun ConfirmDialog(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (danger) HbColors.Error else HbColors.BrandOrange,
+                    containerColor = if (danger) HbColors.Error else HbColors.ActionOrange,
                     contentColor = Color.White,
                 ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),

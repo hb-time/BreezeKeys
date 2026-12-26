@@ -996,6 +996,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                 keyboard = snap.keyboard ?: cur.keyboard,
                 hosts = mergedHosts ?: cur.hosts,
                 textInput = snap.textInput ?: cur.textInput,
+                lastStateAt = System.currentTimeMillis(),
             )
         }
         if (awaitingFactoryReset) {
@@ -1159,6 +1160,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             toast("没有活动在线主机，请先连接并切换主机")
             return
         }
+        val activeTarget = cur.activeHost ?: return
         if (cur.textSend.active || textQueue.isNotEmpty()) {
             toast("上一段文字仍在输入，请稍候或先停止")
             return
@@ -1194,6 +1196,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
                     phase = TextPhase.Typing,
                     total = textTotalChars,
                     queuedChunks = textQueue.size,
+                    targetIndex = activeTarget.index,
+                    targetName = activeTarget.name,
                 ),
             )
         }

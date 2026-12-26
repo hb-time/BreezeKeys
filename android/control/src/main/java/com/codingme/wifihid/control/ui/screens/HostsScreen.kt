@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -637,15 +635,12 @@ private fun HostCard(
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            val isPc = row.name.contains("PC", ignoreCase = true) ||
-                row.name.contains("WIN", ignoreCase = true) ||
-                row.name.contains("DESKTOP", ignoreCase = true)
             IconBadge(
-                icon = if (isPc) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
+                icon = Icons.Rounded.Devices,
                 tint = when {
-                    active -> HbColors.BrandOrange
+                    active -> HbColors.ActionOrange
                     row.connected -> HbColors.Charcoal
-                    !row.paired -> HbColors.BrandOrange
+                    !row.paired -> HbColors.IndicatorOrange
                     else -> HbColors.Muted
                 },
                 background = when {
