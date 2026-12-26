@@ -52,3 +52,19 @@ Phase B（P0 编码：状态可信、权限恢复、首页切换、配网终态�
 
 Phase C 再处理：主机统一列表与通用图标、排序与活动身份解耦、输入/配对细节、Bridge、
 Windows DPI/托盘、Linux Symbolic、离线 OTA 与脱敏诊断。
+
+## Phase B 状态（2026-12-26）
+
+- B1 Tokens/Theme：完成（`#B84B00` 白字主按钮、v2 中性/语义色、深色方案就绪）；
+  `design/tokens.json` 与 `check_tokens.py` 同步通过。
+- B2 统一状态模型：完成（`BreezeUiState` + `toBreezeUiState()` + `deriveAvailability()`，
+  6 个纯函数测试）。
+- B3 首页重构：完成（首次设置清单 / 日常控制 / 陈旧横幅；移除 S1/S3 Hero）。
+- B4 配网终态：代码核对完成（失败步骤为 Error 状态、无 spinner、重试保留密码）；
+  真机错误密码复测 BLOCKED。
+- B5 真机/截图：**BLOCKED**（`adb` 设备 `farmer-3:5555` 离线，需重新开启无线调试）。
+- Bridge 配对 PSK 默认遮盖 + 复制敏感提示：完成（`:app:compileDebugKotlin` 通过）。
+- Windows 配对窗按工作区 85% 高度限制、点击复制内联反馈：完成（Rect/剪贴板实测）。
+
+证据、命令输出与未完成清单：`07-phase-b-evidence.md`。
+
