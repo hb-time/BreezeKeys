@@ -17,6 +17,10 @@
 | 语音/文案安全 | 文字输入卡显示锁定目标「发送至 X（锁定）」；图标/进度由 `BrandOrange` 改 `ActionOrange/IndicatorOrange` | 源码 |
 | 输入页顺序 | 物理键盘状态/扫描移到页面首位，远程文字作为次级工具下沉；主机 RTT 徽章改为石墨字 + 柔橙底（白字橙底不再使用） | 源码 |
 | Bridge 凭据遮盖 | 配对卡默认显示 `PSK •••• … 后四位`，不再展示完整 URI/PSK；复制按钮复制完整 URI 并 Toast「含敏感密钥」 | 源码 + `:app:compileDebugKotlin` |
+| Bridge 状态重排 | `接收服务` 主卡（运行状态 / 监听地址 / 当前客户端 / 48dp 启动停止）→ 条件出现 `Shizuku 恢复`（打开 Shizuku / 重新授权 / 排查步骤 / 环境自检）→ 配对二维码 → 可折叠 `高级设置` → 可折叠 `诊断` → 统计 | 源码 + `:app:compileDebugKotlin` |
+| Bridge 对比度 | 浅色主行动改为 `#B84B00`：白字 5.19:1；停止键白字 `#B91C1C` 6.47:1；深色 `#FF9F2A`/石墨 8.09:1；危险底 `#FCA5A5`/`#450A0A` 8.51:1 | 源码计算 |
+| 配对草稿保护 | 配对弹窗：IME `imePadding()`；返回/下滑关闭时若已输入 URI/PSK/主机信息，先弹「放弃配对草稿？」确认，避免误丢粘贴内容 | 源码 + 构建 |
+| 离线 OTA | `OtaInfo.offlineInProgress(connected)`：BLE 在下载/校验/重启/自检阶段断开时显示「设备正在离线升级」，隐藏缓存百分比与进度条（无假进度），重连后读取结果 | `OfflineOtaTest` 3/3 + 构建 |
 | Windows 配对窗 | 窗口限制在工作区 85% 高度并居中（150%/200% 与小屏不越界）；点击复制后 2 秒内联「已复制配对信息（含敏感密钥）」 | 源码 + 窗口 Rect 实测 |
 
 ## 2. 构建与测试（本机实际输出）
@@ -27,6 +31,7 @@ BUILD SUCCESSFUL
 BreezeColorsTest:      tests=2  failures=0   (light/dark WCAG contrast)
 BreezeUiStateTest:     tests=6  failures=0
 ControlProtocolTest:   tests=27 failures=0
+OfflineOtaTest:        tests=3  failures=0   (no fake progress on BLE drop)
 QuickSwitchLayoutTest: tests=6  failures=0
 control-release.apk: 4,340,068 bytes
 
@@ -55,8 +60,10 @@ clipboard=wifihid://192.168.2.204:37650/?psk=...   # 点击 QR 窗口后复制�
 | Wi-Fi 错误密码真机复测 | BLOCKED | 需同一手机与可控 AP；代码中失败分支已用 `StepState.Error`（无 spinner），`started=false` 后保留密码 |
 | 深色主题实机 | **BLOCKED** | 主题已跟随系统并完成全页面 token 迁移；`BreezeColorsTest` 验证浅/深对比度；因 ADB 离线无法截取深色实机图 |
 | 主机详情/低频信息下沉 | 完成 | 列表只保留状态/动作；地址/总线/加密/RTT/配对/错误进入「详情」对话框 |
-| 输入页机型引导折叠、配对草稿保护 | 未完成 | Phase C |
-| Linux 托盘 / Windows 多 DPI 截图 / OTA 离线态 | BLOCKED/未完成 | 需授权桌面/隔离设备；Phase C |
+| 配对草稿保护 | 完成 | 返回/下滑关闭前确认是否放弃已输入的 URI/PSK；IME 已 `imePadding()` |
+| 离线 OTA 状态 | 完成 | 断链后只显示离线升级提示与最近阶段，不显示缓存百分比；`OfflineOtaTest` 3/3 |
+| 输入页机型引导折叠 | 未完成 | Phase C（不影响当前连接流程） |
+| Linux 托盘 / Windows 多 DPI 截图 | **BLOCKED** | 需授权桌面/隔离环境；Windows 窗口 Rect 已实测，托盘与多 DPI 截图待验收 |
 
 ## 5. 变更文件
 
@@ -71,6 +78,8 @@ android/control/src/main/java/com/codingme/wifihid/control/model/BreezeUiState.k
 android/control/src/main/java/com/codingme/wifihid/control/model/DeviceState.kt
 android/control/src/main/java/com/codingme/wifihid/control/vm/ControlViewModel.kt
 android/control/src/test/java/com/codingme/wifihid/control/BreezeUiStateTest.kt
+android/control/src/test/java/com/codingme/wifihid/control/BreezeColorsTest.kt
+android/control/src/test/java/com/codingme/wifihid/control/OfflineOtaTest.kt
 android/app/src/main/java/com/codingme/wifihid/ui/Theme.kt
 android/app/src/main/java/com/codingme/wifihid/ui/ControlScreen.kt
 sender/src/target/win_tray.rs
@@ -80,5 +89,6 @@ docs/ui_v2/**
 
 ## 6. 下一步
 
-1. 恢复 Android ADB（用户操作）后：安装 `control-release.apk`，在 360×720dp/1.3x 下截图首页（日常/陈旧/首次设置）。
-2. Phase C：主机详情下沉、输入/配对细节、Bridge 状态重排、深色迁移、Linux/Windows 桌面验收、OTA 离线态。
+1. 恢复 Android ADB（用户操作）后：安装 `control-release.apk`，在 360×720dp/1.3x 下截图首页（日常/陈旧/首次设置），并截图深色主题、主机详情、离线 OTA 与配对草稿确认。
+2. 继续 P1：输入页机型引导折叠、Bridge 实机布局核对、Linux 托盘 / Windows 多 DPI 桌面验收。
+3. 所有真机/桌面验收未完成前保持 `BLOCKED`，不伪造结果。

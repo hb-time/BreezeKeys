@@ -1,7 +1,7 @@
-# BreezeKeys UI/UX v2 — Phase A 设计与交付说明
+# BreezeKeys UI/UX v2 — Phase A 设计与 Phase B 实现
 
 > 基线评审包：`App_Design_Review_Pack.zip`（采集基线 `6effd29`）
-> 本仓库当前：`e9170ee`（相对基线仅增加快速切换面板长按拖拽 + 文档，无协议/固件变化）
+> Phase B 改动均为本地提交（未 push），HEAD 以 `git log --oneline` 为准
 > 当前版本：control `0.5.0` / target `0.6.0` / firmware `0.10.0`
 
 本目录是 Phase A（设计与核对）交付物，先确认信息架构、统一状态模型与视觉规则，再进入
@@ -26,8 +26,8 @@ Phase B（P0 编码：状态可信、权限恢复、首页切换、配网终态�
    Windows/Linux 图标保留在资源中，等协议提供可靠字段后再启用。
 3. **不做通信语义变更**：GATT 命令、UDP 37653、OTA、文本协议、主机排序全部保持现状；
    本轮只重构展示与状态派生层。
-4. **本地提交，不 push、不发布**。本机当前没有 JDK；Phase B 会先在临时目录安装便携
-   JDK 17 做本地 Gradle 构建，避免借助 CI push。
+4. **本地提交，不 push、不发布**。构建使用工作区外的便携 JDK 17
+   （`D:\Project\CodingMe\.jdk17\jdk-17.0.21.1+2`），不借助 CI push。
 5. **真实设备验证需要再次授权**。未授权前，Phase B 只做本地单测/构建；真机与桌面端
    验收项按 `BLOCKED` 标记，不以截图或代码存在自证。
 6. **设计包 v2 的 zip 未出现在工作区**。本目录基于当前仓库、评审包与已确认的文字规范重新
@@ -66,7 +66,12 @@ Windows DPI/托盘、Linux Symbolic、离线 OTA 与脱敏诊断。
 - 深色主题：全页面改用 `BreezeTheme.colors`，跟随系统深浅色；`BreezeColorsTest` 2/2。
 - 主机详情：低频字段下沉到「详情」对话框；列表只保留状态与动作。
 - Bridge 配对 PSK 默认遮盖 + 复制敏感提示：完成（`:app:compileDebugKotlin` 通过）。
+- Bridge 布局重排：接收服务/客户端主卡、Shizuku 恢复卡（打开 Shizuku/重新授权/排查步骤）、
+  二维码、可折叠高级设置与诊断：完成（`:app:compileDebugKotlin` 通过）。
+- 配对草稿保护：返回/下滑关闭已输入 URI/PSK 时先确认放弃：完成。
+- 离线 OTA：断链后显示「设备正在离线升级」并隐藏缓存进度：`OfflineOtaTest` 3/3。
 - Windows 配对窗按工作区 85% 高度限制、点击复制内联反馈：完成（Rect/剪贴板实测）。
+- 单测合计：44 项通过（BreezeColors 2、BreezeUiState 6、协议 27、OfflineOta 3、QuickSwitch 6）。
 
 证据、命令输出与未完成清单：`07-phase-b-evidence.md`。
 
