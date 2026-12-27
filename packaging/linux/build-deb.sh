@@ -162,7 +162,7 @@ Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $SIZE
 Depends: $DEPENDS
-Recommends: wl-clipboard | xclip | xsel, dbus
+Recommends: wl-clipboard | xclip | xsel, wtype, xdotool, dbus
 Section: utils
 Priority: optional
 Homepage: https://github.com/hb-time/BreezeKeys

@@ -22,6 +22,7 @@
 //! normal crossing never switches.
 
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
 use crate::target::TargetShared;

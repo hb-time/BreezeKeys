@@ -64,7 +64,7 @@ BreezeKeys 把 **手机、PC 与 ESP32-C3** 变成一套低延迟的无线键鼠
 | 🐧 **Linux 桌面目标** | 纯 Rust `StatusNotifierItem` + `dbusmenu` 托盘、`/dev/uinput` 虚拟键鼠、终端/SVG 二维码、`.desktop` 安装包、`SIGTERM`/`SIGINT` 优雅退出 |
 | ⌨️ **桌面发送端 / CLI** | `wifihid-sender`：Windows 捕获 / Linux evdev 捕获，或脚本化 `ping/type/mouse/test/hold/capture`；100–125 Hz 鼠标合并与平滑；typematic 500 ms/33 ms 重复 |
 | 🎛️ **独立控制终端** | `com.codingme.wifihid.control`：BLE GATT 配网、键盘扫描/连接、主机发现/配对、`use` 即时切换、诊断与演示模式 |
-| ⌨️ **控制端远程文字输入** | 控制端键盘页提供 UTF-8 文本管道（含中文）：BLE GATT `text_input` → ESP → 当前活动主机；ASCII 走 HID 键码，中文由 Windows 目标端 Unicode 注入；128 码位分块、逐键 20 ms 保持、停止立即释放；协议见 [docs/control-text-input.md](docs/control-text-input.md) |
+| ⌨️ **控制端远程文字输入** | 控制端键盘页提供 UTF-8 文本管道（含中文）：BLE GATT `text_input` → ESP → 当前活动主机；ASCII 走 HID 键码，中文由 Windows 目标端 `SendInput` / Linux 目标端 `wtype`·`xdotool`·剪贴板 Ctrl+V 回退注入；128 码位分块、逐键 20 ms 保持、停止立即释放；协议见 [docs/control-text-input.md](docs/control-text-input.md) |
 | 📡 **ESP32-C3 硬件控制器** | BLE HID Host 配对 BLE 键盘/触控板 → Wi-Fi 转发；UDP 37652 发现；最多 8 个持久目标；串口控制台（USB Serial/JTAG + UART） |
 | ⬆️ **A/B OTA 固件升级** | HTTPS 清单 + Ed25519 验签、SHA-256/芯片/硬件校验、流式写入非活动槽、自检通过才标记有效、失败自动回滚；控制端固件页显示真实进度；旧单分区设备提供保留 NVS 的一次性 USB 迁移包（[docs/ota.md](docs/ota.md)） |
 | 🔐 **安全** | HMAC-SHA256 挑战应答；可选 ChaCha20-Poly1305 记录层（每连接独立密钥、严格序号、头部 AAD、篡改即全零释放） |
@@ -173,6 +173,16 @@ sudo usermod -aG input "$USER"
 > 通常写在随后的 `session ... error:` 行（例如上面的 uinput 权限）；修复后目标端
 > 会在启动阶段直接拒绝并给出同样的提示，而不是等配对完成才断开。没有 uinput 权限也可以
 > 用 `wifihid-target --console --no-inject` 验证协议链路（只统计、不注入）。
+
+Linux 目标端的**中文/Unicode 文字输入**需要桌面助手（`uinput` 无法凭空产生布局外的
+键码）：Wayland 优先 `wtype`，X11 优先 `xdotool`；都没有时回退到
+`wl-copy`/`xclip`/`xsel` + 合成 Ctrl+V（会覆盖剪贴板，终端等窗口不认 Ctrl+V）。
+启动日志会打印实际可用的后端，例如 `[pc] Unicode text backends: wtype, wl-copy`。
+建议安装：
+
+```bash
+sudo apt install wtype xdotool wl-clipboard   # 按实际会话类型至少装一个
+```
 
 </details>
 

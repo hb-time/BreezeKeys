@@ -54,6 +54,19 @@ BreezeKeys 目标端（breezekeys-target）— Debian 包说明
     wifihid-target --console --no-inject
     # 另开终端，用仓库 tools/proto_probe.py（或 Release 里的 breezekeys-sender）连接
 
+远程文字（中文 / Unicode）
+-------------------------
+`/dev/uinput` 只能重放当前 XKB 布局的键码，非 ASCII 文字由桌面助手输入：
+
+  * Wayland：`wtype`（virtual-keyboard 协议）；
+  * X11：`xdotool`（XTEST + 临时 keysym 重映射）；
+  * 都没有：回退到 `wl-copy`/`xclip`/`xsel` 写剪贴板并合成 Ctrl+V
+    （会覆盖剪贴板；终端等窗口不把 Ctrl+V 当粘贴，需要 xdotool/wtype）。
+
+本包已 `Recommends` 上述工具，apt 默认会安装；手动安装：
+
+    sudo apt install wtype xdotool wl-clipboard
+
 卸载
 ----
     sudo apt remove breezekeys-target     # 保留 PSK/日志与 input 组关系

@@ -675,6 +675,12 @@ mod platform {
             self.kbd_reports += 1;
         }
 
+        /// Marker 0x02 reports have no platform backend here; count them like a
+        /// normal report so the session stays alive.
+        pub fn keyboard_text(&mut self, report: &[u8; 8]) {
+            self.keyboard(report);
+        }
+
         pub fn mouse(&mut self, report: &[u8; 7]) {
             self.buttons = report[0] & 0x1F;
             self.mouse_reports += 1;
@@ -1191,6 +1197,10 @@ fn preflight_input(mode: InjectMode) -> Result<()> {
     {
         crate::uinput::probe().context("Linux input backend /dev/uinput is not usable")?;
         println!("[pc] /dev/uinput writable (virtual keyboard + mouse are created per session)");
+        println!(
+            "[pc] Unicode text backends: {}",
+            crate::uinput::unicode_backend_summary()
+        );
     }
     Ok(())
 }

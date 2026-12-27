@@ -135,7 +135,7 @@
 
 实现会逐字符校验；主机若使用非 US 布局，符号会按该布局解释，这是 HID 键盘的固有限制。
 
-### 4.4 中文/Unicode 注入（Windows 目标端）
+### 4.4 中文/Unicode 注入（Windows / Linux 目标端）
 
 ASCII 继续使用 §4.3 的 HID 键码；**非 ASCII 的 BMP 码位**通过 `KBD_REPORT` 的保留字节
 标记传输（不新增 Wire Protocol 消息类型）：
@@ -148,13 +148,21 @@ byte 3  UTF-16LE 高字节 # U+4E2D -> 0x4E
 byte 4..7  0
 ```
 
-Unicode 按下后 20 ms 发送一个 `byte1=0x02、byte2..3=0` 的释放报告。Windows 目标端把
-code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输入法；中文/全角标点
-可逐字输入。
+Unicode 按下后 20 ms 发送一个 `byte1=0x02、byte2..3=0` 的释放报告。
 
-- **必须使用支持该标记的新版 Windows 目标端**；旧目标端会把保留字节清零，把 byte2..3
+- **Windows 目标端**：code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，不依赖主机
+  输入法；中文/全角标点可逐字输入。
+- **Linux 目标端**：`/dev/uinput` 只能重放当前 XKB 布局里的键码，非 ASCII 码位交给
+  桌面助手，按以下顺序尝试：
+  1. Wayland：`wtype -d 0`（virtual-keyboard 协议）；
+  2. X11：`xdotool type --clearmodifiers --delay 0`（XTEST + 临时 keysym 重映射）；
+  3. 剪贴板回退：`wl-copy` / `xclip` / `xsel` 写入单个字符，再用目标端自己的虚拟键盘
+     合成 Ctrl+V（适用于 GNOME Wayland 等不支持 wtype 的桌面）；
+  4. 都不可用：日志提示一次并给出安装建议，不静默丢字。
+- **必须使用支持该标记的新版目标端**；旧目标端会把保留字节清零，把 byte2..3
   当作 HID usage，发送中文时会输入错误键。ASCII 文本不受影响。
-- Linux 目标端目前没有 Unicode 注入实现；中文需要 Windows 目标端。
+- Linux 剪贴板回退会覆盖当前剪贴板内容；终端里 Ctrl+V 是 quoted-insert 而非粘贴，
+  终端/密码框等不接受合成 Ctrl+V 的窗口需要安装 `xdotool` 或 `wtype`。
 - 目标端在 Unicode 按下前会先释放任何仍处于按下状态的普通键，避免 ASCII→中文切换时
   丢字。
 
@@ -212,6 +220,7 @@ code unit 用 `SendInput(KEYEVENTF_UNICODE)` 注入，因此不依赖主机输�
 | P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
 | P11 | 中文/Unicode | **PASS**：GATT 直发 `你好BreezeKeys中文测试`（16 个码位）Notepad 逐字一致；长文本 **300 个中文码位**（150×“你好”）分 3 块 128/128/44，每块 `done`，Notepad 逐字得到 300 字符；App control 0.4.0 在 farmer-3 上输入“你好”与 140 码位长文本也均正确 |
+| P12 | Linux 目标端 Unicode | **BLOCKED**：代码已实现 `wtype` / `xdotool` / 剪贴板 Ctrl+V 三种后端与失败回退，`uinput` 单测覆盖后端顺序、ASCII marker 与 Ctrl+V；需真实 Linux 桌面会话实测中文/混合文本 |
 
 说明：
 
@@ -252,3 +261,11 @@ Windows 目标端使用 `SendInput`，字符只会进入**当前前台窗口**�
 抢占焦点，缺失的字符会进入那个窗口，Notepad 看起来像“丢字”。长文本验收时用焦点看护
 （每 250 ms 将 Notepad 置前）复测：300 个中文码位逐字通过。长文本测试/实际使用时请保持
 目标编辑器在前台。
+
+### 9.4 Linux Unicode 依赖桌面助手
+
+`uinput` 只能重放当前 XKB 布局的键码，Linux 目标端把非 ASCII 码位交给桌面助手：
+Wayland 用 `wtype`，X11 用 `xdotool`（均需另装）；两者都不可用时回退到
+`wl-copy`/`xclip`/`xsel` + 合成 Ctrl+V。剪贴板回退会覆盖剪贴板，且终端等窗口不把
+Ctrl+V 当粘贴；这类窗口需要 `xdotool`/`wtype`。三个后端都没有时，目标端日志会提示
+一次并跳过该字符，不会把 UTF-16 码位当成 HID usage 乱打。

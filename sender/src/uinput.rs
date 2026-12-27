@@ -16,6 +16,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 
-use crate::keymap::usage_to_evdev;
+use crate::keymap::{char_to_usage, usage_to_evdev};
 
 const EV_SYN: u16 = 0x00;
 const EV_KEY: u16 = 0x01;
@@ -265,6 +266,181 @@ const MOUSE_BUTTONS: [(u8, u16); 5] = [
     (1 << 4, BTN_EXTRA),
 ];
 
+// ---------------------------------------------------------------------------
+// Unicode text (KBD_REPORT marker 0x02)
+//
+// The firmware only uses the marker for non-ASCII BMP code points; uinput can
+// only replay keycodes from the active XKB layout, so arbitrary Unicode needs
+// a desktop helper. Wayland gets `wtype` (virtual-keyboard protocol), X11 gets
+// `xdotool` (XTEST + temporary keysym remap), and both fall back to putting the
+// character on the clipboard and synthesising Ctrl+V with our own device.
+// ---------------------------------------------------------------------------
+
+const KEY_LEFTCTRL: u16 = 29;
+const KEY_V: u16 = 47;
+
+/// Hint printed when neither a typing helper nor a clipboard tool is present.
+pub const UNICODE_HINT: &str =
+    "install wtype (Wayland) or xdotool (X11) for direct Unicode typing, \
+     or wl-clipboard / xclip / xsel for the Ctrl+V clipboard fallback";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnicodeBackend {
+    Wtype,
+    Xdotool,
+    WlCopy,
+    Xclip,
+    Xsel,
+}
+
+impl UnicodeBackend {
+    fn tool(self) -> &'static str {
+        match self {
+            UnicodeBackend::Wtype => "wtype",
+            UnicodeBackend::Xdotool => "xdotool",
+            UnicodeBackend::WlCopy => "wl-copy",
+            UnicodeBackend::Xclip => "xclip",
+            UnicodeBackend::Xsel => "xsel",
+        }
+    }
+
+    /// Clipboard backends need a synthesised Ctrl+V after the copy.
+    fn is_clipboard(self) -> bool {
+        matches!(
+            self,
+            UnicodeBackend::WlCopy | UnicodeBackend::Xclip | UnicodeBackend::Xsel
+        )
+    }
+}
+
+/// Executable found on PATH (must be a regular file with an execute bit).
+fn on_path(program: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&paths).any(|dir| {
+        let candidate = dir.join(program);
+        let Ok(meta) = candidate.metadata() else {
+            return false;
+        };
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    })
+}
+
+/// Backend preference for a desktop session. On Wayland `xdotool` only reaches
+/// XWayland clients, so it is tried last; clipboards work on both compositors
+/// when the matching tool is installed.
+fn unicode_backend_order(
+    wayland: bool,
+    x11: bool,
+    has: &dyn Fn(&str) -> bool,
+) -> Vec<UnicodeBackend> {
+    let mut backends = Vec::new();
+    if wayland && has("wtype") {
+        backends.push(UnicodeBackend::Wtype);
+    }
+    if !wayland && x11 && has("xdotool") {
+        backends.push(UnicodeBackend::Xdotool);
+    }
+    if wayland && has("wl-copy") {
+        backends.push(UnicodeBackend::WlCopy);
+    }
+    if x11 && has("xclip") {
+        backends.push(UnicodeBackend::Xclip);
+    }
+    if x11 && has("xsel") {
+        backends.push(UnicodeBackend::Xsel);
+    }
+    // XWayland still accepts XTEST for X11 clients when nothing else is around.
+    if wayland && x11 && has("xdotool") {
+        backends.push(UnicodeBackend::Xdotool);
+    }
+    backends
+}
+
+fn nonempty_env(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty())
+}
+
+fn detect_unicode_backends() -> Vec<UnicodeBackend> {
+    unicode_backend_order(
+        nonempty_env("WAYLAND_DISPLAY"),
+        nonempty_env("DISPLAY"),
+        &on_path,
+    )
+}
+
+/// One-line summary for the startup log so users can see whether Chinese text
+/// will work before they try it.
+pub fn unicode_backend_summary() -> String {
+    let backends = detect_unicode_backends();
+    if backends.is_empty() {
+        format!("none ({UNICODE_HINT})")
+    } else {
+        backends
+            .iter()
+            .map(|backend| backend.tool())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Runs a helper program that types the text itself (`wtype` / `xdotool`).
+fn run_program(program: &str, args: &[&str], text: &str) -> std::result::Result<bool, String> {
+    Command::new(program)
+        .args(args)
+        .arg(text)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .map_err(|error| error.to_string())
+}
+
+/// Runs a helper that types the text itself (`wtype` / `xdotool`).
+fn run_unicode_helper(backend: UnicodeBackend, text: &str) -> std::result::Result<bool, String> {
+    let args: &[&str] = match backend {
+        UnicodeBackend::Wtype => &["-d", "0", "--"],
+        UnicodeBackend::Xdotool => &["type", "--clearmodifiers", "--delay", "0", "--"],
+        _ => return Err(format!("{} is not a typing helper", backend.tool())),
+    };
+    run_program(backend.tool(), args, text)
+}
+
+/// Puts `text` on the clipboard through the selected tool.
+fn set_clipboard(backend: UnicodeBackend, text: &str) -> std::result::Result<bool, String> {
+    let args: &[&str] = match backend {
+        UnicodeBackend::WlCopy => &[],
+        UnicodeBackend::Xclip => &["-selection", "clipboard"],
+        UnicodeBackend::Xsel => &["--clipboard", "--input"],
+        _ => return Err(format!("{} is not a clipboard tool", backend.tool())),
+    };
+    let mut child = Command::new(backend.tool())
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|error| error.to_string())?;
+    }
+    child
+        .wait()
+        .map(|status| status.success())
+        .map_err(|error| error.to_string())
+}
+
+struct UnicodeState {
+    /// Remaining backends in preference order; a failed one is dropped so the
+    /// next character tries the next fallback instead of repeating the error.
+    backends: Vec<UnicodeBackend>,
+    warned: bool,
+}
+
 pub struct Injector {
     out: Arc<Mutex<Box<dyn EventWriter + Send>>>,
     active_keys: Vec<u8>,
@@ -274,6 +450,7 @@ pub struct Injector {
     stop: Arc<AtomicBool>,
     repeat_thread: Option<JoinHandle<()>>,
     motion_thread: Option<JoinHandle<()>>,
+    unicode: UnicodeState,
     pub kbd_reports: u64,
     pub mouse_reports: u64,
 }
@@ -392,6 +569,10 @@ impl Injector {
             stop,
             repeat_thread: Some(repeat_thread),
             motion_thread,
+            unicode: UnicodeState {
+                backends: detect_unicode_backends(),
+                warned: false,
+            },
             kbd_reports: 0,
             mouse_reports: 0,
         }
@@ -469,6 +650,133 @@ impl Injector {
         }
         self.active_keys = new_keys;
         self.kbd_reports += 1;
+    }
+
+    /// Unicode text report (KBD_REPORT marker 0x02, byte 3..2 = UTF-16LE BMP
+    /// unit). A zero unit is the per-character release and needs no injection.
+    ///
+    /// Linux cannot emit arbitrary code points from uinput alone (the active
+    /// XKB layout decides what a keycode means), so non-ASCII characters go
+    /// through a desktop helper. The injector stays ordered: each unit is
+    /// typed before the next report is processed.
+    pub fn keyboard_text(&mut self, report: &[u8; 8]) {
+        // Never mix a held ASCII key with a Unicode unit.
+        self.release_keyboard();
+
+        let unit = u16::from_le_bytes([report[2], report[3]]);
+        if unit != 0 {
+            if let Err(error) = self.type_code_unit(unit) {
+                if !self.unicode.warned {
+                    self.unicode.warned = true;
+                    eprintln!("[pc] Unicode text input unavailable: {error}");
+                }
+            }
+        }
+        self.kbd_reports += 1;
+    }
+
+    fn type_code_unit(&mut self, unit: u16) -> Result<()> {
+        let Some(ch) = char::from_u32(unit as u32) else {
+            return Err(anyhow!("invalid UTF-16 code unit 0x{unit:04x}"));
+        };
+        if unit < 0x80 {
+            // The firmware uses plain HID reports for ASCII, but accept a
+            // marker-wrapped ASCII unit defensively.
+            let Some((modifier, usage)) = char_to_usage(ch) else {
+                return Err(anyhow!("no US-layout key code for {ch:?}"));
+            };
+            self.type_usage(modifier, usage);
+            return Ok(());
+        }
+        self.type_non_ascii(ch)
+    }
+
+    /// Presses `usage` with `modifier` and releases it, so the character lands
+    /// exactly once regardless of any keys held before the report.
+    fn type_usage(&mut self, modifier: u8, usage: u8) {
+        let mut down = Vec::new();
+        let mut modifiers = Vec::new();
+        for bit in 0..8u8 {
+            if modifier & (1 << bit) != 0 {
+                if let Some(code) = usage_to_evdev(0xE0 + bit) {
+                    modifiers.push(code as u16);
+                }
+            }
+        }
+        for &code in &modifiers {
+            down.push((EV_KEY, code, 1));
+        }
+        if let Some(code) = usage_to_evdev(usage) {
+            down.push((EV_KEY, code as u16, 1));
+        }
+        down.push((EV_SYN, SYN_REPORT, 0));
+        let _ = self.emit(&down);
+        std::thread::sleep(Duration::from_millis(4));
+
+        let mut up = Vec::new();
+        if let Some(code) = usage_to_evdev(usage) {
+            up.push((EV_KEY, code as u16, 0));
+        }
+        for &code in modifiers.iter().rev() {
+            up.push((EV_KEY, code, 0));
+        }
+        up.push((EV_SYN, SYN_REPORT, 0));
+        let _ = self.emit(&up);
+    }
+
+    fn type_non_ascii(&mut self, ch: char) -> Result<()> {
+        let text = ch.to_string();
+        let mut failures: Vec<String> = Vec::new();
+        while let Some(backend) = self.unicode.backends.first().copied() {
+            let result = if backend.is_clipboard() {
+                self.clipboard_paste(backend, &text)
+            } else {
+                run_unicode_helper(backend, &text)
+            };
+            match result {
+                Ok(true) => return Ok(()),
+                Ok(false) => failures.push(format!("{} exited with an error", backend.tool())),
+                Err(error) => failures.push(format!("{}: {error}", backend.tool())),
+            }
+            // Drop the failing backend so later characters try the next one.
+            self.unicode.backends.remove(0);
+        }
+        let tried = if failures.is_empty() {
+            String::new()
+        } else {
+            format!(" (tried: {})", failures.join(", "))
+        };
+        Err(anyhow!("no usable Unicode backend; {UNICODE_HINT}{tried}"))
+    }
+
+    /// Clipboard fallback: copy one character, then paste it with Ctrl+V.
+    fn clipboard_paste(
+        &mut self,
+        backend: UnicodeBackend,
+        text: &str,
+    ) -> std::result::Result<bool, String> {
+        if !set_clipboard(backend, text)? {
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+        self.paste_shortcut()
+            .map(|()| true)
+            .map_err(|error| format!("Ctrl+V: {error}"))
+    }
+
+    fn paste_shortcut(&mut self) -> std::io::Result<()> {
+        self.emit(&[
+            (EV_KEY, KEY_LEFTCTRL, 1),
+            (EV_KEY, KEY_V, 1),
+            (EV_SYN, SYN_REPORT, 0),
+        ])?;
+        std::thread::sleep(Duration::from_millis(4));
+        self.emit(&[
+            (EV_KEY, KEY_V, 0),
+            (EV_KEY, KEY_LEFTCTRL, 0),
+            (EV_SYN, SYN_REPORT, 0),
+        ])?;
+        Ok(())
     }
 
     /// 7-byte protocol MOUSE_REPORT: buttons, dx i16, dy i16, wheel i8, hwheel i8.
@@ -762,6 +1070,120 @@ mod tests {
             "repeat events continued after key release"
         );
         assert_eq!(inj.kbd_reports, 2);
+    }
+
+    #[test]
+    fn unicode_backend_order_prefers_native_tools() {
+        let all = |_: &str| true;
+        // Wayland: wtype first, clipboards next, xdotool last (XWayland only).
+        assert_eq!(
+            unicode_backend_order(true, true, &all),
+            vec![
+                UnicodeBackend::Wtype,
+                UnicodeBackend::WlCopy,
+                UnicodeBackend::Xclip,
+                UnicodeBackend::Xsel,
+                UnicodeBackend::Xdotool,
+            ]
+        );
+        // Wayland without DISPLAY never sees X tools.
+        let wayland_only = |name: &str| matches!(name, "wtype" | "wl-copy");
+        assert_eq!(
+            unicode_backend_order(true, false, &wayland_only),
+            vec![UnicodeBackend::Wtype, UnicodeBackend::WlCopy]
+        );
+        // X11: xdotool first, then clipboard tools.
+        assert_eq!(
+            unicode_backend_order(false, true, &all),
+            vec![
+                UnicodeBackend::Xdotool,
+                UnicodeBackend::Xclip,
+                UnicodeBackend::Xsel,
+            ]
+        );
+        assert!(unicode_backend_order(false, false, &all).is_empty());
+        let none = |_: &str| false;
+        assert!(unicode_backend_order(true, true, &none).is_empty());
+    }
+
+    #[test]
+    fn text_marker_types_shifted_ascii_unit_once() {
+        let (mut inj, log) = fake(false);
+        let mut report = [0u8; 8];
+        report[1] = 0x02; // Unicode text marker (receiver clears byte 1)
+        report[2] = b'A' as u8;
+        report[3] = 0;
+        inj.keyboard_text(&report);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                (EV_KEY, 42, 1), // LeftShift
+                (EV_KEY, 30, 1), // KEY_A
+                (EV_SYN, SYN_REPORT, 0),
+                (EV_KEY, 30, 0),
+                (EV_KEY, 42, 0),
+                (EV_SYN, SYN_REPORT, 0),
+            ]
+        );
+        assert_eq!(inj.kbd_reports, 1);
+        assert!(inj.active_keys.is_empty());
+    }
+
+    #[test]
+    fn text_marker_release_unit_does_not_inject() {
+        let (mut inj, log) = fake(false);
+        inj.keyboard_text(&[0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(log.lock().unwrap().is_empty());
+        assert_eq!(inj.kbd_reports, 1);
+    }
+
+    #[test]
+    fn clipboard_fallback_pastes_with_ctrl_v() {
+        let (mut inj, log) = fake(false);
+        inj.paste_shortcut().unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                (EV_KEY, KEY_LEFTCTRL, 1),
+                (EV_KEY, KEY_V, 1),
+                (EV_SYN, SYN_REPORT, 0),
+                (EV_KEY, KEY_V, 0),
+                (EV_KEY, KEY_LEFTCTRL, 0),
+                (EV_SYN, SYN_REPORT, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn unicode_without_a_backend_is_counted_not_replayed() {
+        let (mut inj, log) = fake(false);
+        inj.unicode.backends.clear();
+        let mut report = [0u8; 8];
+        report[2] = 0x2D; // U+4E2D 中
+        report[3] = 0x4E;
+        inj.keyboard_text(&report);
+        assert!(log.lock().unwrap().is_empty());
+        assert_eq!(inj.kbd_reports, 1);
+        assert!(inj.unicode.warned);
+    }
+
+    #[test]
+    fn helper_program_gets_the_utf8_character() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("wifihid-unicode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("typed.txt");
+        let script = dir.join("fake-typer");
+        std::fs::write(&script, "#!/bin/sh\nprintf '%s' \"$2\" > \"$1\"\n").unwrap();
+        let mut perms = std::fs::metadata(&script).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script, perms).unwrap();
+
+        let ok = run_program(script.to_str().unwrap(), &[out.to_str().unwrap()], "中").unwrap();
+        assert!(ok, "fake helper should exit 0");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "中");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
