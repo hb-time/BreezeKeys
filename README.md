@@ -349,11 +349,11 @@ python3 design/tools/check_tokens.py
 
 | 套件 | 命令 | 结果 |
 |---|---|---|
-| Rust 格式 + 单测 | `cd sender && cargo fmt --all --check && cargo test --lib --bins` | 53 passed（51 库 + 2 CLI） |
+| Rust 格式 + 单测 | `cd sender && cargo fmt --all --check && cargo test --lib --bins` | 71 passed（69 库 + 2 CLI；Linux 另含 12 项 uinput 单测共 83） |
 | Windows 桌面目标 | `powershell -File tools/verify/phase9_win.ps1` | 22 PASS / 0 FAIL |
-| Linux 目标端 | `bash tools/verify/phase9_linux.sh`（root） | 61 单测 + 2 集成测试通过 |
+| Linux 目标端 | `bash tools/verify/phase9_linux.sh`（root） | 83 单测（81 库 + 2 CLI）+ 2 集成测试通过 |
 | Linux 桌面安装包 | `bash tools/verify/phase9_linux_desktop.sh` | 49 PASS / 0 FAIL |
-| Android 控制端 | `./gradlew :control:testDebugUnitTest` | 15 passed |
+| Android 控制端 | `./gradlew :control:testDebugUnitTest` | 45 passed |
 | 原生 Host | `ctest --test-dir native/build` | 2/2 passed |
 | 设计资产同步 | `python3 design/tools/check_tokens.py` | 全部通过 |
 | GitHub Actions | [CI workflow](https://github.com/hb-time/BreezeKeys/actions/workflows/ci.yml) | 5/5 jobs 绿（`main`） |

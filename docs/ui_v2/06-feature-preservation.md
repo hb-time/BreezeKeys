@@ -42,7 +42,7 @@
 | 真实 ESP/BLE 硬件与真实 Wi-Fi 错误密码 | BLOCKED | 截图使用内置演示模拟器；真实 ESP/BLE/可控 AP 仍需硬件与授权 |
 | Windows 100/150/200% DPI 实机 | BLOCKED | 需授权桌面会话（窗口 Rect 已单点实测） |
 | Windows 托盘真实按键事件 | BLOCKED | 四态图标/文案与 QR 键盘逻辑已单测；真实按键与截图待授权桌面会话 |
-| Linux 托盘真实运行 | BLOCKED | 需 Linux 桌面会话 |
+| Linux 托盘真实运行 | BLOCKED | `phase9_linux.sh` 在 WSL（root、真实 `/dev/uinput`）通过 81 库 + 2 CLI 单测、SNI/dbusmenu/QR 集成与 evdev 回环；真实桌面托盘宿主仍需桌面会话 |
 | OTA / 恢复出厂真实执行 | BLOCKED | 需授权隔离设备；默认不执行（离线态 UI 已完成） |
 | OS 类型元数据 | 未提供 | 协议无字段；通用图标兜底，若需 OS 图标须另立协议任务 |
 | v2 SVG 资产包 | 缺失 | 工作区无 `BreezeKeys_UI_UX_Agent_Pack_v2.zip`；先用现有图标/通用兜底 |

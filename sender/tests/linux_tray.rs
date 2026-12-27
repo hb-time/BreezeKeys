@@ -593,7 +593,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
 
     let menu_children = children(&waiting);
     let ids: Vec<i32> = menu_children.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, vec![5, 1, 2, 6, 3, 4]);
+    assert_eq!(ids, vec![5, 7, 8, 1, 2, 6, 3, 4]);
     let label = |id: i32| {
         menu_children
             .iter()
