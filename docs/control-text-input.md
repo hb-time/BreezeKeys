@@ -220,7 +220,7 @@ Unicode 按下后 20 ms 发送一个 `byte1=0x02、byte2..3=0` 的释放报告�
 | P9 | 切换/断链 | **PASS（断链）**：128×`C` 注入中停止 target 进程；ESP 立即停止，事件 `text_status error (send_failed)`，Notepad 停在 5 个 `C` 且不再增长（无卡键）。切换到第二台在线主机的中途切换测试仍待补（当前只有一台在线主机） |
 | P10 | 旧固件兼容 | **PASS**：真机 ESP32-C3 0.10.0（旧固件）经 GATT `get_state` 无 `text_input` 字段；直接发 `text_input` 返回 `{"ok":false,"error":"unknown_cmd"}`。App 因能力缺失隐藏输入卡 |
 | P11 | 中文/Unicode | **PASS**：GATT 直发 `你好BreezeKeys中文测试`（16 个码位）Notepad 逐字一致；长文本 **300 个中文码位**（150×“你好”）分 3 块 128/128/44，每块 `done`，Notepad 逐字得到 300 字符；App control 0.4.0 在 farmer-3 上输入“你好”与 140 码位长文本也均正确 |
-| P12 | Linux 目标端 Unicode | **BLOCKED**：代码已实现 `wtype` / `xdotool` / 剪贴板 Ctrl+V 三种后端与失败回退，`uinput` 单测覆盖后端顺序、ASCII marker 与 Ctrl+V；需真实 Linux 桌面会话实测中文/混合文本 |
+| P12 | Linux 目标端 Unicode | **PASS（剪贴板回退）** | 2026-12-27 真机：farmer-3（control 0.5.0）→ ESP32-C3 → 本机 Linux（Ubuntu GNOME Wayland）`wifihid-target`。ASCII `Hello BreezeKeys 123` 经 uinput 逐字节输入到 GTK Entry；中文 `你好` 经 `wl-copy` + 合成 Ctrl+V 逐字写入同一输入框，内容逐字节一致。`wtype` 在该桌面不可用（GNOME 不实现 virtual-keyboard 协议）；同时发现 `wtype -d 0` 会被 wtype 拒绝（`Invalid sleep time`），已在本 PR 中改为 `-d 1`。 |
 
 说明：
 
@@ -269,3 +269,8 @@ Wayland 用 `wtype`，X11 用 `xdotool`（均需另装）；两者都不可用�
 `wl-copy`/`xclip`/`xsel` + 合成 Ctrl+V。剪贴板回退会覆盖剪贴板，且终端等窗口不把
 Ctrl+V 当粘贴；这类窗口需要 `xdotool`/`wtype`。三个后端都没有时，目标端日志会提示
 一次并跳过该字符，不会把 UTF-16 码位当成 HID usage 乱打。
+
+> 2026-12-27 真机（Ubuntu GNOME Wayland）：GNOME 不实现 `zwp_virtual_keyboard_v1`，
+> `wtype` 因此不可用；中文实际由 `wl-copy` + 合成 Ctrl+V 逐字注入并通过。同时发现
+> 目标端给 wtype 传 `-d 0` 会被拒绝（`Invalid sleep time`），使该后端在支持
+> virtual-keyboard 的合成器（如 sway）上也会失败；已改为 `-d 1`。
