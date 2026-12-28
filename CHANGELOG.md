@@ -122,6 +122,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   extra intent were all rejected (`rejected=3`); the left edge produced a valid
   `previous` intent with no online neighbour before `[1]`, so it stayed put.
 
+### Fixed
+
+- **OTA first-boot reconciliation (firmware 0.12.0).** A successful signed update
+  could be reported as `FAILED / reboot_interrupted` in the App: on the first
+  boot of the new image the persisted `REBOOTING` record was classified before
+  `pending_verify`, so a normal first boot looked like an interrupted reboot.
+  The reconciler now enters `SELF_TEST` whenever the running image is the target
+  and still pending, and reports `SUCCESS` when the target image booted with the
+  bootloader no longer pending; a genuine `REBOOTING` record on the old image
+  still reports `reboot_interrupted`. Verified by a real OTA (0.11.0 → 0.12.0):
+  the new image ran its health task, reported `pending_verify=false`, and the
+  state ended as `SUCCESS`.
+
 ## [0.9.0-rc.4] - 2026-12-23
 
 ESP32-C3 BLE keyboard auto-recovery release candidate.
