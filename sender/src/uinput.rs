@@ -398,12 +398,24 @@ fn run_program(program: &str, args: &[&str], text: &str) -> std::result::Result<
         .map_err(|error| error.to_string())
 }
 
+/// Argument list for a typing helper, or `None` for clipboard backends.
+///
+/// `wtype -d 0` is rejected with "Invalid sleep time"; the delay must be at
+/// least one millisecond, otherwise the backend dies on every character and
+/// the injector falls back to the clipboard even on a compositor that
+/// implements the virtual-keyboard protocol.
+fn unicode_helper_args(backend: UnicodeBackend) -> Option<&'static [&'static str]> {
+    match backend {
+        UnicodeBackend::Wtype => Some(&["-d", "1", "--"]),
+        UnicodeBackend::Xdotool => Some(&["type", "--clearmodifiers", "--delay", "0", "--"]),
+        _ => None,
+    }
+}
+
 /// Runs a helper that types the text itself (`wtype` / `xdotool`).
 fn run_unicode_helper(backend: UnicodeBackend, text: &str) -> std::result::Result<bool, String> {
-    let args: &[&str] = match backend {
-        UnicodeBackend::Wtype => &["-d", "0", "--"],
-        UnicodeBackend::Xdotool => &["type", "--clearmodifiers", "--delay", "0", "--"],
-        _ => return Err(format!("{} is not a typing helper", backend.tool())),
+    let Some(args) = unicode_helper_args(backend) else {
+        return Err(format!("{} is not a typing helper", backend.tool()));
     };
     run_program(backend.tool(), args, text)
 }
@@ -1104,6 +1116,29 @@ mod tests {
         assert!(unicode_backend_order(false, false, &all).is_empty());
         let none = |_: &str| false;
         assert!(unicode_backend_order(true, true, &none).is_empty());
+    }
+
+    #[test]
+    fn unicode_helper_arguments_survive_tool_parsers() {
+        // wtype rejects a zero delay ("Invalid sleep time"), so keep >= 1 ms.
+        assert_eq!(
+            unicode_helper_args(UnicodeBackend::Wtype),
+            Some(&["-d", "1", "--"][..])
+        );
+        assert_eq!(
+            unicode_helper_args(UnicodeBackend::Xdotool),
+            Some(&["type", "--clearmodifiers", "--delay", "0", "--"][..])
+        );
+        assert_eq!(unicode_helper_args(UnicodeBackend::WlCopy), None);
+        assert_eq!(unicode_helper_args(UnicodeBackend::Xclip), None);
+        assert_eq!(unicode_helper_args(UnicodeBackend::Xsel), None);
+        assert!(
+            !unicode_helper_args(UnicodeBackend::Wtype)
+                .unwrap()
+                .windows(2)
+                .any(|w| w == ["-d", "0"]),
+            "wtype must never be given a zero sleep time"
+        );
     }
 
     #[test]
