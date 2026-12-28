@@ -918,6 +918,7 @@ static void boot_reconcile(void)
     esp_ota_img_states_t img_state = ESP_OTA_IMG_UNDEFINED;
     bool pending = false;
     bool rolled = false;
+    bool on_target = false;
 
     memset(&s_status, 0, sizeof(s_status));
     snprintf(s_status.current_version, sizeof(s_status.current_version), "%s",
@@ -944,6 +945,8 @@ static void boot_reconcile(void)
         snprintf(s_status.manifest_url, sizeof(s_status.manifest_url), "%s", s_rec.url);
         s_status.attempt = s_rec.attempts;
         s_status.rollback = s_rec.rollback != 0;
+        on_target = s_status.target_version[0] != '\0' &&
+                    strcmp(s_status.target_version, wh_ota_current_version()) == 0;
         s_status.state = (s_rec.state <= (uint8_t)WH_OTA_ROLLED_BACK)
                              ? (wh_ota_state_t)s_rec.state
                              : WH_OTA_IDLE;
@@ -989,8 +992,28 @@ static void boot_reconcile(void)
             }
             s_status.state = WH_OTA_ROLLED_BACK;
             s_status.rollback = true;
+        } else if (on_target && pending) {
+            /* The new image is running and the bootloader still expects the
+             * local health check: this is a normal first boot, not an
+             * interrupted reboot. */
+            s_status.state = WH_OTA_SELF_TEST;
+            s_status.pending_verify = true;
+            snprintf(s_status.target_version, sizeof(s_status.target_version), "%s",
+                     wh_ota_current_version());
+        } else if (on_target &&
+                   (s_status.state == WH_OTA_READY || s_status.state == WH_OTA_REBOOTING ||
+                    (s_status.state == WH_OTA_FAILED &&
+                     strcmp(s_status.error_code, "reboot_interrupted") == 0))) {
+            /* The target image booted and the bootloader no longer considers
+             * it pending, so the update succeeded. The record was written just
+             * before the reboot and the old status path never updated it, which
+             * previously surfaced as FAILED/"reboot_interrupted" in the App. */
+            s_status.state = WH_OTA_SUCCESS;
+            s_status.error_code[0] = '\0';
+            s_status.error_message[0] = '\0';
         } else if (s_status.state == WH_OTA_READY || s_status.state == WH_OTA_REBOOTING) {
-            /* Reboot was interrupted before the new image booted. */
+            /* Reboot was interrupted before the new image booted; the old
+             * firmware must still be running. */
             snprintf(s_status.error_code, sizeof(s_status.error_code), "%s", "reboot_interrupted");
             snprintf(s_status.error_message, sizeof(s_status.error_message),
                      "升级在重启前被中断，旧固件继续运行");
