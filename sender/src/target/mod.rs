@@ -171,6 +171,10 @@ pub fn start_platform_ui(shared: Arc<TargetShared>) -> anyhow::Result<()> {
 }
 
 /// Shared live status + shutdown signal handed to the receiver and the tray UI.
+/// Minimum gap between two target->ESP switch intents. The ESP independently
+/// rate-limits v1 intents at 300 ms, so anything above that only adds latency.
+pub const SWITCH_COOLDOWN_MS: u64 = 250;
+
 pub struct TargetShared {
     status: Mutex<TargetStatus>,
     ui: Mutex<Option<Arc<dyn TargetUi>>>,
@@ -180,7 +184,7 @@ pub struct TargetShared {
     /// Monotonic epoch and the last injected report time (edge-switch guard).
     switch_epoch: Instant,
     last_input_ms: AtomicU64,
-    /// At most one target->ESP switch intent per 800 ms.
+    /// At most one target->ESP switch intent per [`SWITCH_COOLDOWN_MS`].
     switch_cooldown: Mutex<Option<Instant>>,
     /// Screen-edge switching is on by default; `--no-edge-switch` starts it
     /// off and the Windows tray menu toggles it at runtime.
@@ -342,7 +346,7 @@ impl TargetShared {
                 Err(e) => e.into_inner(),
             };
             if let Some(last) = *guard {
-                if now.duration_since(last) < Duration::from_millis(800) {
+                if now.duration_since(last) < Duration::from_millis(SWITCH_COOLDOWN_MS) {
                     println!("[pc] host-switch ignored (cooldown)");
                     return false;
                 }
