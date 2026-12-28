@@ -46,8 +46,9 @@ C 与 Rust 实现共享同一测试向量（见 `esp/host/wh_core_tests.c`、
 5. v2 位置采样：可 10 Hz 接收；按在线主机数 `N` 把虚拟桌面均分成竖区（`ceil(k*256/N)` 为分界），
    只有光标在相邻区（±1）、距分界 ≤ 2 个归一化单位、并连续停留 ≥ 350 ms 才切换；
    切换后 600 ms 冷却；其它位置静默忽略（不占用 rejected 计数）；
-6. 切换前向旧主机发送全零 HID 报告释放按键，再 `wh_hosts_use` + 持久化；
-7. 日志（脱敏）：`[edge] PC target <ip> requested next -> active host [i] <name>` 或
+6. 切换前向旧主机发送全零 HID 报告释放按键，再 `wh_hosts_use`；
+7. 切换只改内存并置 dirty，主循环在停止切换 **1.5 s** 后合并一次 NVS 提交；此前每次切换同步写整张主机表，会在输入循环里造成几十毫秒的顿挫；
+8. 日志（脱敏）：`[edge] PC target <ip> requested next -> active host [i] <name>` 或
    `[zone] PC target <ip> parked at seam k/N -> active host [i] <name>`。
 
 失败时只记录原因并忽略：认证失败、重放、限速、无在线邻居、非活动主机。
@@ -62,13 +63,13 @@ ESP 增加 `status` 计数：
 
 ### 4.1 鼠标贴边（Windows，默认开启）
 
-`sender/src/target/edge.rs` 轮询 `GetCursorPos`（40 ms），以**虚拟桌面**左右边界判断：
+`sender/src/target/edge.rs` 轮询 `GetCursorPos`（16 ms，接近一次屏幕刷新），以**虚拟桌面**左右边界判断：
 
 - `x <= left+1` → 意图 `-1`（上一台）；
 - `x >= right-1` → 意图 `+1`（下一台）；
-- 触发后失活，光标向内移动 ≥ 24 px 才重新武装；
+- 触发后失活，光标向内移动 ≥ 8 px 才重新武装；
 - 仅当最近 1.5 s 内收到过 ESP 的 HID 报告时才发送（避免本地鼠标在桥接空闲时误切）；
-- `TargetShared::request_host_switch` 统一 800 ms 冷却。
+- `TargetShared::request_host_switch` 统一 250 ms 冷却（ESP 侧另有 300 ms 限速，目标端不再重复放大延迟）。
 
 关闭：
 
@@ -132,7 +133,7 @@ Linux 无通用全局光标 API，暂只提供托盘菜单项。
   0..2879），目标日志：
 
   ```text
-  [edge] screen-edge switching armed (0..=2879 px, re-arm 24 px)
+  [edge] screen-edge switching armed (0..=2879 px, re-arm 8 px)
   [pc] client 127.0.0.1:63914 authenticated (HMAC-SHA256, 32-byte PSK)
   [pc] DEV_CONFIG keyboard=on mouse=on
   [pc] host-switch next -> 127.0.0.1:37653 (edge)
@@ -140,7 +141,7 @@ Linux 无通用全局光标 API，暂只提供托盘菜单项。
   ```
 
   独立 UDP 收包校验：44 字节、`WS`/v1、delta=+1、HMAC 与 PSK 重算一致（PASS）。
-  说明贴边检测、1.5 s 输入门槛、800 ms 冷却、peer→UDP 发送链路均可工作。
+  说明贴边检测、1.5 s 输入门槛、冷却、peer→UDP 发送链路均可工作。
 - `cargo test` 67 lib + 2 + 1 通过；ESP32-C3 固件 `firmware.bin` 1,555,184 B（RAM 23.1%、
   Flash 84.7%），`wh_core_tests` 352 checks / 0 failures。
 - **真机闭环（ESP32-C3 / COM3，2026-12-24）**：USB 烧录合并后的 0.10.0 固件

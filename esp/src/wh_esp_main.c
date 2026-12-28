@@ -223,6 +223,15 @@ static int wifi_rssi(void)
 
 static wh_hosts g_hosts;
 
+/* Active-host switches happen many times per session. Persisting the whole
+ * table synchronously from the input loop blocked BLE reports for tens of
+ * milliseconds (NVS commit, sometimes a page erase), so edge/app switches only
+ * mark the table dirty and the main loop commits it once the user stops
+ * switching. Losing a sub-2 s selection on power loss is acceptable. */
+#define HOSTS_PERSIST_DELAY_MS 1500u
+static bool g_hosts_dirty;
+static uint64_t g_hosts_dirty_since;
+
 static void save_hosts(void)
 {
     nvs_handle_t nvs;
@@ -238,8 +247,38 @@ static void save_hosts(void)
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "saving hosts failed: %d", (int)err);
+    } else {
+        g_hosts_dirty = false;
     }
     nvs_close(nvs);
+}
+
+/* Marks the host table for a deferred commit. */
+static void mark_hosts_dirty(uint64_t now)
+{
+    g_hosts_dirty = true;
+    g_hosts_dirty_since = now;
+}
+
+/* Flushes a pending selection before an explicit reboot. */
+static void hosts_flush(void)
+{
+    if (g_hosts_dirty) {
+        save_hosts();
+    }
+}
+
+/* Single coalesced NVS write; called from the main loop while idle. */
+static void hosts_persist_poll(uint64_t now)
+{
+    if (!g_hosts_dirty || now - g_hosts_dirty_since < HOSTS_PERSIST_DELAY_MS) {
+        return;
+    }
+    save_hosts();
+    if (g_hosts_dirty) {
+        /* NVS was busy/failed: retry after another quiet period. */
+        g_hosts_dirty_since = now;
+    }
 }
 
 static void load_hosts(void)
@@ -1565,7 +1604,7 @@ static void edge_switch_host(int from, int8_t delta, uint64_t now)
         printf("[edge] switch to [%d] rejected by host table\n", target);
         return;
     }
-    save_hosts();
+    mark_hosts_dirty(now);
     g_switch_accepted++;
     printf("[edge] PC target %s requested %s -> active host [%d] %s at uptime=%llu ms\n",
            src, delta > 0 ? "next" : "previous", target, g_hosts.hosts[target].name,
@@ -1617,7 +1656,7 @@ static void edge_zone_switch(int from, uint8_t pos, uint64_t now)
         g_zone_candidate = -1;
         return;
     }
-    save_hosts();
+    mark_hosts_dirty(now);
     g_zone_candidate = -1;
     g_zone_last_switch_ms = now;
     g_switch_accepted++;
@@ -3559,7 +3598,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         if (g_hosts.active != idx) {
             release_active_inputs();
             (void)wh_hosts_use(&g_hosts, idx);
-            save_hosts();
+            mark_hosts_dirty(now);
         }
         ctrl_emit_host_status(idx, "switched", e->name,
                               g_conns[idx].have_rtt ? (int)g_conns[idx].last_rtt_ms : -1, NULL);
@@ -3644,6 +3683,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         ctrl_reply_ok(cmd->id, NULL);
         release_active_inputs();
         printf("[ctrl] device_reboot requested\n");
+        hosts_flush();
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
         break;
@@ -4337,7 +4377,7 @@ static void handle_command(char *line)
                 release_active_inputs();
             }
             (void)wh_hosts_use(&g_hosts, idx);
-            save_hosts();
+            mark_hosts_dirty(wh_port_now_ms());
             if (g_conns[idx].connected) {
                 printf("[use] active host -> [%d] %s (already connected; instant switch)\n",
                        idx, g_hosts.hosts[idx].name);
@@ -4612,6 +4652,7 @@ static void handle_command(char *line)
                (unsigned)nvs_stats.total_entries);
     } else if (strcmp(argv[0], "reboot") == 0) {
         printf("[sys] restarting\n");
+        hosts_flush();
         esp_restart();
     } else {
         printf("unknown command \"%s\" (type help)\n", argv[0]);
@@ -4890,6 +4931,7 @@ void app_main(void)
         session_tick(now);
         text_poll(now);
         edge_switch_poll(now);
+        hosts_persist_poll(now);
         vTaskDelay(1);
     }
 }

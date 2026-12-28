@@ -11,8 +11,8 @@
 //!    gesture only applies to a cursor moved through the bridge, not the local
 //!    mouse while the bridge is idle);
 //!  - the latch disarms after one trigger and re-arms only after the cursor
-//!    moves 24 px inward;
-//!  - `TargetShared::request_host_switch` applies an 800 ms cooldown.
+//!    moves 8 px inward;
+//!  - `TargetShared::request_host_switch` applies a 250 ms cooldown.
 //!
 //! v2 zone samples: after the cursor has been stationary for
 //! [`ZONE_STABLE_MS`] the watcher reports its normalized X every
@@ -28,7 +28,10 @@ use std::time::{Duration, Instant};
 use crate::target::TargetShared;
 
 /// Distance (px) the cursor must move inward before another edge trigger.
-pub const REARM_PX: i32 = 24;
+pub const REARM_PX: i32 = 8;
+/// Cursor poll period. 40 ms added visible lag to edge switches; the query is
+/// cheap, so sample at roughly one screen refresh.
+pub const EDGE_POLL_MS: u64 = 16;
 /// Stationary time before the watcher starts sending zone samples.
 pub const ZONE_STABLE_MS: u64 = 150;
 /// Zone sample period while the cursor stays parked.
@@ -149,7 +152,7 @@ pub fn spawn(shared: Arc<TargetShared>) {
                             }
                         }
                     }
-                    std::thread::sleep(Duration::from_millis(40));
+                    std::thread::sleep(Duration::from_millis(EDGE_POLL_MS));
                 }
             })
             .ok();
@@ -170,8 +173,8 @@ mod tests {
         let mut latch = EdgeLatch::new(0, 1920);
         assert_eq!(latch.update(0), Some(-1));
         assert_eq!(latch.update(1), None, "still at the edge, already disarmed");
-        assert_eq!(latch.update(10), None, "10 px is inside the re-arm zone");
-        assert_eq!(latch.update(30), None, "re-armed, no trigger");
+        assert_eq!(latch.update(4), None, "4 px is inside the re-arm zone");
+        assert_eq!(latch.update(9), None, "re-armed, no trigger");
         assert!(latch.armed());
         assert_eq!(latch.update(0), Some(-1), "edge again after re-arm");
     }
