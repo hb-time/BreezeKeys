@@ -90,39 +90,43 @@ static int send_all(wh_session *s, const uint8_t *data, size_t len,
     size_t off = 0;
 
     while (off < len) {
-        struct pollfd pfd;
-        int remain;
-        ssize_t n;
+        ssize_t n = send(s->fd, data + off, len - off, MSG_NOSIGNAL);
 
-        pfd.fd = s->fd;
-        pfd.events = POLLOUT;
-        pfd.revents = 0;
-        remain = (int)(deadline_ms - (int64_t)wh_port_now_ms());
-        if (remain <= 0) {
-            set_err(err, errlen, "send timeout");
-            return -1;
-        }
-        int pr = poll(&pfd, 1, remain);
-        if (pr < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            set_errno_err(err, errlen, "poll(POLLOUT)");
-            return -1;
-        }
-        if (pr == 0) {
-            set_err(err, errlen, "send timeout");
-            return -1;
-        }
-        n = send(s->fd, data + off, len - off, MSG_NOSIGNAL);
         if (n > 0) {
             off += (size_t)n;
-        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
             continue;
-        } else {
-            set_errno_err(err, errlen, "send()");
-            return -1;
         }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd pfd;
+            int remain = (int)(deadline_ms - (int64_t)wh_port_now_ms());
+            int pr;
+
+            if (remain <= 0) {
+                set_err(err, errlen, "send timeout");
+                return -1;
+            }
+            pfd.fd = s->fd;
+            pfd.events = POLLOUT;
+            pfd.revents = 0;
+            pr = poll(&pfd, 1, remain);
+            if (pr < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                set_errno_err(err, errlen, "poll(POLLOUT)");
+                return -1;
+            }
+            if (pr == 0) {
+                set_err(err, errlen, "send timeout");
+                return -1;
+            }
+            continue;
+        }
+        set_errno_err(err, errlen, "send()");
+        return -1;
     }
     return 0;
 }

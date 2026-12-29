@@ -10,6 +10,7 @@
 //!   - Other platforms: log-only stub (for cargo check/tests)
 //!   - Live status is published through [`TargetShared`] for the tray UI.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,7 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::crypto::{derive_session_keys, open_record, record_total_len, seal_record, SessionKeys};
 use crate::protocol::{
@@ -29,6 +31,38 @@ const DISC_PORT: u16 = 37652;
 const DISC_PROBE: &[u8] = b"WHID-DISC/1";
 const AUTH_TIMEOUT: Duration = Duration::from_millis(3000);
 const IO_TIMEOUT: Duration = Duration::from_millis(5000);
+const MAX_CONCURRENT_CONNECTIONS: usize = 8;
+
+/// Tracks the latest authenticated session so a new AUTH_OK controller
+/// immediately supersedes any lingering previous session.
+struct ActiveSession {
+    next_id: AtomicU64,
+    tx: watch::Sender<u64>,
+}
+
+impl ActiveSession {
+    fn new() -> Self {
+        let (tx, _rx) = watch::channel(0u64);
+        Self {
+            next_id: AtomicU64::new(1),
+            tx,
+        }
+    }
+
+    fn claim(&self) -> (u64, watch::Receiver<u64>) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.tx.send_replace(id);
+        (id, self.tx.subscribe())
+    }
+}
+
+async fn wait_superseded(rx: &mut watch::Receiver<u64>, my_id: u64) {
+    while *rx.borrow_and_update() == my_id {
+        if rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -165,8 +199,9 @@ pub fn usage_to_scan(usage: u8) -> Option<(u8, bool)> {
 #[cfg(windows)]
 mod platform {
     use std::mem::{size_of, zeroed};
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread::JoinHandle;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -177,8 +212,6 @@ mod platform {
         MOUSEEVENTF_XUP, MOUSEINPUT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
-
-    use std::time::Instant;
 
     use super::usage_to_scan;
 
@@ -193,81 +226,139 @@ mod platform {
 
     struct RepeatState {
         key: Option<RepeatKey>,
+        stop: bool,
     }
 
     /// Typematic repeat pump for held non-modifier keys: 500 ms initial delay,
-    /// then a keydown every 33 ms (~30/s). BLE pads / full-state reports only
-    /// tell us a key is still held; Windows SendInput diffs would otherwise
-    /// never repeat Backspace/arrows.
-    fn spawn_repeat_pump() -> Arc<Mutex<RepeatState>> {
-        let state = Arc::new(Mutex::new(RepeatState { key: None }));
-        let pump_state = Arc::clone(&state);
-        std::thread::Builder::new()
+    /// then a keydown every 33 ms (~30/s). Sleeps on a Condvar with zero
+    /// wakeups while no key is held, and exits cleanly when `stop` is set.
+    fn spawn_repeat_pump() -> (Arc<(Mutex<RepeatState>, Condvar)>, JoinHandle<()>) {
+        let pair = Arc::new((
+            Mutex::new(RepeatState {
+                key: None,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let pump = Arc::clone(&pair);
+        let handle = std::thread::Builder::new()
             .name("wifihid-repeat".into())
-            .spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(8));
-                let fire = {
-                    let mut st = match pump_state.lock() {
-                        Ok(g) => g,
-                        Err(_) => continue,
-                    };
-                    if let Some(k) = &mut st.key {
-                        let now = Instant::now();
-                        if now >= k.next_at {
-                            k.next_at = now + Duration::from_millis(33);
-                            Some(k.usage)
-                        } else {
-                            None
+            .spawn(move || {
+                let (lock, cv) = &*pump;
+                loop {
+                    let fire = {
+                        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            if st.stop {
+                                return;
+                            }
+                            match &mut st.key {
+                                None => {
+                                    st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
+                                }
+                                Some(k) => {
+                                    let now = Instant::now();
+                                    if now >= k.next_at {
+                                        let usage = k.usage;
+                                        k.next_at = now + Duration::from_millis(33);
+                                        break usage;
+                                    }
+                                    let wait = k.next_at.saturating_duration_since(now);
+                                    let (guard, _) =
+                                        cv.wait_timeout(st, wait).unwrap_or_else(|e| e.into_inner());
+                                    st = guard;
+                                }
+                            }
                         }
-                    } else {
-                        None
-                    }
-                };
-                if let Some(u) = fire {
-                    if let Some(i) = Injector::key_input(u, true) {
+                    };
+                    if let Some(i) = Injector::key_input(fire, true) {
                         Injector::send(&[i]);
                     }
                 }
             })
             .expect("spawn repeat pump");
-        state
+        (pair, handle)
     }
 
     struct MotionState {
         pending_x: f32,
         pending_y: f32,
+        stop: bool,
+    }
+
+    impl MotionState {
+        fn has_step(&self) -> bool {
+            (self.pending_x * 0.55).round() as i32 != 0
+                || (self.pending_y * 0.55).round() as i32 != 0
+        }
+
+        fn take_step(&mut self) -> (i32, i32) {
+            let ix = (self.pending_x * 0.55).round() as i32;
+            let iy = (self.pending_y * 0.55).round() as i32;
+            self.pending_x -= ix as f32;
+            self.pending_y -= iy as f32;
+            (ix, iy)
+        }
     }
 
     /// 125 Hz motion pump: turns jittery/sparse pointer deltas from the BLE
     /// touchpad into smooth sub-steps (~0.55 of the remaining delta every
-    /// 8 ms). Buttons and wheels bypass smoothing and are injected at once.
-    fn spawn_motion_pump() -> Arc<Mutex<MotionState>> {
-        let state = Arc::new(Mutex::new(MotionState {
-            pending_x: 0.0,
-            pending_y: 0.0,
-        }));
-        let pump_state = Arc::clone(&state);
-        std::thread::Builder::new()
+    /// 8 ms). Sleeps on a Condvar with zero idle wakeups and wakes immediately
+    /// on the first displacement packet.
+    fn spawn_motion_pump() -> (Arc<(Mutex<MotionState>, Condvar)>, JoinHandle<()>) {
+        let pair = Arc::new((
+            Mutex::new(MotionState {
+                pending_x: 0.0,
+                pending_y: 0.0,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let pump = Arc::clone(&pair);
+        let handle = std::thread::Builder::new()
             .name("wifihid-motion".into())
-            .spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(8));
-                let (ix, iy) = {
-                    let mut m = match pump_state.lock() {
-                        Ok(g) => g,
-                        Err(_) => continue,
+            .spawn(move || {
+                let (lock, cv) = &*pump;
+                let mut next_tick: Option<Instant> = None;
+                loop {
+                    let (ix, iy) = {
+                        let mut m = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            if m.stop {
+                                return;
+                            }
+                            if !m.has_step() {
+                                next_tick = None;
+                                m = cv.wait(m).unwrap_or_else(|e| e.into_inner());
+                                continue;
+                            }
+                            if let Some(deadline) = next_tick {
+                                let now = Instant::now();
+                                if now < deadline {
+                                    let wait = deadline.saturating_duration_since(now);
+                                    let (guard, _) = cv
+                                        .wait_timeout(m, wait)
+                                        .unwrap_or_else(|e| e.into_inner());
+                                    m = guard;
+                                    continue;
+                                }
+                            }
+                            let step = m.take_step();
+                            next_tick = if m.has_step() {
+                                Some(Instant::now() + Duration::from_millis(8))
+                            } else {
+                                None
+                            };
+                            break step;
+                        }
                     };
-                    let ix = (m.pending_x * 0.55).round() as i32;
-                    let iy = (m.pending_y * 0.55).round() as i32;
-                    m.pending_x -= ix as f32;
-                    m.pending_y -= iy as f32;
-                    (ix, iy)
-                };
-                if ix != 0 || iy != 0 {
-                    move_cursor(ix, iy);
+                    if ix != 0 || iy != 0 {
+                        move_cursor(ix, iy);
+                    }
                 }
             })
             .expect("spawn motion pump");
-        state
+        (pair, handle)
     }
 
     fn move_cursor(dx: i32, dy: i32) {
@@ -286,24 +377,31 @@ mod platform {
         active_keys: Vec<u8>,
         text_chars: Vec<u16>,
         buttons: u8,
-        motion: Option<Arc<Mutex<MotionState>>>,
-        repeat: Arc<Mutex<RepeatState>>,
+        motion: Option<Arc<(Mutex<MotionState>, Condvar)>>,
+        repeat: Arc<(Mutex<RepeatState>, Condvar)>,
+        repeat_thread: Option<JoinHandle<()>>,
+        motion_thread: Option<JoinHandle<()>>,
         pub kbd_reports: u64,
         pub mouse_reports: u64,
     }
 
     impl Injector {
         pub fn new(smooth: bool) -> anyhow::Result<Self> {
+            let (repeat, repeat_thread) = spawn_repeat_pump();
+            let (motion, motion_thread) = if smooth {
+                let (m, h) = spawn_motion_pump();
+                (Some(m), Some(h))
+            } else {
+                (None, None)
+            };
             Ok(Self {
                 active_keys: Vec::new(),
                 text_chars: Vec::new(),
                 buttons: 0,
-                motion: if smooth {
-                    Some(spawn_motion_pump())
-                } else {
-                    None
-                },
-                repeat: spawn_repeat_pump(),
+                motion,
+                repeat,
+                repeat_thread: Some(repeat_thread),
+                motion_thread,
                 kbd_reports: 0,
                 mouse_reports: 0,
             })
@@ -450,17 +548,20 @@ mod platform {
             Self::send_key_group(&pressed_keys, true);
             // Track the newest held non-modifier key for typematic repeat.
             let now = Instant::now();
-            if let Ok(mut st) = self.repeat.lock() {
+            {
+                let mut st = self.repeat.0.lock().unwrap_or_else(|e| e.into_inner());
                 let newly = new_keys
                     .iter()
                     .rev()
                     .find(|u| !self.active_keys.contains(u) && !is_modifier(**u))
                     .copied();
+                let mut changed = false;
                 if let Some(u) = newly {
                     st.key = Some(RepeatKey {
                         usage: u,
                         next_at: now + Duration::from_millis(500),
                     });
+                    changed = true;
                 } else if let Some(k) = &st.key {
                     if !new_keys.contains(&k.usage) {
                         st.key =
@@ -472,7 +573,11 @@ mod platform {
                                     usage: u,
                                     next_at: now + Duration::from_millis(500),
                                 });
+                        changed = true;
                     }
+                }
+                if changed {
+                    self.repeat.1.notify_one();
                 }
             }
             self.active_keys = new_keys;
@@ -486,6 +591,12 @@ mod platform {
         }
 
         pub fn keyboard_text(&mut self, report: &[u8; 8]) {
+            {
+                let mut st = self.repeat.0.lock().unwrap_or_else(|e| e.into_inner());
+                if st.key.take().is_some() {
+                    self.repeat.1.notify_one();
+                }
+            }
             let mut inputs = Vec::new();
             for ch in self.text_chars.drain(..) {
                 inputs.push(Self::unicode_input(ch, false));
@@ -538,9 +649,12 @@ mod platform {
             }
             if dx != 0 || dy != 0 {
                 if let Some(motion) = &self.motion {
-                    if let Ok(mut m) = motion.lock() {
-                        m.pending_x += dx as f32;
-                        m.pending_y += dy as f32;
+                    let mut m = motion.0.lock().unwrap_or_else(|e| e.into_inner());
+                    let was_active = m.has_step();
+                    m.pending_x += dx as f32;
+                    m.pending_y += dy as f32;
+                    if !was_active && m.has_step() {
+                        motion.1.notify_one();
                     }
                 } else {
                     move_cursor(dx as i32, dy as i32);
@@ -568,8 +682,11 @@ mod platform {
         }
 
         pub fn release_keyboard(&mut self) {
-            if let Ok(mut st) = self.repeat.lock() {
-                st.key = None;
+            {
+                let mut st = self.repeat.0.lock().unwrap_or_else(|e| e.into_inner());
+                if st.key.take().is_some() {
+                    self.repeat.1.notify_one();
+                }
             }
             let mut inputs = Vec::new();
             for ch in self.text_chars.drain(..) {
@@ -585,6 +702,11 @@ mod platform {
         }
 
         pub fn release_mouse(&mut self) {
+            if let Some(motion) = &self.motion {
+                let mut m = motion.0.lock().unwrap_or_else(|e| e.into_inner());
+                m.pending_x = 0.0;
+                m.pending_y = 0.0;
+            }
             if self.buttons != 0 {
                 let zero = [0u8; 7];
                 self.mouse(&zero);
@@ -594,6 +716,33 @@ mod platform {
         pub fn release_all(&mut self) {
             self.release_keyboard();
             self.release_mouse();
+        }
+    }
+
+    impl Drop for Injector {
+        fn drop(&mut self) {
+            // Stop background pumps before releasing inputs so no late repeat
+            // or smoothed delta fires after the session ends.
+            {
+                let mut st = self.repeat.0.lock().unwrap_or_else(|e| e.into_inner());
+                st.stop = true;
+                st.key = None;
+                self.repeat.1.notify_all();
+            }
+            if let Some(motion) = &self.motion {
+                let mut m = motion.0.lock().unwrap_or_else(|e| e.into_inner());
+                m.stop = true;
+                m.pending_x = 0.0;
+                m.pending_y = 0.0;
+                motion.1.notify_all();
+            }
+            if let Some(h) = self.repeat_thread.take() {
+                let _ = h.join();
+            }
+            if let Some(h) = self.motion_thread.take() {
+                let _ = h.join();
+            }
+            self.release_all();
         }
     }
 
@@ -917,6 +1066,8 @@ async fn handle_connection(
     smooth: bool,
     mode: InjectMode,
     shared: Arc<TargetShared>,
+    active_session: Arc<ActiveSession>,
+    _permit: OwnedSemaphorePermit,
 ) -> Result<()> {
     let peer_str = peer.to_string();
     // The local address of an accepted connection is reachable from the LAN
@@ -925,7 +1076,17 @@ async fn handle_connection(
         shared.update_lan_ip(*local.ip());
     }
     shared.session_begin(&peer_str);
-    let result = handle_connection_inner(stream, psk, peer, smooth, mode, &shared, &peer_str).await;
+    let result = handle_connection_inner(
+        stream,
+        psk,
+        peer,
+        smooth,
+        mode,
+        &shared,
+        &peer_str,
+        &active_session,
+    )
+    .await;
     let reason = match &result {
         Ok(()) => "closed cleanly".to_string(),
         Err(e) => e.to_string(),
@@ -942,6 +1103,7 @@ async fn handle_connection_inner(
     mode: InjectMode,
     shared: &TargetShared,
     peer_str: &str,
+    active_session: &ActiveSession,
 ) -> Result<()> {
     stream.set_nodelay(true).ok();
     let mut nonce = [0u8; 32];
@@ -974,8 +1136,9 @@ async fn handle_connection_inner(
         .await
         .context("send AUTH_RESULT")?;
     println!("[pc] client {peer} authenticated (HMAC-SHA256, 32-byte PSK)");
-    // A controller proved possession of the PSK: the target is paired even
-    // after this session ends (the tray then shows「已配对 · 等待连接」).
+    // A controller proved possession of the PSK: immediately take over from
+    // any lingering previous session and mark the target as paired.
+    let (session_id, mut active_rx) = active_session.claim();
     shared.set_paired(true);
 
     let mut wire = Wire {
@@ -1019,12 +1182,24 @@ async fn handle_connection_inner(
     let mut stat_mouse = 0u64;
 
     loop {
-        let frame = match wire.next_frame().await {
-            Ok(f) => f,
-            Err(e) => {
-                result = Err(e);
+        let frame = tokio::select! {
+            biased;
+            _ = wait_superseded(&mut active_rx, session_id) => {
+                println!("[pc] session {peer} superseded by a new authenticated session");
+                result = Ok(());
                 break;
             }
+            _ = shared.shutdown_requested() => {
+                result = Ok(());
+                break;
+            }
+            res = wire.next_frame() => match res {
+                Ok(f) => f,
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            },
         };
         let (ftype, payload) = frame;
         if last_stat.elapsed() >= Duration::from_millis(2000) {
@@ -1277,24 +1452,28 @@ pub async fn run(
         st.listening = true;
         st.last_event = format!("监听 0.0.0.0:{port}");
     });
-    let uri = {
+    let (uri, addr_display, psk_fp) = {
         let st = shared.snapshot();
-        if st.ip.is_some() {
-            st.uri
+        if let Some(ip) = &st.ip {
+            (st.uri, format!("{ip}:{port}"), st.psk_fingerprint)
         } else if let Some(ip) = local_ipv4() {
             let mut hex = String::with_capacity(64);
             for b in psk {
                 hex.push_str(&format!("{b:02x}"));
             }
-            format!("wifihid://{ip}:{port}/?psk={hex}&bus=virtual&enc=1")
+            (
+                format!("wifihid://{ip}:{port}/?psk={hex}&bus=virtual&enc=1"),
+                format!("{ip}:{port}"),
+                st.psk_fingerprint,
+            )
         } else {
-            st.uri
+            (st.uri, format!("0.0.0.0:{port}"), st.psk_fingerprint)
         }
     };
-    println!("[pc] target URI: {uri}");
+    // Never print the plaintext PSK URI to logs; the tray QR window holds it.
+    println!("[pc] target ready on {addr_display} (psk fingerprint: {psk_fp})");
     {
         let shared = Arc::clone(&shared);
-        let uri = uri.clone();
         tokio::spawn(async move {
             // Keep the status URI in sync if the LAN address was unknown at startup.
             shared.mutate(|st| {
@@ -1305,6 +1484,9 @@ pub async fn run(
         });
     }
 
+    let conn_limit = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
+    let active_session = Arc::new(ActiveSession::new());
+
     loop {
         tokio::select! {
             _ = shared.shutdown_requested() => {
@@ -1313,12 +1495,33 @@ pub async fn run(
             }
             res = listener.accept() => {
                 let (stream, peer) = res.context("accept")?;
+                let permit = match Arc::clone(&conn_limit).try_acquire_owned() {
+                    Ok(p) => p,
+                    Err(_) => {
+                        println!("[pc] rejecting {peer}: concurrent connection limit ({MAX_CONCURRENT_CONNECTIONS}) reached");
+                        drop(stream);
+                        continue;
+                    }
+                };
                 println!("[pc] client {peer} connected");
-                // Serve each session concurrently so a long-lived ESP/phone
-                // session never blocks accepting others or observing shutdown.
+                // Serve each session concurrently so a newly authenticated
+                // controller can take over immediately without waiting for an
+                // idle timeout.
                 let shared = Arc::clone(&shared);
+                let active_session = Arc::clone(&active_session);
                 tokio::spawn(async move {
-                    if let Err(e) = handle_connection(stream, psk, peer, smooth, mode, shared).await {
+                    if let Err(e) = handle_connection(
+                        stream,
+                        psk,
+                        peer,
+                        smooth,
+                        mode,
+                        shared,
+                        active_session,
+                        permit,
+                    )
+                    .await
+                    {
                         // stdout (not stderr): in the tray exe both streams share
                         // one log file and stdout lines are written atomically,
                         // so per-session errors never interleave mid-line.

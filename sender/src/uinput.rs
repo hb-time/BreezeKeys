@@ -17,8 +17,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -247,11 +246,28 @@ struct RepeatKey {
 
 struct RepeatState {
     key: Option<RepeatKey>,
+    stop: bool,
 }
 
 struct MotionState {
     pending_x: f32,
     pending_y: f32,
+    stop: bool,
+}
+
+impl MotionState {
+    fn has_step(&self) -> bool {
+        (self.pending_x * 0.55).round() as i32 != 0
+            || (self.pending_y * 0.55).round() as i32 != 0
+    }
+
+    fn take_step(&mut self) -> (i32, i32) {
+        let ix = (self.pending_x * 0.55).round() as i32;
+        let iy = (self.pending_y * 0.55).round() as i32;
+        self.pending_x -= ix as f32;
+        self.pending_y -= iy as f32;
+        (ix, iy)
+    }
 }
 
 fn is_modifier(usage: u8) -> bool {
@@ -446,23 +462,124 @@ fn set_clipboard(backend: UnicodeBackend, text: &str) -> std::result::Result<boo
         .map_err(|error| error.to_string())
 }
 
+const UNICODE_COALESCE_WINDOW: Duration = Duration::from_millis(130);
+const UNICODE_MAX_SEGMENT_BYTES: usize = 256;
+
 struct UnicodeState {
     /// Remaining backends in preference order; a failed one is dropped so the
-    /// next character tries the next fallback instead of repeating the error.
+    /// next segment tries the next fallback instead of repeating the error.
     backends: Vec<UnicodeBackend>,
     warned: bool,
+    pending: String,
+    flush_at: Option<Instant>,
+    flush_now: bool,
+    stop: bool,
+}
+
+fn emit_with(out: &Arc<Mutex<Box<dyn EventWriter + Send>>>, events: &[(u16, u16, i32)]) -> std::io::Result<()> {
+    match out.lock() {
+        Ok(mut w) => w.write_events(events),
+        Err(e) => e.into_inner().write_events(events),
+    }
+}
+
+fn paste_shortcut_with(out: &Arc<Mutex<Box<dyn EventWriter + Send>>>) -> std::io::Result<()> {
+    emit_with(
+        out,
+        &[
+            (EV_KEY, KEY_LEFTCTRL, 1),
+            (EV_KEY, KEY_V, 1),
+            (EV_SYN, SYN_REPORT, 0),
+        ],
+    )?;
+    std::thread::sleep(Duration::from_millis(4));
+    emit_with(
+        out,
+        &[
+            (EV_KEY, KEY_V, 0),
+            (EV_KEY, KEY_LEFTCTRL, 0),
+            (EV_SYN, SYN_REPORT, 0),
+        ],
+    )?;
+    Ok(())
+}
+
+fn clipboard_paste_with(
+    out: &Arc<Mutex<Box<dyn EventWriter + Send>>>,
+    backend: UnicodeBackend,
+    text: &str,
+) -> std::result::Result<bool, String> {
+    if !set_clipboard(backend, text)? {
+        return Ok(false);
+    }
+    std::thread::sleep(Duration::from_millis(25));
+    paste_shortcut_with(out)
+        .map(|()| true)
+        .map_err(|error| format!("Ctrl+V: {error}"))
+}
+
+fn type_non_ascii_segment(
+    out: &Arc<Mutex<Box<dyn EventWriter + Send>>>,
+    unicode: &Arc<(Mutex<UnicodeState>, Condvar)>,
+    text: &str,
+) {
+    let mut failures: Vec<String> = Vec::new();
+    loop {
+        let backend = {
+            let st = match unicode.0.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if st.stop {
+                return;
+            }
+            st.backends.first().copied()
+        };
+        let Some(backend) = backend else {
+            let mut st = match unicode.0.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if !st.warned {
+                st.warned = true;
+                let tried = if failures.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (tried: {})", failures.join(", "))
+                };
+                eprintln!("[pc] Unicode text input unavailable: no usable Unicode backend; {UNICODE_HINT}{tried}");
+            }
+            return;
+        };
+        let result = if backend.is_clipboard() {
+            clipboard_paste_with(out, backend, text)
+        } else {
+            run_unicode_helper(backend, text)
+        };
+        match result {
+            Ok(true) => return,
+            Ok(false) => failures.push(format!("{} exited with an error", backend.tool())),
+            Err(error) => failures.push(format!("{}: {error}", backend.tool())),
+        }
+        // Drop the failing backend so later segments try the next fallback.
+        let mut st = match unicode.0.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        st.backends.retain(|&b| b != backend);
+    }
 }
 
 pub struct Injector {
     out: Arc<Mutex<Box<dyn EventWriter + Send>>>,
     active_keys: Vec<u8>,
     buttons: u8,
-    repeat: Arc<Mutex<RepeatState>>,
-    motion: Option<Arc<Mutex<MotionState>>>,
-    stop: Arc<AtomicBool>,
+    repeat: Arc<(Mutex<RepeatState>, Condvar)>,
+    motion: Option<Arc<(Mutex<MotionState>, Condvar)>>,
+    unicode: Arc<(Mutex<UnicodeState>, Condvar)>,
     repeat_thread: Option<JoinHandle<()>>,
     motion_thread: Option<JoinHandle<()>>,
-    unicode: UnicodeState,
+    unicode_thread: Option<JoinHandle<()>>,
     pub kbd_reports: u64,
     pub mouse_reports: u64,
 }
@@ -477,87 +594,119 @@ impl Injector {
     /// Testable constructor with a custom event sink.
     pub fn with_writer(out: Box<dyn EventWriter + Send>, smooth: bool) -> Self {
         let out = Arc::new(Mutex::new(out));
-        let stop = Arc::new(AtomicBool::new(false));
-        let repeat = Arc::new(Mutex::new(RepeatState { key: None }));
+        let repeat = Arc::new((
+            Mutex::new(RepeatState {
+                key: None,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
 
         let repeat_thread = {
             let out = Arc::clone(&out);
             let repeat = Arc::clone(&repeat);
-            let stop = Arc::clone(&stop);
             std::thread::Builder::new()
                 .name("wifihid-repeat".into())
-                .spawn(move || loop {
-                    std::thread::sleep(Duration::from_millis(8));
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let fire = {
-                        let mut st = match repeat.lock() {
-                            Ok(g) => g,
-                            Err(e) => e.into_inner(),
-                        };
-                        if let Some(k) = &mut st.key {
-                            let now = Instant::now();
-                            if now >= k.next_at {
-                                k.next_at = now + Duration::from_millis(33);
-                                Some(k.usage)
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
+                .spawn(move || {
+                    let (lock, cv) = &*repeat;
+                    let mut st = match lock.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
                     };
-                    if let Some(usage) = fire {
+                    loop {
+                        if st.stop {
+                            break;
+                        }
+                        let Some(k) = &mut st.key else {
+                            st = match cv.wait(st) {
+                                Ok(g) => g,
+                                Err(e) => e.into_inner(),
+                            };
+                            continue;
+                        };
+                        let now = Instant::now();
+                        if now < k.next_at {
+                            let wait = k.next_at - now;
+                            st = match cv.wait_timeout(st, wait) {
+                                Ok((g, _)) => g,
+                                Err(e) => e.into_inner().0,
+                            };
+                            continue;
+                        }
+                        let usage = k.usage;
+                        k.next_at = now + Duration::from_millis(33);
+                        drop(st);
                         if let Some(code) = usage_to_evdev(usage) {
                             // value 2 = kernel-style autorepeat event.
                             let events = [(EV_KEY, code as u16, 2), (EV_SYN, SYN_REPORT, 0)];
-                            if let Ok(mut w) = out.lock() {
-                                let _ = w.write_events(&events);
-                            }
+                            let _ = emit_with(&out, &events);
                         }
+                        st = match lock.lock() {
+                            Ok(g) => g,
+                            Err(e) => e.into_inner(),
+                        };
                     }
                 })
                 .expect("spawn repeat pump")
         };
 
         let motion_thread = if smooth {
-            let state = Arc::new(Mutex::new(MotionState {
-                pending_x: 0.0,
-                pending_y: 0.0,
-            }));
+            let state = Arc::new((
+                Mutex::new(MotionState {
+                    pending_x: 0.0,
+                    pending_y: 0.0,
+                    stop: false,
+                }),
+                Condvar::new(),
+            ));
             let pump_state = Arc::clone(&state);
             let out = Arc::clone(&out);
-            let stop = Arc::clone(&stop);
             let handle = std::thread::Builder::new()
                 .name("wifihid-motion".into())
-                .spawn(move || loop {
-                    std::thread::sleep(Duration::from_millis(8));
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let (ix, iy) = {
-                        let mut m = match pump_state.lock() {
+                .spawn(move || {
+                    const TICK: Duration = Duration::from_millis(8);
+                    let (lock, cv) = &*pump_state;
+                    let mut m = match lock.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    loop {
+                        while !m.stop && !m.has_step() {
+                            m = match cv.wait(m) {
+                                Ok(g) => g,
+                                Err(e) => e.into_inner(),
+                            };
+                        }
+                        if m.stop {
+                            break;
+                        }
+                        let (ix, iy) = m.take_step();
+                        drop(m);
+                        if ix != 0 || iy != 0 {
+                            let mut events = Vec::with_capacity(3);
+                            if ix != 0 {
+                                events.push((EV_REL, REL_X, ix));
+                            }
+                            if iy != 0 {
+                                events.push((EV_REL, REL_Y, iy));
+                            }
+                            events.push((EV_SYN, SYN_REPORT, 0));
+                            let _ = emit_with(&out, &events);
+                        }
+                        let next_tick = Instant::now() + TICK;
+                        m = match lock.lock() {
                             Ok(g) => g,
                             Err(e) => e.into_inner(),
                         };
-                        let ix = (m.pending_x * 0.55).round() as i32;
-                        let iy = (m.pending_y * 0.55).round() as i32;
-                        m.pending_x -= ix as f32;
-                        m.pending_y -= iy as f32;
-                        (ix, iy)
-                    };
-                    if ix != 0 || iy != 0 {
-                        let mut events = Vec::with_capacity(3);
-                        if ix != 0 {
-                            events.push((EV_REL, REL_X, ix));
-                        }
-                        if iy != 0 {
-                            events.push((EV_REL, REL_Y, iy));
-                        }
-                        events.push((EV_SYN, SYN_REPORT, 0));
-                        if let Ok(mut w) = out.lock() {
-                            let _ = w.write_events(&events);
+                        while !m.stop && m.has_step() {
+                            let now = Instant::now();
+                            if now >= next_tick {
+                                break;
+                            }
+                            m = match cv.wait_timeout(m, next_tick - now) {
+                                Ok((g, _)) => g,
+                                Err(e) => e.into_inner().0,
+                            };
                         }
                     }
                 })
@@ -572,19 +721,76 @@ impl Injector {
             None => (None, None),
         };
 
+        let unicode = Arc::new((
+            Mutex::new(UnicodeState {
+                backends: detect_unicode_backends(),
+                warned: false,
+                pending: String::new(),
+                flush_at: None,
+                flush_now: false,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let unicode_thread = {
+            let out = Arc::clone(&out);
+            let unicode = Arc::clone(&unicode);
+            std::thread::Builder::new()
+                .name("wifihid-unicode".into())
+                .spawn(move || {
+                    let (lock, cv) = &*unicode;
+                    let mut st = match lock.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    loop {
+                        while !st.stop && st.pending.is_empty() {
+                            st = match cv.wait(st) {
+                                Ok(g) => g,
+                                Err(e) => e.into_inner(),
+                            };
+                        }
+                        if st.stop {
+                            break;
+                        }
+                        if !st.flush_now && st.pending.len() < UNICODE_MAX_SEGMENT_BYTES {
+                            if let Some(deadline) = st.flush_at {
+                                let now = Instant::now();
+                                if now < deadline {
+                                    st = match cv.wait_timeout(st, deadline - now) {
+                                        Ok((g, _)) => g,
+                                        Err(e) => e.into_inner().0,
+                                    };
+                                    continue;
+                                }
+                            }
+                        }
+                        let segment = std::mem::take(&mut st.pending);
+                        st.flush_at = None;
+                        st.flush_now = false;
+                        drop(st);
+                        if !segment.is_empty() {
+                            type_non_ascii_segment(&out, &unicode, &segment);
+                        }
+                        st = match lock.lock() {
+                            Ok(g) => g,
+                            Err(e) => e.into_inner(),
+                        };
+                    }
+                })
+                .expect("spawn unicode worker")
+        };
+
         Self {
             out,
             active_keys: Vec::new(),
             buttons: 0,
             repeat,
             motion,
-            stop,
+            unicode,
             repeat_thread: Some(repeat_thread),
             motion_thread,
-            unicode: UnicodeState {
-                backends: detect_unicode_backends(),
-                warned: false,
-            },
+            unicode_thread: Some(unicode_thread),
             kbd_reports: 0,
             mouse_reports: 0,
         }
@@ -633,9 +839,19 @@ impl Injector {
             let _ = self.emit(&events);
         }
 
+        // Flush any buffered Unicode segment promptly when a physical key lands.
+        if !new_keys.is_empty() {
+            self.flush_unicode();
+        }
+
         // Track the newest held non-modifier key for typematic repeat.
         let now = Instant::now();
-        if let Ok(mut st) = self.repeat.lock() {
+        {
+            let (lock, cv) = &*self.repeat;
+            let mut st = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
             let newly = new_keys
                 .iter()
                 .rev()
@@ -646,6 +862,7 @@ impl Injector {
                     usage: u,
                     next_at: now + Duration::from_millis(500),
                 });
+                cv.notify_one();
             } else if let Some(k) = &st.key {
                 if !new_keys.contains(&k.usage) {
                     st.key =
@@ -657,6 +874,7 @@ impl Injector {
                                 usage: u,
                                 next_at: now + Duration::from_millis(500),
                             });
+                    cv.notify_one();
                 }
             }
         }
@@ -664,13 +882,26 @@ impl Injector {
         self.kbd_reports += 1;
     }
 
+    fn flush_unicode(&self) {
+        let (lock, cv) = &*self.unicode;
+        let mut st = match lock.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        if !st.pending.is_empty() {
+            st.flush_now = true;
+            cv.notify_one();
+        }
+    }
+
     /// Unicode text report (KBD_REPORT marker 0x02, byte 3..2 = UTF-16LE BMP
     /// unit). A zero unit is the per-character release and needs no injection.
     ///
     /// Linux cannot emit arbitrary code points from uinput alone (the active
-    /// XKB layout decides what a keycode means), so non-ASCII characters go
-    /// through a desktop helper. The injector stays ordered: each unit is
-    /// typed before the next report is processed.
+    /// XKB layout decides what a keycode means), so non-ASCII characters are
+    /// coalesced into whole segments and dispatched on a dedicated background
+    /// worker thread so subprocess/clipboard I/O never blocks heartbeats or
+    /// keyboard/mouse forwarding.
     pub fn keyboard_text(&mut self, report: &[u8; 8]) {
         // Never mix a held ASCII key with a Unicode unit.
         self.release_keyboard();
@@ -678,8 +909,12 @@ impl Injector {
         let unit = u16::from_le_bytes([report[2], report[3]]);
         if unit != 0 {
             if let Err(error) = self.type_code_unit(unit) {
-                if !self.unicode.warned {
-                    self.unicode.warned = true;
+                let mut st = match self.unicode.0.lock() {
+                    Ok(g) => g,
+                    Err(e) => e.into_inner(),
+                };
+                if !st.warned {
+                    st.warned = true;
                     eprintln!("[pc] Unicode text input unavailable: {error}");
                 }
             }
@@ -692,6 +927,7 @@ impl Injector {
             return Err(anyhow!("invalid UTF-16 code unit 0x{unit:04x}"));
         };
         if unit < 0x80 {
+            self.flush_unicode();
             // The firmware uses plain HID reports for ASCII, but accept a
             // marker-wrapped ASCII unit defensively.
             let Some((modifier, usage)) = char_to_usage(ch) else {
@@ -700,7 +936,7 @@ impl Injector {
             self.type_usage(modifier, usage);
             return Ok(());
         }
-        self.type_non_ascii(ch)
+        self.enqueue_non_ascii(ch)
     }
 
     /// Presses `usage` with `modifier` and releases it, so the character lands
@@ -736,59 +972,27 @@ impl Injector {
         let _ = self.emit(&up);
     }
 
-    fn type_non_ascii(&mut self, ch: char) -> Result<()> {
-        let text = ch.to_string();
-        let mut failures: Vec<String> = Vec::new();
-        while let Some(backend) = self.unicode.backends.first().copied() {
-            let result = if backend.is_clipboard() {
-                self.clipboard_paste(backend, &text)
-            } else {
-                run_unicode_helper(backend, &text)
-            };
-            match result {
-                Ok(true) => return Ok(()),
-                Ok(false) => failures.push(format!("{} exited with an error", backend.tool())),
-                Err(error) => failures.push(format!("{}: {error}", backend.tool())),
-            }
-            // Drop the failing backend so later characters try the next one.
-            self.unicode.backends.remove(0);
-        }
-        let tried = if failures.is_empty() {
-            String::new()
-        } else {
-            format!(" (tried: {})", failures.join(", "))
+    fn enqueue_non_ascii(&mut self, ch: char) -> Result<()> {
+        let (lock, cv) = &*self.unicode;
+        let mut st = match lock.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
         };
-        Err(anyhow!("no usable Unicode backend; {UNICODE_HINT}{tried}"))
-    }
-
-    /// Clipboard fallback: copy one character, then paste it with Ctrl+V.
-    fn clipboard_paste(
-        &mut self,
-        backend: UnicodeBackend,
-        text: &str,
-    ) -> std::result::Result<bool, String> {
-        if !set_clipboard(backend, text)? {
-            return Ok(false);
+        if st.backends.is_empty() {
+            return Err(anyhow!("no usable Unicode backend; {UNICODE_HINT}"));
         }
-        std::thread::sleep(Duration::from_millis(25));
-        self.paste_shortcut()
-            .map(|()| true)
-            .map_err(|error| format!("Ctrl+V: {error}"))
+        st.pending.push(ch);
+        st.flush_at = Some(Instant::now() + UNICODE_COALESCE_WINDOW);
+        if st.pending.len() >= UNICODE_MAX_SEGMENT_BYTES {
+            st.flush_now = true;
+        }
+        cv.notify_one();
+        Ok(())
     }
 
+    #[cfg(test)]
     fn paste_shortcut(&mut self) -> std::io::Result<()> {
-        self.emit(&[
-            (EV_KEY, KEY_LEFTCTRL, 1),
-            (EV_KEY, KEY_V, 1),
-            (EV_SYN, SYN_REPORT, 0),
-        ])?;
-        std::thread::sleep(Duration::from_millis(4));
-        self.emit(&[
-            (EV_KEY, KEY_V, 0),
-            (EV_KEY, KEY_LEFTCTRL, 0),
-            (EV_SYN, SYN_REPORT, 0),
-        ])?;
-        Ok(())
+        paste_shortcut_with(&self.out)
     }
 
     /// 7-byte protocol MOUSE_REPORT: buttons, dx i16, dy i16, wheel i8, hwheel i8.
@@ -809,9 +1013,16 @@ impl Injector {
         }
         if dx != 0 || dy != 0 {
             if let Some(motion) = &self.motion {
-                if let Ok(mut m) = motion.lock() {
-                    m.pending_x += dx as f32;
-                    m.pending_y += dy as f32;
+                let (lock, cv) = &**motion;
+                let mut m = match lock.lock() {
+                    Ok(g) => g,
+                    Err(e) => e.into_inner(),
+                };
+                let was_active = m.has_step();
+                m.pending_x += dx as f32;
+                m.pending_y += dy as f32;
+                if !was_active && m.has_step() {
+                    cv.notify_one();
                 }
             } else {
                 if dx != 0 {
@@ -855,8 +1066,15 @@ impl Injector {
     }
 
     pub fn release_keyboard(&mut self) {
-        if let Ok(mut st) = self.repeat.lock() {
-            st.key = None;
+        {
+            let (lock, cv) = &*self.repeat;
+            let mut st = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if st.key.take().is_some() {
+                cv.notify_one();
+            }
         }
         let mut events = Vec::new();
         self.emit_release_keys(&mut events);
@@ -868,10 +1086,14 @@ impl Injector {
 
     pub fn release_mouse(&mut self) {
         if let Some(motion) = &self.motion {
-            if let Ok(mut m) = motion.lock() {
-                m.pending_x = 0.0;
-                m.pending_y = 0.0;
-            }
+            let (lock, cv) = &**motion;
+            let mut m = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            m.pending_x = 0.0;
+            m.pending_y = 0.0;
+            cv.notify_one();
         }
         let mut events = Vec::new();
         self.emit_release_buttons(&mut events);
@@ -889,12 +1111,42 @@ impl Injector {
 
 impl Drop for Injector {
     fn drop(&mut self) {
-        // Stop the pumps first so no repeated key/motion lands after release.
-        self.stop.store(true, Ordering::Relaxed);
+        // Stop the pumps and Unicode worker first so no events land after release.
+        {
+            let (lock, cv) = &*self.repeat;
+            let mut st = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            st.stop = true;
+            cv.notify_all();
+        }
+        if let Some(motion) = &self.motion {
+            let (lock, cv) = &**motion;
+            let mut m = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            m.stop = true;
+            cv.notify_all();
+        }
+        {
+            let (lock, cv) = &*self.unicode;
+            let mut st = match lock.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            st.stop = true;
+            st.pending.clear();
+            cv.notify_all();
+        }
         if let Some(h) = self.repeat_thread.take() {
             let _ = h.join();
         }
         if let Some(h) = self.motion_thread.take() {
+            let _ = h.join();
+        }
+        if let Some(h) = self.unicode_thread.take() {
             let _ = h.join();
         }
         let mut events = Vec::new();
@@ -1192,14 +1444,14 @@ mod tests {
     #[test]
     fn unicode_without_a_backend_is_counted_not_replayed() {
         let (mut inj, log) = fake(false);
-        inj.unicode.backends.clear();
+        inj.unicode.0.lock().unwrap().backends.clear();
         let mut report = [0u8; 8];
         report[2] = 0x2D; // U+4E2D 中
         report[3] = 0x4E;
         inj.keyboard_text(&report);
         assert!(log.lock().unwrap().is_empty());
         assert_eq!(inj.kbd_reports, 1);
-        assert!(inj.unicode.warned);
+        assert!(inj.unicode.0.lock().unwrap().warned);
     }
 
     #[test]

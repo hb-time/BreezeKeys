@@ -453,7 +453,7 @@ static wh_ota_reject_t parse_and_check_manifest(const uint8_t *raw, size_t raw_l
                                                 manifest_t *m, char *err, size_t errlen)
 {
     char sig_url[WH_OTA_URL_LEN + 8];
-    uint8_t sig_buf[SIG_MAX];
+    uint8_t sig_buf[SIG_MAX + 1];
     size_t sig_len = 0;
     uint8_t sig[WH_ED25519_SIGNATURE_SIZE];
     int decoded;
@@ -471,9 +471,10 @@ static wh_ota_reject_t parse_and_check_manifest(const uint8_t *raw, size_t raw_l
         return WH_OTA_REJECT_SIGNATURE;
     }
     build_sig_url(manifest_url, sig_url, sizeof(sig_url));
-    if (http_get_buffer(sig_url, sig_buf, sizeof(sig_buf), &sig_len, err, errlen) != ESP_OK) {
+    if (http_get_buffer(sig_url, sig_buf, SIG_MAX, &sig_len, err, errlen) != ESP_OK) {
         return WH_OTA_REJECT_SIGNATURE;
     }
+    sig_buf[sig_len] = '\0';
     decoded = base64_decode((const char *)sig_buf, sig, sizeof(sig));
     if (decoded != (int)sizeof(sig)) {
         snprintf(err, errlen, "signature file is not a 64-byte Ed25519 signature");

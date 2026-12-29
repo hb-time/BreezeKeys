@@ -223,14 +223,51 @@ static int wifi_rssi(void)
 
 static wh_hosts g_hosts;
 
-/* Active-host switches happen many times per session. Persisting the whole
- * table synchronously from the input loop blocked BLE reports for tens of
- * milliseconds (NVS commit, sometimes a page erase), so edge/app switches only
- * mark the table dirty and the main loop commits it once the user stops
- * switching. Losing a sub-2 s selection on power loss is acceptable. */
+/* Active-host switches happen many times per session. Storing the active index
+ * in its own NVS u8 key avoids rewriting the entire g_hosts blob on every
+ * switch, and deferring the commit keeps BLE HID forwarding jitter-free. */
 #define HOSTS_PERSIST_DELAY_MS 1500u
+#define NVS_ACTIVE_NONE 0xFFu
 static bool g_hosts_dirty;
 static uint64_t g_hosts_dirty_since;
+static int s_saved_active = -2;
+
+static uint8_t encode_active_host(int active)
+{
+    return (active >= 0 && active < WH_MAX_HOSTS) ? (uint8_t)active : NVS_ACTIVE_NONE;
+}
+
+static int decode_active_host(uint8_t raw)
+{
+    return (raw < (uint8_t)WH_MAX_HOSTS) ? (int)raw : -1;
+}
+
+static void save_active_host(void)
+{
+    nvs_handle_t nvs;
+    esp_err_t err;
+
+    if (g_hosts.active == s_saved_active) {
+        g_hosts_dirty = false;
+        return;
+    }
+    err = nvs_open(NVS_NS, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "nvs_open for active save failed: %d", (int)err);
+        return;
+    }
+    err = nvs_set_u8(nvs, "active", encode_active_host(g_hosts.active));
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "saving active host failed: %d", (int)err);
+    } else {
+        s_saved_active = g_hosts.active;
+        g_hosts_dirty = false;
+    }
+    nvs_close(nvs);
+}
 
 static void save_hosts(void)
 {
@@ -243,17 +280,21 @@ static void save_hosts(void)
     }
     err = nvs_set_blob(nvs, "hosts", &g_hosts, sizeof(g_hosts));
     if (err == ESP_OK) {
+        err = nvs_set_u8(nvs, "active", encode_active_host(g_hosts.active));
+    }
+    if (err == ESP_OK) {
         err = nvs_commit(nvs);
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "saving hosts failed: %d", (int)err);
     } else {
+        s_saved_active = g_hosts.active;
         g_hosts_dirty = false;
     }
     nvs_close(nvs);
 }
 
-/* Marks the host table for a deferred commit. */
+/* Marks the active-host index for a deferred single-byte NVS commit. */
 static void mark_hosts_dirty(uint64_t now)
 {
     g_hosts_dirty = true;
@@ -264,17 +305,17 @@ static void mark_hosts_dirty(uint64_t now)
 static void hosts_flush(void)
 {
     if (g_hosts_dirty) {
-        save_hosts();
+        save_active_host();
     }
 }
 
-/* Single coalesced NVS write; called from the main loop while idle. */
+/* Single coalesced NVS u8 write; called from the main loop while idle. */
 static void hosts_persist_poll(uint64_t now)
 {
     if (!g_hosts_dirty || now - g_hosts_dirty_since < HOSTS_PERSIST_DELAY_MS) {
         return;
     }
-    save_hosts();
+    save_active_host();
     if (g_hosts_dirty) {
         /* NVS was busy/failed: retry after another quiet period. */
         g_hosts_dirty_since = now;
@@ -285,18 +326,28 @@ static void load_hosts(void)
 {
     nvs_handle_t nvs;
     size_t sz = sizeof(g_hosts);
+    uint8_t active_raw = NVS_ACTIVE_NONE;
 
     wh_hosts_init(&g_hosts);
+    s_saved_active = -2;
     if (nvs_open(NVS_NS, NVS_READONLY, &nvs) != ESP_OK) {
         return;
     }
     if (nvs_get_blob(nvs, "hosts", &g_hosts, &sz) != ESP_OK || sz != sizeof(g_hosts)) {
         wh_hosts_init(&g_hosts);
-    } else if (g_hosts.active < -1 || g_hosts.active >= WH_MAX_HOSTS) {
-        g_hosts.active = -1;
+    } else {
+        if (nvs_get_u8(nvs, "active", &active_raw) == ESP_OK) {
+            g_hosts.active = decode_active_host(active_raw);
+            s_saved_active = g_hosts.active;
+        } else if (g_hosts.active < -1 || g_hosts.active >= WH_MAX_HOSTS) {
+            g_hosts.active = -1;
+        }
     }
     nvs_close(nvs);
 }
+
+static bool g_wifi_creds_cached;
+static char g_wifi_ssid_cached[33];
 
 static void save_wifi_creds(const char *ssid, const char *pass)
 {
@@ -309,6 +360,8 @@ static void save_wifi_creds(const char *ssid, const char *pass)
     (void)nvs_set_str(nvs, "wifi_pass", pass);
     (void)nvs_commit(nvs);
     nvs_close(nvs);
+    snprintf(g_wifi_ssid_cached, sizeof(g_wifi_ssid_cached), "%s", ssid != NULL ? ssid : "");
+    g_wifi_creds_cached = true;
 }
 
 static bool load_wifi_creds(char *ssid, size_t ssid_cap, char *pass, size_t pass_cap)
@@ -330,7 +383,23 @@ static bool load_wifi_creds(char *ssid, size_t ssid_cap, char *pass, size_t pass
         ok = ssid[0] != '\0';
     }
     nvs_close(nvs);
+    snprintf(g_wifi_ssid_cached, sizeof(g_wifi_ssid_cached), "%s", ok ? ssid : "");
+    g_wifi_creds_cached = true;
     return ok;
+}
+
+static bool cached_wifi_ssid(char *ssid, size_t ssid_cap)
+{
+    if (!g_wifi_creds_cached) {
+        char tmp_ssid[33];
+        char tmp_pass[65];
+        (void)load_wifi_creds(tmp_ssid, sizeof(tmp_ssid), tmp_pass, sizeof(tmp_pass));
+        wh_secure_zero(tmp_pass, sizeof(tmp_pass));
+    }
+    if (ssid != NULL && ssid_cap > 0) {
+        snprintf(ssid, ssid_cap, "%s", g_wifi_ssid_cached);
+    }
+    return g_wifi_ssid_cached[0] != '\0';
 }
 
 static void save_bt_target(const uint8_t bda[6], uint8_t transport, uint8_t addr_type,
@@ -615,7 +684,7 @@ static esp_err_t bt_init(void)
     esp_err_t err;
     esp_hidh_config_t cfg;
 
-    g_bt_queue = xQueueCreate(16, sizeof(bt_input_evt_t));
+    g_bt_queue = xQueueCreate(32, sizeof(bt_input_evt_t));
     if (g_bt_queue == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -2634,17 +2703,14 @@ static cJSON *ctrl_build_snapshot(bool real)
     char mac[18];
     char ip[20];
     char ssid[33];
-    char pass[65];
     wh_ota_status_t ota;
-    bool prov = load_wifi_creds(ssid, sizeof(ssid), pass, sizeof(pass));
+    bool prov = cached_wifi_ssid(ssid, sizeof(ssid));
     bool connected = wifi_is_connected();
     bool have_ip = connected && wifi_ip_string(ip, sizeof(ip));
     int active = (g_hosts.active >= 0 && g_hosts.active < WH_MAX_HOSTS &&
                   g_conns[g_hosts.active].connected)
                      ? g_hosts.active
                      : -1;
-
-    wh_secure_zero(pass, sizeof(pass));
     ctrl_mac_str(mac);
     cJSON_AddStringToObject(dev, "name", "wifihid-ctrl");
     cJSON_AddStringToObject(dev, "fw", CONFIG_WH_FW_VERSION "-ctrl");
@@ -2844,10 +2910,16 @@ static uint64_t s_last_state_ms;
  * live RTT drift of >= 10 ms refreshes the snapshot at most every 4 s. */
 static void ctrl_check_state(bool force, uint64_t now)
 {
-    cJSON *cmp = ctrl_build_snapshot(false);
-    char *cs = cJSON_PrintUnformatted(cmp);
+    cJSON *cmp;
+    char *cs;
     bool changed;
 
+    if (!wh_gatts_connected()) {
+        s_ctrl_state_last[0] = '\0';
+        return;
+    }
+    cmp = ctrl_build_snapshot(false);
+    cs = cJSON_PrintUnformatted(cmp);
     cJSON_Delete(cmp);
     if (cs == NULL) {
         return;
@@ -2991,10 +3063,7 @@ static void ctrl_tick_wifi(uint64_t now)
     bool connected = wifi_is_connected();
     bool assoc = wifi_assoc();
     char ssid[33];
-    char pass[65];
-    bool prov = load_wifi_creds(ssid, sizeof(ssid), pass, sizeof(pass));
-
-    wh_secure_zero(pass, sizeof(pass));
+    bool prov = cached_wifi_ssid(ssid, sizeof(ssid));
     if (connected) {
         if (s_wifi_phase != CTRL_WIFI_CONNECTED) {
             char ip[20];
@@ -3280,6 +3349,8 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
             (void)nvs_commit(nvs);
             nvs_close(nvs);
         }
+        g_wifi_ssid_cached[0] = '\0';
+        g_wifi_creds_cached = true;
         g_has_wifi_creds = false;
         if (g_wifi_events != NULL) {
             xEventGroupClearBits(g_wifi_events, WIFI_CONNECTED_BIT | WIFI_ASSOC_BIT);
@@ -4878,51 +4949,125 @@ void app_main(void)
 
         console_poll();
         ctrl_poll();
-        while (g_bt_queue != NULL && xQueueReceive(g_bt_queue, &ev, 0) == pdTRUE) {
-            if (ev.usage == ESP_HID_USAGE_KEYBOARD) {
-                uint8_t report[8];
+        {
+            /* Drain queued BLE HID events with mouse relative-delta coalescing.
+             * Cap per-iteration work so periodic ticks stay responsive. */
+            bool have_mouse = false;
+            uint8_t pending_buttons = 0;
+            int32_t pending_dx = 0;
+            int32_t pending_dy = 0;
+            int32_t pending_wheel = 0;
+            int32_t pending_hwheel = 0;
+            unsigned drained = 0;
 
-                if (wh_kbd_from_hid_input((uint8_t)ev.report_id, ev.data, ev.length, report) != 0) {
-                    printf("[bt] unsupported keyboard report (id=%u len=%u)\n",
-                           (unsigned)ev.report_id, (unsigned)ev.length);
-                    continue;
-                }
-                g_bt_frames++;
-                (void)session_send_kbd_active(report);
-            } else if (ev.usage == ESP_HID_USAGE_MOUSE) {
-                uint8_t mreport[WH_MOUSE_REPORT_SIZE];
-                static uint32_t mouse_logs;
+            while (g_bt_queue != NULL && drained < 16 &&
+                   xQueueReceive(g_bt_queue, &ev, 0) == pdTRUE) {
+                drained++;
+                if (ev.usage == ESP_HID_USAGE_KEYBOARD) {
+                    uint8_t report[8];
 
-                if (mouse_logs < 8) {
-                    char hex[2 * 16 + 1];
-                    size_t off = 0;
-
-                    mouse_logs++;
-                    hex[0] = '\0';
-                    for (uint16_t k = 0; k < ev.length && k < 16; k++) {
-                        static const char digits[] = "0123456789abcdef";
-                        hex[off++] = digits[(ev.data[k] >> 4) & 0xF];
-                        hex[off++] = digits[ev.data[k] & 0xF];
+                    if (have_mouse) {
+                        uint8_t out_m[WH_MOUSE_REPORT_SIZE];
+                        out_m[0] = pending_buttons;
+                        out_m[1] = (uint8_t)(pending_dx & 0xFF);
+                        out_m[2] = (uint8_t)((pending_dx >> 8) & 0xFF);
+                        out_m[3] = (uint8_t)(pending_dy & 0xFF);
+                        out_m[4] = (uint8_t)((pending_dy >> 8) & 0xFF);
+                        out_m[5] = (uint8_t)(int8_t)pending_wheel;
+                        out_m[6] = (uint8_t)(int8_t)pending_hwheel;
+                        (void)session_send_mouse_active(out_m);
+                        have_mouse = false;
                     }
-                    hex[off] = '\0';
-                    printf("[bt] mouse input id=%u len=%u data=%s\n",
-                           (unsigned)ev.report_id, (unsigned)ev.length, hex);
+                    if (wh_kbd_from_hid_input((uint8_t)ev.report_id, ev.data, ev.length, report) != 0) {
+                        printf("[bt] unsupported keyboard report (id=%u len=%u)\n",
+                               (unsigned)ev.report_id, (unsigned)ev.length);
+                        continue;
+                    }
+                    g_bt_frames++;
+                    (void)session_send_kbd_active(report);
+                } else if (ev.usage == ESP_HID_USAGE_MOUSE) {
+                    uint8_t mreport[WH_MOUSE_REPORT_SIZE];
+                    static uint32_t mouse_logs;
+                    int32_t dx;
+                    int32_t dy;
+                    int32_t wheel;
+                    int32_t hwheel;
+
+                    if (mouse_logs < 8) {
+                        char hex[2 * 16 + 1];
+                        size_t off = 0;
+
+                        mouse_logs++;
+                        hex[0] = '\0';
+                        for (uint16_t k = 0; k < ev.length && k < 16; k++) {
+                            static const char digits[] = "0123456789abcdef";
+                            hex[off++] = digits[(ev.data[k] >> 4) & 0xF];
+                            hex[off++] = digits[ev.data[k] & 0xF];
+                        }
+                        hex[off] = '\0';
+                        printf("[bt] mouse input id=%u len=%u data=%s\n",
+                               (unsigned)ev.report_id, (unsigned)ev.length, hex);
+                    }
+                    if (wh_mouse_from_hid_input(ev.data, ev.length, mreport) != 0) {
+                        printf("[bt] unsupported mouse report (id=%u len=%u data0=0x%02x)\n",
+                               (unsigned)ev.report_id, (unsigned)ev.length,
+                               ev.length > 0 ? ev.data[0] : 0);
+                        continue;
+                    }
+                    g_bt_frames++;
+                    dx = (int16_t)((uint16_t)mreport[1] | ((uint16_t)mreport[2] << 8));
+                    dy = (int16_t)((uint16_t)mreport[3] | ((uint16_t)mreport[4] << 8));
+                    wheel = (int8_t)mreport[5];
+                    hwheel = (int8_t)mreport[6];
+                    if (have_mouse &&
+                        (mreport[0] != pending_buttons ||
+                         pending_dx + dx < -32768 || pending_dx + dx > 32767 ||
+                         pending_dy + dy < -32768 || pending_dy + dy > 32767 ||
+                         pending_wheel + wheel < -128 || pending_wheel + wheel > 127 ||
+                         pending_hwheel + hwheel < -128 || pending_hwheel + hwheel > 127)) {
+                        uint8_t out_m[WH_MOUSE_REPORT_SIZE];
+                        out_m[0] = pending_buttons;
+                        out_m[1] = (uint8_t)(pending_dx & 0xFF);
+                        out_m[2] = (uint8_t)((pending_dx >> 8) & 0xFF);
+                        out_m[3] = (uint8_t)(pending_dy & 0xFF);
+                        out_m[4] = (uint8_t)((pending_dy >> 8) & 0xFF);
+                        out_m[5] = (uint8_t)(int8_t)pending_wheel;
+                        out_m[6] = (uint8_t)(int8_t)pending_hwheel;
+                        (void)session_send_mouse_active(out_m);
+                        have_mouse = false;
+                    }
+                    if (!have_mouse) {
+                        have_mouse = true;
+                        pending_buttons = mreport[0];
+                        pending_dx = dx;
+                        pending_dy = dy;
+                        pending_wheel = wheel;
+                        pending_hwheel = hwheel;
+                    } else {
+                        pending_dx += dx;
+                        pending_dy += dy;
+                        pending_wheel += wheel;
+                        pending_hwheel += hwheel;
+                    }
+                } else {
+                    if (unhandled_logged < 8) {
+                        unhandled_logged++;
+                        printf("[bt] unhandled input usage=%u id=%u len=%u\n",
+                               (unsigned)ev.usage, (unsigned)ev.report_id,
+                               (unsigned)ev.length);
+                    }
                 }
-                if (wh_mouse_from_hid_input(ev.data, ev.length, mreport) != 0) {
-                    printf("[bt] unsupported mouse report (id=%u len=%u data0=0x%02x)\n",
-                           (unsigned)ev.report_id, (unsigned)ev.length,
-                           ev.length > 0 ? ev.data[0] : 0);
-                    continue;
-                }
-                g_bt_frames++;
-                (void)session_send_mouse_active(mreport);
-            } else {
-                if (unhandled_logged < 8) {
-                    unhandled_logged++;
-                    printf("[bt] unhandled input usage=%u id=%u len=%u\n",
-                           (unsigned)ev.usage, (unsigned)ev.report_id,
-                           (unsigned)ev.length);
-                }
+            }
+            if (have_mouse) {
+                uint8_t out_m[WH_MOUSE_REPORT_SIZE];
+                out_m[0] = pending_buttons;
+                out_m[1] = (uint8_t)(pending_dx & 0xFF);
+                out_m[2] = (uint8_t)((pending_dx >> 8) & 0xFF);
+                out_m[3] = (uint8_t)(pending_dy & 0xFF);
+                out_m[4] = (uint8_t)((pending_dy >> 8) & 0xFF);
+                out_m[5] = (uint8_t)(int8_t)pending_wheel;
+                out_m[6] = (uint8_t)(int8_t)pending_hwheel;
+                (void)session_send_mouse_active(out_m);
             }
         }
         ctrl_tick(now);
@@ -4932,6 +5077,12 @@ void app_main(void)
         text_poll(now);
         edge_switch_poll(now);
         hosts_persist_poll(now);
-        vTaskDelay(1);
+        /* Block on g_bt_queue for up to 1 tick so incoming BLE HID reports wake
+         * the forwarding loop immediately instead of waiting out a fixed sleep. */
+        if (g_bt_queue != NULL && !s_bt_suspended) {
+            (void)xQueuePeek(g_bt_queue, &ev, 1);
+        } else {
+            vTaskDelay(1);
+        }
     }
 }

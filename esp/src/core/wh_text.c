@@ -87,7 +87,7 @@ int wh_text_map_char(char c, wh_text_key_t *out)
         case ' ': usage = 0x2Cu; break;
 
         case '!': usage = 0x1Eu; modifier = WH_TEXT_MOD_LSHIFT; break;
-        case '"': usage = 0x1Fu; modifier = WH_TEXT_MOD_LSHIFT; break;
+        case '"': usage = 0x34u; modifier = WH_TEXT_MOD_LSHIFT; break;
         case '#': usage = 0x20u; modifier = WH_TEXT_MOD_LSHIFT; break;
         case '$': usage = 0x21u; modifier = WH_TEXT_MOD_LSHIFT; break;
         case '%': usage = 0x22u; modifier = WH_TEXT_MOD_LSHIFT; break;

@@ -20,9 +20,9 @@ import androidx.core.content.ContextCompat
 import com.codingme.wifihid.control.model.BleLinkState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,20 +32,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Real BLE GATT client for the ESP32-C3 `wifihid-ctrl` service.
  *
+ *  - All mutable transport state, public API transitions, and Android GATT/Scan
+ *    callbacks are serialized onto a single dedicated [bleDispatcher] thread to
+ *    eliminate cross-thread races and orphan reconnect/timeout coroutines.
  *  - Scans for advertisers whose name starts with `wifihid-ctrl` or whose
  *    advertisement includes the control service UUID.
  *  - On connect: discover services, enable Notify (CCCD 0x2902), negotiate MTU
  *    (247 bytes -> 244 byte payloads; falls back to 20 bytes at MTU 23).
  *  - TX: frames are newline-delimited UTF-8 JSON split into MTU-sized chunks and
  *    written sequentially (write-with-response, one outstanding GATT op).
- *  - RX: notification chunks are re-assembled by [FrameAssembler] and emitted as
+ *  - RX: notification chunks are copied on the Binder callback thread,
+ *    re-assembled by [FrameAssembler] on [bleDispatcher], and emitted as
  *    complete frames on [incoming].
- *  - Auto reconnect with backoff (0.5 s, 2 s, 3 s ... max 5 s) while the user
- *    wants to stay connected.
+ *  - Auto reconnect with backoff (0.6 s, 1 s, 2 s ... max 5 s) while the user
+ *    wants to stay connected, governed by a single [connectionLoopJob] and
+ *    monotonic [connectionEpoch].
  */
 @SuppressLint("MissingPermission")
 class RealBleTransport(context: Context) : BleTransport {
@@ -53,8 +60,11 @@ class RealBleTransport(context: Context) : BleTransport {
     private enum class AttemptResult { Connected, Retry, PermanentFailure }
 
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val lock = Any()
+    private val bleDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "wifihid-ble").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + bleDispatcher)
+    private val disposed = AtomicBoolean(false)
 
     private val _incoming = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 256)
     override val incoming: SharedFlow<String> = _incoming
@@ -79,6 +89,8 @@ class RealBleTransport(context: Context) : BleTransport {
 
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
 
+    // --- All fields below are strictly confined to bleDispatcher ---
+
     // --- scan state ---
     private var scanCallback: ScanCallback? = null
     private var scanJob: Job? = null
@@ -87,8 +99,8 @@ class RealBleTransport(context: Context) : BleTransport {
     // --- connection state ---
     private var lastDevice: BleDevice? = null
     private var wantConnected = false
-    private var connectJob: Job? = null
-    private var reconnectJob: Job? = null
+    private var connectionEpoch: Long = 0L
+    private var connectionLoopJob: Job? = null
     private var pendingGate: CompletableDeferred<AttemptResult>? = null
 
     private var gatt: BluetoothGatt? = null
@@ -98,6 +110,7 @@ class RealBleTransport(context: Context) : BleTransport {
     private var cccdDone = false
     private var mtuDone = false
     private var mtu: Int = ControlGatt.DEFAULT_MTU
+    private var mtuTimeoutJob: Job? = null
     private val rxAssembler = FrameAssembler()
 
     // --- tx queue ---
@@ -106,6 +119,8 @@ class RealBleTransport(context: Context) : BleTransport {
     private var txAttempt = 0
     private var txCurrentAttempt = 0
     private var txRetries = 0
+    private var txTimeoutJob: Job? = null
+    private var txRetryJob: Job? = null
 
     // ---------------------------------------------------------------- helpers
 
@@ -122,9 +137,18 @@ class RealBleTransport(context: Context) : BleTransport {
     private fun hasConnectPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasPermission(Manifest.permission.BLUETOOTH_CONNECT)
 
+    private inline fun post(crossinline block: () -> Unit) {
+        if (disposed.get()) return
+        scope.launch { block() }
+    }
+
     // ---------------------------------------------------------------- scan
 
     override fun startScan() {
+        post { startScanInternal() }
+    }
+
+    private fun startScanInternal() {
         if (_scanning.value) return
         if (!hasScanPermission()) {
             _linkError.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -177,13 +201,21 @@ class RealBleTransport(context: Context) : BleTransport {
                 }
                 if (address.isNullOrBlank()) return
                 val entry = BleDevice(name, address, result.rssi, shortIdFor(name, address))
-                found[address] = entry
-                _scanResults.value = found.values.sortedByDescending { it.rssi }
+                val cb = this
+                post {
+                    if (scanCallback !== cb) return@post
+                    found[entry.address] = entry
+                    _scanResults.value = found.values.sortedByDescending { it.rssi }
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
-                _linkError.value = "BLE 扫描失败（错误码 $errorCode）"
-                stopScanInternal()
+                val cb = this
+                post {
+                    if (scanCallback !== cb) return@post
+                    _linkError.value = "BLE 扫描失败（错误码 $errorCode）"
+                    stopScanInternal()
+                }
             }
         }
         scanCallback = callback
@@ -194,7 +226,7 @@ class RealBleTransport(context: Context) : BleTransport {
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
                 callback,
             )
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             _scanning.value = false
             _linkError.value = "缺少蓝牙扫描权限"
             scanCallback = null
@@ -205,9 +237,12 @@ class RealBleTransport(context: Context) : BleTransport {
             scanCallback = null
             return
         }
+        scanJob?.cancel()
         scanJob = scope.launch {
             delay(10_000)
-            stopScanInternal()
+            if (scanCallback === callback) {
+                stopScanInternal()
+            }
         }
     }
 
@@ -227,48 +262,56 @@ class RealBleTransport(context: Context) : BleTransport {
         _scanning.value = false
     }
 
-    override fun stopScan() = stopScanInternal()
+    override fun stopScan() {
+        post { stopScanInternal() }
+    }
 
     // ---------------------------------------------------------------- connect
 
     override fun connect(device: BleDevice) {
+        post { connectInternal(device) }
+    }
+
+    private fun connectInternal(device: BleDevice) {
         stopScanInternal()
-        reconnectJob?.cancel()
-        reconnectJob = null
-        connectJob?.cancel()
+        connectionEpoch++
+        val epoch = connectionEpoch
+        connectionLoopJob?.cancel()
+        connectionLoopJob = null
+        completePendingGate(AttemptResult.Retry)
+        closeGattInternal()
+
         lastDevice = device
         wantConnected = true
         _connectedDevice.value = device
         _linkError.value = null
         _linkState.value = BleLinkState.Connecting
-        connectJob = scope.launch {
-            val result = attemptConnection(device)
-            if (result == AttemptResult.Retry && wantConnected) {
-                startReconnectLoop()
-            }
-        }
+        startConnectionLoop(epoch, initialConnect = true)
     }
 
     override fun reconnect() {
-        val device = lastDevice
-        if (device == null) {
-            _linkError.value = "没有可重连的设备"
-            _linkState.value = BleLinkState.Failed
-            return
+        post {
+            val device = lastDevice
+            if (device == null) {
+                _linkError.value = "没有可重连的设备"
+                _linkState.value = BleLinkState.Failed
+                return@post
+            }
+            connectInternal(device)
         }
-        connect(device)
     }
 
     override fun disconnect() {
+        post { disconnectInternal() }
+    }
+
+    private fun disconnectInternal() {
         wantConnected = false
-        reconnectJob?.cancel()
-        reconnectJob = null
-        connectJob?.cancel()
-        connectJob = null
+        connectionEpoch++
+        connectionLoopJob?.cancel()
+        connectionLoopJob = null
         stopScanInternal()
-        val gate = pendingGate
-        pendingGate = null
-        gate?.complete(AttemptResult.Retry)
+        completePendingGate(AttemptResult.Retry)
         closeGattInternal()
         _connectedDevice.value = null
         _linkError.value = null
@@ -276,19 +319,67 @@ class RealBleTransport(context: Context) : BleTransport {
     }
 
     override fun dispose() {
-        disconnect()
-        scope.cancel()
+        if (!disposed.compareAndSet(false, true)) return
+        val cleanup = scope.launch { disconnectInternal() }
+        cleanup.invokeOnCompletion {
+            scope.cancel()
+            bleDispatcher.close()
+        }
     }
 
-    private suspend fun attemptConnection(device: BleDevice): AttemptResult {
+    private fun completePendingGate(result: AttemptResult) {
+        val gate = pendingGate
+        pendingGate = null
+        gate?.complete(result)
+    }
+
+    private fun startConnectionLoop(epoch: Long, initialConnect: Boolean) {
+        if (!wantConnected || lastDevice == null || epoch != connectionEpoch) {
+            if (!wantConnected || lastDevice == null) {
+                _linkState.value = BleLinkState.Disconnected
+            }
+            return
+        }
+        if (!initialConnect && connectionLoopJob?.isActive == true) return
+        connectionLoopJob?.cancel()
+        if (!initialConnect) {
+            _linkState.value = BleLinkState.Reconnecting
+        }
+        connectionLoopJob = scope.launch {
+            var attempt = 0
+            var isInitial = initialConnect
+            while (wantConnected && epoch == connectionEpoch) {
+                val device = lastDevice ?: break
+                if (!isInitial) {
+                    _linkState.value = BleLinkState.Reconnecting
+                    delay(if (attempt == 0) 600L else minOf(1000L * attempt, 5000L))
+                    if (!wantConnected || epoch != connectionEpoch) break
+                    attempt++
+                }
+                isInitial = false
+                when (attemptConnection(device, epoch)) {
+                    AttemptResult.Connected -> break
+                    AttemptResult.PermanentFailure -> break
+                    AttemptResult.Retry -> Unit
+                }
+            }
+        }
+    }
+
+    private suspend fun attemptConnection(device: BleDevice, epoch: Long): AttemptResult {
+        if (!wantConnected || epoch != connectionEpoch) {
+            return AttemptResult.PermanentFailure
+        }
         if (!hasConnectPermission()) {
             _linkError.value = "缺少蓝牙连接权限（BLUETOOTH_CONNECT）"
+            _linkState.value = BleLinkState.Failed
             return AttemptResult.PermanentFailure
         }
         closeGattInternal()
         val bleAdapter = adapter
         if (bleAdapter == null) {
             _linkError.value = "此设备不支持蓝牙"
+            _linkState.value = BleLinkState.Failed
             return AttemptResult.PermanentFailure
         }
         if (!bleAdapter.isEnabled) {
@@ -299,6 +390,7 @@ class RealBleTransport(context: Context) : BleTransport {
             bleAdapter.getRemoteDevice(device.address)
         } catch (_: Throwable) {
             _linkError.value = "设备地址无效"
+            _linkState.value = BleLinkState.Failed
             return AttemptResult.PermanentFailure
         }
         val gate = CompletableDeferred<AttemptResult>()
@@ -309,6 +401,7 @@ class RealBleTransport(context: Context) : BleTransport {
         } catch (_: SecurityException) {
             pendingGate = null
             _linkError.value = "缺少蓝牙连接权限"
+            _linkState.value = BleLinkState.Failed
             return AttemptResult.PermanentFailure
         } catch (e: Throwable) {
             pendingGate = null
@@ -320,9 +413,14 @@ class RealBleTransport(context: Context) : BleTransport {
             _linkError.value = "发起 BLE 连接失败"
             return AttemptResult.Retry
         }
-        synchronized(lock) { gatt = newGatt }
+        // Assigned before suspending; callbacks dispatched to bleDispatcher
+        // cannot run until gate.await() suspends, so gatt is always visible.
+        gatt = newGatt
         val result = withTimeoutOrNull(10_000) { gate.await() }
         if (pendingGate === gate) pendingGate = null
+        if (epoch != connectionEpoch) {
+            return AttemptResult.PermanentFailure
+        }
         if (result == null) {
             closeGattInternal()
             if (_linkError.value == null) _linkError.value = "连接超时"
@@ -331,48 +429,21 @@ class RealBleTransport(context: Context) : BleTransport {
         return result
     }
 
-    private fun startReconnectLoop() {
-        if (!wantConnected || lastDevice == null) {
-            _linkState.value = BleLinkState.Disconnected
-            return
-        }
-        if (reconnectJob?.isActive == true) return
-        _linkState.value = BleLinkState.Reconnecting
-        reconnectJob = scope.launch {
-            var attempt = 0
-            while (wantConnected) {
-                val device = lastDevice ?: break
-                delay(if (attempt == 0) 600 else minOf(1000L * attempt, 5000L))
-                if (!wantConnected) break
-                attempt++
-                _linkState.value = BleLinkState.Reconnecting
-                when (attemptConnection(device)) {
-                    AttemptResult.Connected -> break
-                    AttemptResult.PermanentFailure -> break
-                    AttemptResult.Retry -> Unit
-                }
-            }
-        }
-    }
-
     private fun failPermanently(message: String) {
         _linkError.value = message
         _linkState.value = BleLinkState.Failed
-        val gate = pendingGate
-        pendingGate = null
-        gate?.complete(AttemptResult.PermanentFailure)
+        completePendingGate(AttemptResult.PermanentFailure)
         closeGattInternal()
     }
 
     private fun finishSetup(g: BluetoothGatt) {
-        if (g !== gatt) return
-        if (setupDone) return
+        if (g !== gatt || setupDone) return
         setupDone = true
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = null
         _linkError.value = null
         _linkState.value = BleLinkState.Connected
-        val gate = pendingGate
-        pendingGate = null
-        gate?.complete(AttemptResult.Connected)
+        completePendingGate(AttemptResult.Connected)
         sendNextChunk()
     }
 
@@ -389,40 +460,48 @@ class RealBleTransport(context: Context) : BleTransport {
             false
         }
         if (!requested) {
-            synchronized(lock) { mtuDone = true }
+            mtuDone = true
             maybeFinishSetup(g)
             return
         }
-        scope.launch {
+        val epoch = connectionEpoch
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = scope.launch {
             delay(800)
-            if (g === gatt && !setupDone) {
-                synchronized(lock) { mtuDone = true }
+            if (epoch == connectionEpoch && g === gatt && !setupDone) {
+                mtuDone = true
                 maybeFinishSetup(g)
             }
         }
     }
 
     private fun maybeFinishSetup(g: BluetoothGatt) {
-        val ready = synchronized(lock) { cccdDone && mtuDone }
-        if (ready) finishSetup(g)
+        if (g === gatt && cccdDone && mtuDone) {
+            finishSetup(g)
+        }
     }
 
     private fun closeGattInternal() {
-        val old: BluetoothGatt?
-        synchronized(lock) {
-            old = gatt
-            gatt = null
-            writeChar = null
-            notifyChar = null
-            setupDone = false
-            cccdDone = false
-            mtuDone = false
-            mtu = ControlGatt.DEFAULT_MTU
-            txQueue.clear()
-            txBusy = false
-            txRetries = 0
-            rxAssembler.reset()
-        }
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = null
+        txTimeoutJob?.cancel()
+        txTimeoutJob = null
+        txRetryJob?.cancel()
+        txRetryJob = null
+
+        val old = gatt
+        gatt = null
+        writeChar = null
+        notifyChar = null
+        setupDone = false
+        cccdDone = false
+        mtuDone = false
+        mtu = ControlGatt.DEFAULT_MTU
+        txQueue.clear()
+        txBusy = false
+        txRetries = 0
+        rxAssembler.reset()
+
         if (old != null) {
             try {
                 old.disconnect()
@@ -441,146 +520,186 @@ class RealBleTransport(context: Context) : BleTransport {
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (g !== gatt) return
-            if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                try {
-                    g.discoverServices()
-                } catch (_: SecurityException) {
-                    failPermanently("缺少蓝牙连接权限")
-                } catch (e: Throwable) {
-                    failPermanently("服务发现失败：${e.message}")
-                }
-                return
-            }
-            if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
-                val gate = pendingGate
-                if (gate != null) {
-                    pendingGate = null
-                    _linkError.value = when (status) {
-                        133 -> "连接失败（GATT 133），请靠近设备重试"
-                        8 -> "连接超时（GATT 8）"
-                        else -> "BLE 连接失败（status=$status）"
-                    }
-                    gate.complete(AttemptResult.Retry)
-                    closeGattInternal()
-                } else {
-                    closeGattInternal()
-                    if (!wantConnected || lastDevice == null) {
-                        _linkState.value = BleLinkState.Disconnected
-                        _connectedDevice.value = null
-                    } else {
-                        _linkError.value = if (status == BluetoothGatt.GATT_SUCCESS) {
-                            "BLE 控制连接已断开，正在自动重连"
-                        } else {
-                            "BLE 连接异常断开（$status），正在自动重连"
-                        }
-                        startReconnectLoop()
-                    }
-                }
-            }
+            post { handleConnectionStateChange(g, status, newState) }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (g !== gatt) return
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                failPermanently("服务发现失败（$status）")
-                return
-            }
-            val service = g.getService(ControlGatt.SERVICE_UUID)
-            if (service == null) {
-                failPermanently("设备未提供 wifihid-ctrl 控制服务")
-                return
-            }
-            val w = service.getCharacteristic(ControlGatt.WRITE_CHAR_UUID)
-            val n = service.getCharacteristic(ControlGatt.NOTIFY_CHAR_UUID)
-            if (w == null || n == null) {
-                failPermanently("控制服务特征不完整（缺少写/通知特征）")
-                return
-            }
-            synchronized(lock) {
-                writeChar = w
-                notifyChar = n
-                cccdDone = false
-                mtuDone = false
-            }
+            post { handleServicesDiscovered(g, status) }
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            post { handleDescriptorWrite(g, status) }
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
+            post { handleMtuChanged(g, newMtu, status) }
+        }
+
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            post { handleCharacteristicWrite(g, status) }
+        }
+
+        // API 33+ callback (value delivered directly).
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            if (characteristic.uuid != ControlGatt.NOTIFY_CHAR_UUID) return
+            val copy = value.copyOf()
+            post { handleNotify(g, copy) }
+        }
+
+        // Legacy callback for Android 10–12. Copy value synchronously before
+        // returning to the Binder thread so Android cannot overwrite the buffer.
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            if (characteristic.uuid != ControlGatt.NOTIFY_CHAR_UUID) return
+            @Suppress("DEPRECATION")
+            val copy = characteristic.value?.copyOf() ?: return
+            post { handleNotify(g, copy) }
+        }
+    }
+
+    private fun handleConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+        if (g !== gatt) return
+        if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
             try {
-                if (!g.setCharacteristicNotification(n, true)) {
-                    failPermanently("启用 Notify 失败")
-                    return
-                }
-                val cccd = n.getDescriptor(ControlGatt.CCCD_UUID)
-                if (cccd != null) {
-                    @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    @Suppress("DEPRECATION")
-                    val started = g.writeDescriptor(cccd)
-                    if (!started) {
-                        failPermanently("写入 CCCD 失败")
-                        return
-                    }
-                } else {
-                    // No CCCD descriptor: notifications are implicitly enabled.
-                    synchronized(lock) { cccdDone = true }
-                    requestMtuThenFinish(g)
+                if (!g.discoverServices()) {
+                    failPermanently("服务发现启动失败")
                 }
             } catch (_: SecurityException) {
                 failPermanently("缺少蓝牙连接权限")
             } catch (e: Throwable) {
-                failPermanently("配置控制特征失败：${e.message}")
+                failPermanently("服务发现失败：${e.message}")
             }
+            return
         }
-
-        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (g !== gatt) return
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                synchronized(lock) { cccdDone = true }
-                requestMtuThenFinish(g)
-            } else {
-                failPermanently("启用 Notify 失败（$status）")
-            }
-        }
-
-        override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
-            if (g !== gatt) return
-            synchronized(lock) {
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    mtu = newMtu.coerceIn(ControlGatt.DEFAULT_MTU, ControlGatt.MAX_MTU)
+        if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+            val gate = pendingGate
+            if (gate != null) {
+                pendingGate = null
+                _linkError.value = when (status) {
+                    133 -> "连接失败（GATT 133），请靠近设备重试"
+                    8 -> "连接超时（GATT 8）"
+                    else -> "BLE 连接失败（status=$status）"
                 }
-                mtuDone = true
+                gate.complete(AttemptResult.Retry)
+                closeGattInternal()
+            } else {
+                closeGattInternal()
+                if (!wantConnected || lastDevice == null) {
+                    _linkState.value = BleLinkState.Disconnected
+                    _connectedDevice.value = null
+                } else {
+                    _linkError.value = if (status == BluetoothGatt.GATT_SUCCESS) {
+                        "BLE 控制连接已断开，正在自动重连"
+                    } else {
+                        "BLE 连接异常断开（$status），正在自动重连"
+                    }
+                    startConnectionLoop(connectionEpoch, initialConnect = false)
+                }
             }
-            maybeFinishSetup(g)
-        }
-
-        override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (g !== gatt) return
-            synchronized(lock) {
-                txBusy = false
-                if (status == BluetoothGatt.GATT_SUCCESS) txRetries = 0
-            }
-            sendNextChunk()
-        }
-
-        // API 33+ callback (value delivered directly).
-        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-            if (g !== gatt || characteristic.uuid != ControlGatt.NOTIFY_CHAR_UUID) return
-            handleNotify(value)
-        }
-
-        // Legacy callback for Android 10–12.
-        @Deprecated("Deprecated in Java")
-        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            if (g !== gatt || characteristic.uuid != ControlGatt.NOTIFY_CHAR_UUID) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
-            @Suppress("DEPRECATION")
-            val value = characteristic.value ?: return
-            handleNotify(value)
         }
     }
 
-    private fun handleNotify(value: ByteArray) {
-        val frames = synchronized(lock) {
-            if (value.isNotEmpty()) rxAssembler.feed(value) else emptyList()
+    private fun handleServicesDiscovered(g: BluetoothGatt, status: Int) {
+        if (g !== gatt) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            failPermanently("服务发现失败（$status）")
+            return
         }
+        val service = g.getService(ControlGatt.SERVICE_UUID)
+        if (service == null) {
+            failPermanently("设备未提供 wifihid-ctrl 控制服务")
+            return
+        }
+        val w = service.getCharacteristic(ControlGatt.WRITE_CHAR_UUID)
+        val n = service.getCharacteristic(ControlGatt.NOTIFY_CHAR_UUID)
+        if (w == null || n == null) {
+            failPermanently("控制服务特征不完整（缺少写/通知特征）")
+            return
+        }
+        writeChar = w
+        notifyChar = n
+        cccdDone = false
+        mtuDone = false
+        try {
+            if (!g.setCharacteristicNotification(n, true)) {
+                failPermanently("启用 Notify 失败")
+                return
+            }
+            val cccd = n.getDescriptor(ControlGatt.CCCD_UUID)
+            if (cccd != null) {
+                val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                        BluetoothGatt.GATT_SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    run {
+                        cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        g.writeDescriptor(cccd)
+                    }
+                }
+                if (!started) {
+                    failPermanently("写入 CCCD 失败")
+                    return
+                }
+            } else {
+                // No CCCD descriptor: notifications are implicitly enabled.
+                cccdDone = true
+                requestMtuThenFinish(g)
+            }
+        } catch (_: SecurityException) {
+            failPermanently("缺少蓝牙连接权限")
+        } catch (e: Throwable) {
+            failPermanently("配置控制特征失败：${e.message}")
+        }
+    }
+
+    private fun handleDescriptorWrite(g: BluetoothGatt, status: Int) {
+        if (g !== gatt) return
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            cccdDone = true
+            requestMtuThenFinish(g)
+        } else {
+            failPermanently("启用 Notify 失败（$status）")
+        }
+    }
+
+    private fun handleMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
+        if (g !== gatt) return
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = null
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            mtu = newMtu.coerceIn(ControlGatt.DEFAULT_MTU, ControlGatt.MAX_MTU)
+        }
+        mtuDone = true
+        maybeFinishSetup(g)
+    }
+
+    private fun handleCharacteristicWrite(g: BluetoothGatt, status: Int) {
+        if (g !== gatt) return
+        txTimeoutJob?.cancel()
+        txTimeoutJob = null
+        txBusy = false
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            txRetries = 0
+        }
+        sendNextChunk()
+    }
+
+    private fun handleNotify(g: BluetoothGatt, value: ByteArray) {
+        if (g !== gatt || value.isEmpty()) return
+        val frames = rxAssembler.feed(value)
         for (frame in frames) {
             if (frame.isNotEmpty()) _incoming.tryEmit(frame + "\n")
         }
@@ -589,31 +708,27 @@ class RealBleTransport(context: Context) : BleTransport {
     // ---------------------------------------------------------------- TX path
 
     override fun send(frame: String): Boolean {
-        if (_linkState.value != BleLinkState.Connected) return false
-        val chunks = synchronized(lock) {
-            if (!setupDone) return false
-            FrameCodec.chunk(frame, mtu).also { txQueue.addAll(it) }
+        if (disposed.get() || _linkState.value != BleLinkState.Connected) return false
+        post {
+            if (!setupDone || gatt == null || writeChar == null) return@post
+            val chunks = FrameCodec.chunk(frame, mtu)
+            if (chunks.isEmpty()) return@post
+            txQueue.addAll(chunks)
+            sendNextChunk()
         }
-        if (chunks.isEmpty()) return true
-        sendNextChunk()
         return true
     }
 
     private fun sendNextChunk() {
-        val chunk: ByteArray
-        val g: BluetoothGatt
-        val c: BluetoothGattCharacteristic
-        val attempt: Int
-        synchronized(lock) {
-            if (txBusy || !setupDone) return
-            g = gatt ?: return
-            c = writeChar ?: return
-            chunk = txQueue.removeFirstOrNull() ?: return
-            txBusy = true
-            txAttempt++
-            attempt = txAttempt
-            txCurrentAttempt = attempt
-        }
+        if (txBusy || !setupDone) return
+        val g = gatt ?: return
+        val c = writeChar ?: return
+        val chunk = txQueue.removeFirstOrNull() ?: return
+        txBusy = true
+        txAttempt++
+        val attempt = txAttempt
+        txCurrentAttempt = attempt
+
         val preferWithResponse = (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
         val writeType = if (preferWithResponse) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
@@ -636,39 +751,32 @@ class RealBleTransport(context: Context) : BleTransport {
         } catch (_: Throwable) {
             false
         }
+        val epoch = connectionEpoch
         if (ok) {
             // Safety net if a stack drops onCharacteristicWrite.
-            scope.launch {
+            txTimeoutJob?.cancel()
+            txTimeoutJob = scope.launch {
                 delay(900)
-                val proceed = synchronized(lock) {
-                    if (txBusy && txCurrentAttempt == attempt) {
-                        txBusy = false
-                        true
-                    } else {
-                        false
-                    }
-                }
-                if (proceed) sendNextChunk()
-            }
-        } else {
-            val giveUp = synchronized(lock) {
-                txBusy = false
-                txRetries++
-                if (txRetries <= 30) {
-                    txQueue.addFirst(chunk)
-                    false
-                } else {
-                    txQueue.clear()
-                    true
-                }
-            }
-            if (giveUp) {
-                _linkError.value = "BLE 写入失败：发送队列已清空"
-            } else {
-                scope.launch {
-                    delay(30)
+                if (epoch == connectionEpoch && g === gatt && txBusy && txCurrentAttempt == attempt) {
+                    txBusy = false
                     sendNextChunk()
                 }
+            }
+        } else {
+            txBusy = false
+            txRetries++
+            if (txRetries <= 30) {
+                txQueue.addFirst(chunk)
+                txRetryJob?.cancel()
+                txRetryJob = scope.launch {
+                    delay(30)
+                    if (epoch == connectionEpoch && g === gatt) {
+                        sendNextChunk()
+                    }
+                }
+            } else {
+                txQueue.clear()
+                _linkError.value = "BLE 写入失败：发送队列已清空"
             }
         }
     }
