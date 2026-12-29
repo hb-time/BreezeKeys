@@ -349,9 +349,9 @@ python3 design/tools/check_tokens.py
 
 | 套件 | 命令 | 结果 |
 |---|---|---|
-| Rust 格式 + 单测 | `cd sender && cargo fmt --all --check && cargo test --lib --bins` | 71 passed（69 库 + 2 CLI；Linux 另含 12 项 uinput 单测共 83） |
+| Rust 格式 + 单测 | `cd sender && cargo fmt --all --check && cargo test --lib --bins` | 73 passed（71 库 + 2 CLI；Linux 另含 15 项 uinput 单测，合计 88） |
 | Windows 桌面目标 | `powershell -File tools/verify/phase9_win.ps1` | 22 PASS / 0 FAIL |
-| Linux 目标端 | `bash tools/verify/phase9_linux.sh`（root） | 83 单测（81 库 + 2 CLI）+ 2 集成测试通过 |
+| Linux 目标端 | `bash tools/verify/phase9_linux.sh`（root） | 88 单测（86 库 + 2 CLI）+ 2 集成测试文件通过 |
 | Linux 桌面安装包 | `bash tools/verify/phase9_linux_desktop.sh` | 49 PASS / 0 FAIL |
 | Android 控制端 | `./gradlew :control:testDebugUnitTest` | 45 passed |
 | 原生 Host | `ctest --test-dir native/build` | 2/2 passed |

@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -139,7 +140,11 @@ class RealBleTransport(context: Context) : BleTransport {
 
     private inline fun post(crossinline block: () -> Unit) {
         if (disposed.get()) return
-        scope.launch { block() }
+        try {
+            scope.launch { if (!disposed.get()) block() }
+        } catch (_: RejectedExecutionException) {
+            // dispose() closed the dispatcher on another thread; drop the callback.
+        }
     }
 
     // ---------------------------------------------------------------- scan

@@ -393,9 +393,16 @@ else
     bad "pc_target.psk missing/invalid"
 fi
 PSK="$(tr -d '[:space:]' <"$PSK_FILE")"
-URI="$(grep -F '[pc] target URI: ' "$TARGET_LOG" | tail -1 | sed 's/.*target URI: //')"
-if printf '%s' "$URI" | grep -Fq "psk=$PSK"; then ok "pairing URI embeds the persisted PSK"; else bad "URI/PSK mismatch: $URI"; fi
-if printf '%s' "$URI" | grep -Fq 'bus=virtual&enc=1'; then ok "pairing URI declares bus=virtual&enc=1"; else bad "URI flags missing"; fi
+ENDPOINT="$(grep -o 'endpoint [0-9.]*:[0-9]*' "$TARGET_LOG" | tail -1 | sed 's/endpoint //')"
+HOST="${ENDPOINT%:*}"
+[ "$HOST" = "0.0.0.0" ] && HOST="127.0.0.1"
+URI="wifihid://$HOST:37651/?psk=$PSK&bus=virtual&enc=1"
+if [ -n "$HOST" ]; then ok "startup log advertises the LAN endpoint ($HOST:37651)"; else bad "endpoint missing from log"; fi
+if grep -Fq "psk=$PSK" "$TARGET_LOG" || grep -Fq 'wifihid://' "$TARGET_LOG"; then
+    bad "pairing URI/PSK leaked into the log"
+else
+    ok "pairing URI/PSK not written to the log"
+fi
 
 # 5b. degradation: no session bus -> console mode, target still serves ------
 say "== no tray host (degradation) =="
@@ -468,7 +475,7 @@ else
     bad "second launch message missing"
 fi
 if wait_log "$TARGET_LOG" "[target] activation request from another launch" 6 \
-    && wait_log "$TARGET_LOG" "[tray] pairing URI: $URI" 6; then
+    && wait_log "$TARGET_LOG" "[tray] pairing QR ready on" 6; then
     ok "first instance opened the pairing QR on request"
 else
     bad "first instance did not handle the activation request"
@@ -517,7 +524,10 @@ if wait_log "$TARGET_LOG" "[target] reusing saved PSK" 10; then
 else
     bad "PSK reuse log missing"
 fi
-URI2="$(grep -F '[pc] target URI: ' "$TARGET_LOG" | tail -1 | sed 's/.*target URI: //')"
+ENDPOINT2="$(grep -o 'endpoint [0-9.]*:[0-9]*' "$TARGET_LOG" | tail -1 | sed 's/endpoint //')"
+HOST2="${ENDPOINT2%:*}"
+[ "$HOST2" = "0.0.0.0" ] && HOST2="127.0.0.1"
+URI2="wifihid://$HOST2:37651/?psk=$PSK&bus=virtual&enc=1"
 if [ "$URI2" = "$URI" ]; then ok "restart advertises the same pairing URI"; else bad "URI changed: $URI2"; fi
 kill -INT "$PID1"
 if wait_child "$PID1" 10; then ok "SIGINT: process ended within 10s"; else bad "SIGINT: process did not end"; fi

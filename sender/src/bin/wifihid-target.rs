@@ -614,11 +614,14 @@ fn run_app(opts: Options, activation: Activation) -> Result<()> {
         state_dir.display()
     );
     println!(
-        "[pc] target {} · PSK {} · URI {}",
-        status.name, status.psk_fingerprint, status.uri
+        "[pc] target {} · PSK {} · endpoint {}:{}",
+        status.name,
+        status.psk_fingerprint,
+        status.ip.as_deref().unwrap_or("0.0.0.0"),
+        port
     );
     // A missing session bus / StatusNotifierWatcher must not kill the target:
-    // degrade to console mode (the pairing URI is in the log) instead.
+    // degrade to console mode (the pairing URI is printed only when --console is used).
     match target::start_platform_ui(Arc::clone(&shared)) {
         Ok(()) => println!(
             "[target] tray ready · left-click the tray icon (or menu → 显示配对二维码) to pair · log: {}",

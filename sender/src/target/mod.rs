@@ -504,7 +504,11 @@ impl TargetShared {
     pub fn session_end(&self, peer: &str, reason: &str) {
         self.mutate(|st| {
             st.sessions.retain(|s| s.peer != peer);
-            st.last_event = format!("{peer} 已断开：{reason}");
+            // A superseded or failed-auth session must not overwrite the
+            // status of the session that is still active.
+            if st.sessions.is_empty() {
+                st.last_event = format!("{peer} 已断开：{reason}");
+            }
         });
     }
 }
@@ -649,5 +653,25 @@ mod tests {
         assert!(!shared.snapshot().connected());
         assert!(shared.snapshot().last_event.contains("已断开"));
         shared.request_shutdown();
+    }
+
+    #[test]
+    fn stale_session_end_does_not_clobber_the_active_session() {
+        let shared = TargetShared::new(initial_status(
+            "PC",
+            37650,
+            &[0u8; 32],
+            Some("10.0.0.2".into()),
+            true,
+        ));
+        shared.session_begin("old:1");
+        shared.session_begin("new:2");
+        shared.session_end("old:1", "superseded");
+        let st = shared.snapshot();
+        assert_eq!(st.sessions.len(), 1);
+        assert_eq!(st.sessions[0].peer, "new:2");
+        assert_eq!(st.last_event, "new:2 已连接");
+        shared.session_end("new:2", "closed");
+        assert!(shared.snapshot().last_event.contains("已断开"));
     }
 }

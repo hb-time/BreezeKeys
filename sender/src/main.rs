@@ -5,6 +5,7 @@
 //! and forwards keyboard/mouse input either from scripted commands or from
 //! this computer's physical devices (`capture`).
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -282,10 +283,21 @@ async fn run(cli: Cli) -> Result<()> {
         // authenticated session.
         shared.set_paired(cli.psk_hex.is_some() || cli.psk_file.is_some());
         let status = shared.snapshot();
-        println!(
-            "[pc] target {} · PSK {} · URI {}",
-            status.name, status.psk_fingerprint, status.uri
-        );
+        if std::io::stdout().is_terminal() {
+            println!(
+                "[pc] target {} · PSK {} · URI {}",
+                status.name, status.psk_fingerprint, status.uri
+            );
+        } else {
+            // Redirected to a log/journal: never persist the key-bearing URI.
+            println!(
+                "[pc] target {} · PSK {} · endpoint {}:{}",
+                status.name,
+                status.psk_fingerprint,
+                status.ip.as_deref().unwrap_or("0.0.0.0"),
+                status.port
+            );
+        }
         if args.qr {
             match target::qr::encode(&status.uri) {
                 Ok(matrix) => println!("{}", matrix.render_terminal(2)),

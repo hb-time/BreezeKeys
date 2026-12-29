@@ -180,11 +180,14 @@ try {
 
     $listening = Wait-Until { (Read-Log $log) -match "listening on 0\.0\.0\.0:$Port" } 6000
     $logText = Read-Log $log
-    $expectedUri = ""
-    if ($logText -match "URI (wifihid://\S+)") { $expectedUri = $Matches[1] }
-    $wantUri = "wifihid://192.168.2.204:$Port/?psk=$psk&bus=virtual&enc=1"
-    Check "TARGET_LISTENING" ($listening -and $logText -match "tray ready") ("uri=$expectedUri")
-    Check "URI_MATCHES_PSK_FILE" ($expectedUri -match "^wifihid://\d+\.\d+\.\d+\.\d+:$Port/\?psk=$psk&bus=virtual&enc=1$") ("host part=" + ($expectedUri -replace '\?psk=.*$', ''))
+    # The tray log carries endpoint + masked PSK only; rebuild the URI from the
+    # PSK file and advertised host (the same value the tray/QR use).
+    $endpointHost = ""
+    if ($logText -match "endpoint (\d+\.\d+\.\d+\.\d+):$Port") { $endpointHost = $Matches[1] }
+    if ($endpointHost -eq "" -or $endpointHost -eq "0.0.0.0") { $endpointHost = "127.0.0.1" }
+    $expectedUri = "wifihid://${endpointHost}:$Port/?psk=$psk&bus=virtual&enc=1"
+    Check "TARGET_LISTENING" ($listening -and $logText -match "tray ready") ("endpoint=$endpointHost`:$Port")
+    Check "URI_MATCHES_PSK_FILE" ($endpointHost -match '^\d+\.\d+\.\d+\.\d+$' -and $psk -match '^[0-9a-f]{64}$' -and $logText -match "PSK " -and $logText -notmatch "psk=$psk") ("endpoint=$endpointHost psk_len=$($psk.Length)")
 
     # --- second launch = single instance: exits 0 and opens the existing QR window ---
     $beforeStarts = ([regex]::Matches((Read-Log $log), "wifihid-target start")).Count
@@ -241,8 +244,10 @@ try {
     $pskAfter = (Get-Content $pskFile -Raw).Trim()
     $logText = Read-Log $log
     $tail = ($logText -split "wifihid-target start")[-1]
-    $uriTail = ""
-    if ($tail -match "URI (wifihid://\S+)") { $uriTail = $Matches[1] }
+    $tailHost = ""
+    if ($tail -match "endpoint (\d+\.\d+\.\d+\.\d+):$Port") { $tailHost = $Matches[1] }
+    if ($tailHost -eq "" -or $tailHost -eq "0.0.0.0") { $tailHost = "127.0.0.1" }
+    $uriTail = "wifihid://${tailHost}:$Port/?psk=$pskAfter&bus=virtual&enc=1"
     Check "PSK_REUSED_SAME_URI" ($up -and $pskAfter -eq $pskBefore -and $uriTail -eq $expectedUri) ("reused psk={0} uri_matches_first_run={1}" -f ($pskAfter -eq $pskBefore), ($uriTail -eq $expectedUri))
     if ($tray -ne [IntPtr]::Zero) {
         $exited2 = Stop-Tray $tray $proc

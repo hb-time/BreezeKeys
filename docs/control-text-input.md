@@ -154,11 +154,15 @@ Unicode 按下后 20 ms 发送一个 `byte1=0x02、byte2..3=0` 的释放报告�
   输入法；中文/全角标点可逐字输入。
 - **Linux 目标端**：`/dev/uinput` 只能重放当前 XKB 布局里的键码，非 ASCII 码位交给
   桌面助手，按以下顺序尝试：
-  1. Wayland：`wtype -d 0`（virtual-keyboard 协议）；
+  1. Wayland：`wtype -d 1`（virtual-keyboard 协议；`-d 0` 会被 wtype 拒绝）；
   2. X11：`xdotool type --clearmodifiers --delay 0`（XTEST + 临时 keysym 重映射）；
-  3. 剪贴板回退：`wl-copy` / `xclip` / `xsel` 写入单个字符，再用目标端自己的虚拟键盘
+  3. 剪贴板回退：`wl-copy` / `xclip` / `xsel` 写入整段文本，再用目标端自己的虚拟键盘
      合成 Ctrl+V（适用于 GNOME Wayland 等不支持 wtype 的桌面）；
   4. 都不可用：日志提示一次并给出安装建议，不静默丢字。
+- Linux 目标端会把连续的非 ASCII 码位合并成一段（最后字符后 130 ms 或 256 字节触发，
+  后台线程执行，不阻塞 tokio 会话），并在普通按键、鼠标点击/滚轮之前等待该段完成
+  （最多 1 s），保证文字不会晚于后续输入、也不会落进新聚焦窗口。桌面助手超过 5 s
+  未返回会被终止，避免 `Drop` 永久阻塞。
 - **必须使用支持该标记的新版目标端**；旧目标端会把保留字节清零，把 byte2..3
   当作 HID usage，发送中文时会输入错误键。ASCII 文本不受影响。
 - Linux 剪贴板回退会覆盖当前剪贴板内容；终端里 Ctrl+V 是 quoted-insert 而非粘贴，

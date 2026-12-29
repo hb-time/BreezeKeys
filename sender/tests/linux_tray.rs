@@ -526,16 +526,20 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
             err_logs.join()
         )
     });
-    let uri_line = out_logs
-        .find_line("URI wifihid://")
-        .expect("startup log with pairing URI");
-    let uri = uri_line.split("URI ").nth(1).unwrap().trim().to_string();
-    assert!(
-        uri.starts_with(&format!("wifihid://"))
-            && uri.contains(&format!(":{port}/?psk={PSK_HEX}&bus=virtual&enc=1")),
-        "URI: {uri}"
-    );
-    println!("[test] pairing URI: {uri}");
+    // The startup log carries only the endpoint + masked PSK fingerprint; the
+    // test reconstructs the pairing URI from its known PSK/port and the
+    // advertised LAN address (the same value `initial_status()` stores).
+    let endpoint_line = out_logs
+        .find_line("endpoint ")
+        .expect("startup log with pairing endpoint");
+    let endpoint = endpoint_line.split("endpoint ").nth(1).unwrap().trim();
+    let ip = endpoint
+        .rsplit_once(':')
+        .map(|(ip, _)| ip)
+        .expect("endpoint host:port");
+    let ip = if ip == "0.0.0.0" { "127.0.0.1" } else { ip };
+    let uri = format!("wifihid://{ip}:{port}/?psk={PSK_HEX}&bus=virtual&enc=1");
+    println!("[test] pairing URI reconstructed from endpoint: {uri}");
 
     let props = get_all_props(
         &client_conn,
@@ -845,15 +849,22 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         svg_matrix, expected_matrix,
         "SVG QR matrix must equal qrcode(URI)"
     );
-    assert!(out_logs.contains(&format!("[tray] pairing URI: {uri}")));
+    let psk = wifihid_sender::uri::parse_psk_hex(PSK_HEX).expect("test PSK hex");
+    let fp = wifihid_sender::target::psk_fingerprint(&psk);
+    assert!(
+        out_logs.contains("[tray] pairing QR ready on")
+            && out_logs.contains(&format!(":{port} (PSK {fp})")),
+        "QR action log must name the endpoint + masked PSK only"
+    );
     println!(
         "[test] QR SVG verified: {} modules, matrix equals QR encode of URI ({} bytes)",
         svg_matrix.len(),
         uri.len()
     );
 
-    // 6. dbusmenu 复制配对 URI event.
-    let uri_log_count = out_logs.count("[tray] pairing URI:");
+    // 6. dbusmenu 复制配对 URI event. The URI must never be printed to logs;
+    // success is reported as "copied to clipboard", and a missing tool goes to
+    // stderr.
     client_conn
         .call_method(
             Some(expected_bus_name.as_str()),
@@ -865,17 +876,15 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         .await
         .expect("dbusmenu Event(copy)");
     assert!(
-        wait_for(2000, || out_logs.count("[tray] pairing URI:")
-            > uri_log_count),
-        "copy action log missing"
-    );
-    // No clipboard tool may be installed (e.g. in WSL); the URI is still
-    // printed to stdout, and a missing tool is reported on stderr.
-    assert!(
         wait_for(4000, || out_logs.contains("copied to clipboard")
             || err_logs.contains("no clipboard tool")),
-        "copy outcome log missing\nstderr:\n{}",
+        "copy outcome log missing\nstdout:\n{}\nstderr:\n{}",
+        out_logs.join(),
         err_logs.join()
+    );
+    assert!(
+        !out_logs.contains("pairing URI:"),
+        "copy action must not print the key-bearing URI"
     );
 
     // 7. dbusmenu 显示配对二维码 event recreates the SVG.
@@ -917,7 +926,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
     // click must rewrite the *same* SVG path (so the viewer activates one
     // window instead of stacking new files) and the target must stay serving.
     let svg_before = std::fs::read(&svg_path).expect("read svg before rapid clicks");
-    let qr_lines_before = out_logs.count("[tray] pairing URI:");
+    let qr_lines_before = out_logs.count("[tray] pairing QR ready on");
     for _ in 0..3 {
         client_conn
             .call_method(
@@ -931,7 +940,7 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
             .expect("rapid dbusmenu Event(show qr)");
     }
     assert!(
-        wait_for(2000, || out_logs.count("[tray] pairing URI:")
+        wait_for(2000, || out_logs.count("[tray] pairing QR ready on")
             >= qr_lines_before + 3),
         "rapid QR clicks were not all handled\nstdout:\n{}",
         out_logs.join()
@@ -949,6 +958,18 @@ async fn linux_tray_sni_menu_qr_and_status_end_to_end() {
         status_line(&still_serving)
     );
     println!("[test] rapid QR activations: 3 clicks on the same SVG, target still serving");
+
+    // 7d. Security regression: no plaintext PSK / pairing URI in stdout or
+    // stderr, even after QR/copy actions.
+    let combined = format!("{}\n{}", out_logs.join(), err_logs.join());
+    assert!(
+        !combined.contains(PSK_HEX),
+        "logs leaked the plaintext PSK:\n{combined}"
+    );
+    assert!(
+        !combined.contains("wifihid://"),
+        "logs leaked the pairing URI:\n{combined}"
+    );
 
     // 8. dbusmenu 退出 event stops the target cleanly.
     client_conn

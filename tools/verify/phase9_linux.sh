@@ -5,7 +5,7 @@
 #   wsl -d Debian -u root -- bash /mnt/d/Project/CodingMe/breezekeys/tools/verify/phase9_linux.sh
 #
 # Env overrides: CARGO_HOME, RUSTUP_HOME, CARGO_TARGET_DIR, WIFI_HID_VERIFY_LOG.
-# Covers: 83 unit tests (81 lib + 2 CLI), tests/linux_tray.rs (private dbus-daemon + mock
+# Covers: 88 unit tests (86 lib + 2 CLI), tests/linux_tray.rs (private dbus-daemon + mock
 # StatusNotifierWatcher + real target/client + SNI/dbusmenu assertions + QR SVG
 # matrix check + menu events), tests/linux_uinput.rs (real evdev keyboard/mouse
 # loopback), then a release build.
@@ -48,7 +48,7 @@ if ! command -v dbus-daemon >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "== cargo test (83 unit tests = 81 lib + 2 CLI, plus linux_tray + linux_uinput) ==" | tee "$LOG"
+echo "== cargo test (88 unit tests = 86 lib + 2 CLI, plus linux_tray + linux_uinput) ==" | tee "$LOG"
 cargo test -- --nocapture 2>&1 | tee -a "$LOG" >/dev/null
 status=${PIPESTATUS[0]}
 grep -E "^(running |test result|     Running|\[test\]|error|FAILED|warning: unused)" "$LOG"

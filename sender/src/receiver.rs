@@ -51,8 +51,20 @@ impl ActiveSession {
 
     fn claim(&self) -> (u64, watch::Receiver<u64>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.tx.send_replace(id);
-        (id, self.tx.subscribe())
+        let rx = self.tx.subscribe();
+        // Keep the highest id: a lower claim that races with a newer one must
+        // never lower the value (that would evict the newer connection). The
+        // receiver created above observes the winning value and is superseded
+        // instead of superseding it.
+        self.tx.send_if_modified(|current| {
+            if id > *current {
+                *current = id;
+                true
+            } else {
+                false
+            }
+        });
+        (id, rx)
     }
 }
 
@@ -264,8 +276,9 @@ mod platform {
                                         break usage;
                                     }
                                     let wait = k.next_at.saturating_duration_since(now);
-                                    let (guard, _) =
-                                        cv.wait_timeout(st, wait).unwrap_or_else(|e| e.into_inner());
+                                    let (guard, _) = cv
+                                        .wait_timeout(st, wait)
+                                        .unwrap_or_else(|e| e.into_inner());
                                     st = guard;
                                 }
                             }
@@ -336,9 +349,8 @@ mod platform {
                                 let now = Instant::now();
                                 if now < deadline {
                                     let wait = deadline.saturating_duration_since(now);
-                                    let (guard, _) = cv
-                                        .wait_timeout(m, wait)
-                                        .unwrap_or_else(|e| e.into_inner());
+                                    let (guard, _) =
+                                        cv.wait_timeout(m, wait).unwrap_or_else(|e| e.into_inner());
                                     m = guard;
                                     continue;
                                 }
@@ -998,6 +1010,8 @@ trait ReportSink: Send {
     fn keyboard_text(&mut self, report: &[u8; 8]) {
         self.keyboard(report);
     }
+    /// Drops queued non-ASCII text when the keyboard is disabled.
+    fn cancel_text(&mut self) {}
     fn mouse(&mut self, report: &[u8; 7]);
     fn release_keyboard(&mut self);
     fn release_mouse(&mut self);
@@ -1012,6 +1026,10 @@ impl ReportSink for platform::Injector {
     }
     fn keyboard_text(&mut self, report: &[u8; 8]) {
         platform::Injector::keyboard_text(self, report)
+    }
+    fn cancel_text(&mut self) {
+        #[cfg(target_os = "linux")]
+        platform::Injector::cancel_text(self);
     }
     fn mouse(&mut self, report: &[u8; 7]) {
         platform::Injector::mouse(self, report)
@@ -1259,6 +1277,7 @@ async fn handle_connection_inner(
                 wire.kbd_enabled = cfg & CONFIG_KEYBOARD != 0;
                 wire.mouse_enabled = cfg & CONFIG_MOUSE != 0;
                 if !wire.kbd_enabled {
+                    injector.cancel_text();
                     injector.release_keyboard();
                 }
                 if !wire.mouse_enabled {
@@ -1547,6 +1566,33 @@ mod tests {
         assert_eq!(sink.mouse_reports(), 1);
         sink.release_all();
         assert_eq!((sink.kbd_reports(), sink.mouse_reports()), (1, 1));
+    }
+
+    #[test]
+    fn active_session_claims_keep_the_newest_session() {
+        let session = Arc::new(ActiveSession::new());
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                let session = Arc::clone(&session);
+                std::thread::spawn(move || {
+                    let (id, mut rx) = session.claim();
+                    let seen = *rx.borrow_and_update();
+                    (id, seen)
+                })
+            })
+            .collect();
+        let claims: Vec<(u64, u64)> = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("claim thread"))
+            .collect();
+        let newest = claims.iter().map(|(id, _)| *id).max().expect("claims");
+        let mut rx = session.tx.subscribe();
+        assert_eq!(*rx.borrow_and_update(), newest);
+        for (id, seen) in claims {
+            // A lower concurrent claim must never lower the active id; it sees
+            // the newer one and is superseded instead.
+            assert!(seen >= id, "claim {id} observed {seen}");
+        }
     }
 
     #[test]

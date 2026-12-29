@@ -600,7 +600,12 @@ pub fn open_qr(shared: &Arc<TargetShared>) {
             return;
         }
     };
-    println!("[tray] pairing URI: {}", status.uri);
+    println!(
+        "[tray] pairing QR ready on {}:{} (PSK {})",
+        status.ip.as_deref().unwrap_or("0.0.0.0"),
+        status.port,
+        status.psk_fingerprint
+    );
     println!("{}", matrix.render_terminal(2));
 
     let path = qr_svg_path();
@@ -644,10 +649,10 @@ pub fn open_log(shared: &Arc<TargetShared>) {
     }
 }
 
-/// Copies the pairing URI to the Wayland/X11 clipboard and prints it.
+/// Copies the pairing URI to the Wayland/X11 clipboard without printing the
+/// key-bearing URI to the log.
 pub fn copy_uri(shared: &Arc<TargetShared>) {
     let uri = shared.snapshot().uri;
-    println!("[tray] pairing URI: {uri}");
     let uri_for_thread = uri.clone();
     std::thread::spawn(move || {
         let tools: [(&str, &[&str]); 3] = [
@@ -677,7 +682,9 @@ pub fn copy_uri(shared: &Arc<TargetShared>) {
                 _ => continue,
             }
         }
-        eprintln!("[tray] no clipboard tool (wl-copy/xclip/xsel) available; URI printed above");
+        eprintln!(
+            "[tray] no clipboard tool (wl-copy/xclip/xsel) available; use the QR window instead"
+        );
     });
 }
 

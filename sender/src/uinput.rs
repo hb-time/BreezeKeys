@@ -257,8 +257,7 @@ struct MotionState {
 
 impl MotionState {
     fn has_step(&self) -> bool {
-        (self.pending_x * 0.55).round() as i32 != 0
-            || (self.pending_y * 0.55).round() as i32 != 0
+        (self.pending_x * 0.55).round() as i32 != 0 || (self.pending_y * 0.55).round() as i32 != 0
     }
 
     fn take_step(&mut self) -> (i32, i32) {
@@ -403,15 +402,38 @@ pub fn unicode_backend_summary() -> String {
     }
 }
 
+/// Waits for a helper process with a hard timeout; a hung helper is killed so
+/// a session teardown can never block indefinitely.
+fn wait_child_with_timeout(
+    mut child: std::process::Child,
+    timeout: Duration,
+) -> std::result::Result<bool, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.success()),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("helper timed out after {} ms", timeout.as_millis()));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
 /// Runs a helper program that types the text itself (`wtype` / `xdotool`).
 fn run_program(program: &str, args: &[&str], text: &str) -> std::result::Result<bool, String> {
-    Command::new(program)
+    let child = Command::new(program)
         .args(args)
         .arg(text)
         .stdin(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .map_err(|error| error.to_string())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    wait_child_with_timeout(child, UNICODE_HELPER_TIMEOUT)
 }
 
 /// Argument list for a typing helper, or `None` for clipboard backends.
@@ -452,18 +474,24 @@ fn set_clipboard(backend: UnicodeBackend, text: &str) -> std::result::Result<boo
         .spawn()
         .map_err(|error| error.to_string())?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(text.as_bytes())
-            .map_err(|error| error.to_string())?;
+        if let Err(error) = stdin.write_all(text.as_bytes()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error.to_string());
+        }
     }
-    child
-        .wait()
-        .map(|status| status.success())
-        .map_err(|error| error.to_string())
+    wait_child_with_timeout(child, UNICODE_HELPER_TIMEOUT)
 }
 
 const UNICODE_COALESCE_WINDOW: Duration = Duration::from_millis(130);
 const UNICODE_MAX_SEGMENT_BYTES: usize = 256;
+/// Upper bound for waiting on a buffered Unicode segment before a normal
+/// keyboard/mouse event, so input ordering is preserved without hanging the
+/// session if a desktop helper never returns.
+const UNICODE_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Desktop helpers should finish in milliseconds; kill a hung one instead of
+/// blocking `Drop` (and therefore the tokio worker) forever.
+const UNICODE_HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct UnicodeState {
     /// Remaining backends in preference order; a failed one is dropped so the
@@ -473,10 +501,15 @@ struct UnicodeState {
     pending: String,
     flush_at: Option<Instant>,
     flush_now: bool,
+    /// A segment was taken by the worker and a desktop helper is running.
+    inflight: bool,
     stop: bool,
 }
 
-fn emit_with(out: &Arc<Mutex<Box<dyn EventWriter + Send>>>, events: &[(u16, u16, i32)]) -> std::io::Result<()> {
+fn emit_with(
+    out: &Arc<Mutex<Box<dyn EventWriter + Send>>>,
+    events: &[(u16, u16, i32)],
+) -> std::io::Result<()> {
     match out.lock() {
         Ok(mut w) => w.write_events(events),
         Err(e) => e.into_inner().write_events(events),
@@ -728,6 +761,7 @@ impl Injector {
                 pending: String::new(),
                 flush_at: None,
                 flush_now: false,
+                inflight: false,
                 stop: false,
             }),
             Condvar::new(),
@@ -768,6 +802,7 @@ impl Injector {
                         let segment = std::mem::take(&mut st.pending);
                         st.flush_at = None;
                         st.flush_now = false;
+                        st.inflight = !segment.is_empty();
                         drop(st);
                         if !segment.is_empty() {
                             type_non_ascii_segment(&out, &unicode, &segment);
@@ -776,6 +811,8 @@ impl Injector {
                             Ok(g) => g,
                             Err(e) => e.into_inner(),
                         };
+                        st.inflight = false;
+                        cv.notify_all();
                     }
                 })
                 .expect("spawn unicode worker")
@@ -834,14 +871,14 @@ impl Injector {
                 }
             }
         }
+        // A buffered Unicode segment must land before any physical key change,
+        // or the text can be overtaken (and land in a window focused later).
+        if !events.is_empty() || !new_keys.is_empty() {
+            self.wait_unicode_idle();
+        }
         if !events.is_empty() {
             events.push((EV_SYN, SYN_REPORT, 0));
             let _ = self.emit(&events);
-        }
-
-        // Flush any buffered Unicode segment promptly when a physical key lands.
-        if !new_keys.is_empty() {
-            self.flush_unicode();
         }
 
         // Track the newest held non-modifier key for typematic repeat.
@@ -882,16 +919,47 @@ impl Injector {
         self.kbd_reports += 1;
     }
 
-    fn flush_unicode(&self) {
+    /// Waits until the buffered Unicode segment has been typed, so a normal
+    /// key/mouse event cannot overtake text or land in a newly focused window.
+    /// Bounded by [`UNICODE_IDLE_TIMEOUT`] so a stuck helper cannot freeze input.
+    fn wait_unicode_idle(&self) {
         let (lock, cv) = &*self.unicode;
         let mut st = match lock.lock() {
             Ok(g) => g,
             Err(e) => e.into_inner(),
         };
+        if st.stop || (st.pending.is_empty() && !st.inflight) {
+            return;
+        }
         if !st.pending.is_empty() {
             st.flush_now = true;
-            cv.notify_one();
+            cv.notify_all();
         }
+        let deadline = Instant::now() + UNICODE_IDLE_TIMEOUT;
+        while !st.stop && (!st.pending.is_empty() || st.inflight) {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            st = match cv.wait_timeout(st, deadline - now) {
+                Ok((g, _)) => g,
+                Err(e) => e.into_inner().0,
+            };
+        }
+    }
+
+    /// Drops not-yet-typed text without waiting (used when the keyboard is
+    /// disabled or the session ends, so text cannot leak into the next focus).
+    pub fn cancel_text(&mut self) {
+        let (lock, cv) = &*self.unicode;
+        let mut st = match lock.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        st.pending.clear();
+        st.flush_at = None;
+        st.flush_now = false;
+        cv.notify_all();
     }
 
     /// Unicode text report (KBD_REPORT marker 0x02, byte 3..2 = UTF-16LE BMP
@@ -927,7 +995,7 @@ impl Injector {
             return Err(anyhow!("invalid UTF-16 code unit 0x{unit:04x}"));
         };
         if unit < 0x80 {
-            self.flush_unicode();
+            self.wait_unicode_idle();
             // The firmware uses plain HID reports for ASCII, but accept a
             // marker-wrapped ASCII unit defensively.
             let Some((modifier, usage)) = char_to_usage(ch) else {
@@ -1002,6 +1070,11 @@ impl Injector {
         let dy = i16::from_le_bytes([report[3], report[4]]) as i32;
         let wheel = report[5] as i8;
         let hwheel = report[6] as i8;
+
+        // Clicks and wheel scrolling must not overtake buffered text.
+        if new_buttons != self.buttons || wheel != 0 || hwheel != 0 {
+            self.wait_unicode_idle();
+        }
 
         let mut events = Vec::new();
         for (bit, code) in MOUSE_BUTTONS {
@@ -1104,6 +1177,9 @@ impl Injector {
     }
 
     pub fn release_all(&mut self) {
+        // Dropping queued text prevents it from being typed after the session
+        // ended; an in-flight helper finishes and is bounded by its timeout.
+        self.cancel_text();
         self.release_keyboard();
         self.release_mouse();
     }
@@ -1470,6 +1546,57 @@ mod tests {
         let ok = run_program(script.to_str().unwrap(), &[out.to_str().unwrap()], "中").unwrap();
         assert!(ok, "fake helper should exit 0");
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "中");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unicode_idle_wait_blocks_until_text_is_done() {
+        let (inj, _log) = fake(false);
+        {
+            let mut st = inj.unicode.0.lock().unwrap();
+            st.pending.clear();
+            st.inflight = true;
+        }
+        let unicode = Arc::clone(&inj.unicode);
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            let (lock, cv) = &*unicode;
+            let mut st = lock.lock().unwrap();
+            st.inflight = false;
+            cv.notify_all();
+        });
+        let started = Instant::now();
+        inj.wait_unicode_idle();
+        assert!(
+            started.elapsed() >= Duration::from_millis(40),
+            "waited only {:?} for in-flight text",
+            started.elapsed()
+        );
+        worker.join().unwrap();
+        assert!(!inj.unicode.0.lock().unwrap().inflight);
+    }
+
+    #[test]
+    fn hung_helpers_are_killed_instead_of_blocking_teardown() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir =
+            std::env::temp_dir().join(format!("wifihid-helper-timeout-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("hung-helper");
+        std::fs::write(&script, "#!/bin/sh\nexec sleep 5\n").unwrap();
+        let mut perms = std::fs::metadata(&script).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script, perms).unwrap();
+
+        let child = Command::new(&script)
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        let result = wait_child_with_timeout(child, Duration::from_millis(60));
+        assert!(result.is_err(), "hung helper must time out");
+        assert!(started.elapsed() < Duration::from_secs(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

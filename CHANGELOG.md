@@ -124,6 +124,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Linux Unicode text ordering (host target).** Non-ASCII BMP text is now coalesced
+  into segments (130 ms after the last code unit, or 256 bytes) and typed on a
+  dedicated worker so subprocess/clipboard I/O never blocks the session. Normal
+  keys, mouse buttons/wheel, and keyboard-disable/session-end paths wait for the
+  segment (bounded by 1 s), so `中文abc` stays in order and buffered text cannot
+  land in a window focused after a click. A hung desktop helper is killed after
+  5 s instead of blocking `Drop`. Verified by the WSL `phase9_linux.sh` suite
+  (86 lib + 2 CLI unit tests, SNI/dbusmenu/QR integration and evdev loopback).
+- **Target session takeover (host target).** The active-session id only moves
+  upward, so an older concurrent `AUTH_OK` cannot evict a newer controller; a
+  superseded or failed-auth session no longer overwrites the live session's
+  tray status.
+- **Pairing URI logging (host target).** Tray/`serve` logs now print the endpoint
+  plus the masked PSK fingerprint; the key-bearing `wifihid://…psk=…` URI is only
+  printed when stdout is an interactive terminal (or explicitly with
+  `wifihid-target --console`). Open-QR/copy actions no longer write it either.
+- **Android BLE teardown.** `RealBleTransport.dispose()` now tolerates the
+  dispatcher closing between a callback's `post` check and its `launch`, so a
+  late GATT/scan callback cannot raise `RejectedExecutionException`.
+- **ESP32-C3 input and persistence.** The active host is stored in its own NVS
+  `u8` key (with legacy `hosts`-blob fallback), BLE mouse deltas are coalesced
+  with overflow checks before forwarding, Wi-Fi SSID snapshots use a cache,
+  the `"` mapping is `0x34 + LSHIFT`, and `send_all()` only polls after `EAGAIN`.
+- **OTA signature buffer.** The signature is read into `SIG_MAX + 1` bytes so a
+  maximum-length response is NUL-terminated without an out-of-bounds write.
+
 - **OTA first-boot reconciliation (firmware 0.12.0).** A successful signed update
   could be reported as `FAILED / reboot_interrupted` in the App: on the first
   boot of the new image the persisted `REBOOTING` record was classified before
