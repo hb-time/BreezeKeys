@@ -13,6 +13,8 @@
 *.yml  text eol=lf
 *.yaml text eol=lf
 *.svg  text eol=lf
+*.desktop text eol=lf
+packaging/linux/deb/* text eol=lf
 *.bat  text eol=crlf
 
 *.jar binary

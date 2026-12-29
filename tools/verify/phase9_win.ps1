@@ -271,7 +271,7 @@ try {
     } 7000
     $tray = $script:trayCli
     $ti = if ($tray -ne [IntPtr]::Zero) { Test-TrayIcon $tray } else { $null }
-    Check "CLI_SERVE_TRAY_AND_LISTEN" ($ok -and $ti -and $ti.Hr -eq 0 -and (Read-Log $cliLog) -match "已连接|等待配对") ("tray hr=0x{0:X8}" -f $(if ($ti) { $ti.Hr } else { -1 }))
+    Check "CLI_SERVE_TRAY_AND_LISTEN" ($ok -and $ti -and $ti.Hr -eq 0 -and (Read-Log $cliLog) -match "等待连接|已连接") ("tray hr=0x{0:X8}" -f $(if ($ti) { $ti.Hr } else { -1 }))
     if ($tray -ne [IntPtr]::Zero) {
         $exited3 = Stop-Tray $tray $cli
         Check "CLI_SERVE_QUIT" $exited3 "exited=$exited3"
