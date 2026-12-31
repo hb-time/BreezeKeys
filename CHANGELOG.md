@@ -124,20 +124,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **ESP32-C3 Wi-Fi/BLE coexistence (firmware, build `0.13.1+ble-tune`).** On the
-  single-radio C3 the BLE side (BOW HID host link plus the control-terminal
-  advertisement/connection) competes with 2.4 GHz Wi-Fi forwarding. The BOW
-  connection interval request is now 15–30 ms (was 7.5–15 ms), control-service
-  advertising is 100–120 ms (was 40–60 ms), and
-  `esp_coex_preference_set(ESP_COEX_PREFER_WIFI)` is applied at BLE init.
-  Deployed over the air to the real device (OTA `SUCCESS`, 0.13.0 → 0.13.1);
-  a passive BLE scan then measured 109–141 ms advertisement gaps, matching the
-  new 100–120 ms setting (the old firmware advertised every 40–60 ms). The BOW
-  connection interval and end-to-end latency are not yet measured on hardware.
-  Idle ICMP runs (150 samples at 100 ms, PC on 5 GHz) improved from p50 75 ms /
-  102 spikes over 40 ms on the congested channel 11 to p50 9 ms / 54 spikes
-  after moving the AP to channel 6; the ESP's own TCP RTT still averages
-  33–51 ms, so the HID path needs the keyboard connected to be judged.
+- **ESP32-C3 Wi-Fi/BLE coexistence (firmware 0.13.2, build `0.13.2+coex`).** On
+  the single-radio C3 the BLE side (BOW HID host link plus the control-terminal
+  advertisement/connection) competes with 2.4 GHz Wi-Fi forwarding. The
+  control-service advertisement is now 100–120 ms (was 40–60 ms) and
+  `esp_coex_preference_set(ESP_COEX_PREFER_WIFI)` is applied at BLE init. The
+  BOW connection interval stays at the original 7.5–15 ms: the 0.13.1+ble-tune
+  build tried 15–30 ms, the real BOW touchpad then felt visibly sticky and
+  jumped, and the slower interval produced no measurable win, so it was
+  reverted.
+  Deployed over the air to the real device (0.13.0 → 0.13.1, OTA `SUCCESS`);
+  a passive BLE scan measured 109–141 ms advertisement gaps, matching the new
+  setting (the old firmware advertised every 40–60 ms). Idle ICMP runs
+  (150 samples at 100 ms, PC on 5 GHz) improved from p50 75 ms / 102 spikes
+  over 40 ms on the congested channel 11 to p50 9 ms / 54 spikes after moving
+  the AP to channel 6. With the BOW connected the target received the touchpad
+  reports and a parallel ping run lost no packets, but one earlier BOW +
+  control-terminal run dropped the ESP from Wi-Fi (BLE and GATT still answered,
+  a reboot recovered it) and did not reproduce in two later runs; that remains
+  under observation.
 - **Pointer motion latency (host target).** The 125 Hz smoothing pump now applies 80%
   of the remaining delta per 8 ms tick instead of 55%, cutting the cursor's
   follow-up tail from roughly 30 ms to 15 ms while keeping the smoothing. On
