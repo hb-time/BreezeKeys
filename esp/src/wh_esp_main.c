@@ -78,6 +78,7 @@
 #include "wh_text.h"
 
 #include "esp_hid_gap.h"
+#include "esp_coexist.h"
 
 /* Phase 8: BLE GATT control terminal (docs/control-gatt.md). */
 #include "cJSON.h"
@@ -693,6 +694,11 @@ static esp_err_t bt_init(void)
         ESP_LOGE(TAG, "esp_hid_gap_init failed: %d", (int)err);
         return err;
     }
+    {
+        esp_err_t coex = esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+
+        printf("[bt] coexist preference Wi-Fi (ret=%d)\n", (int)coex);
+    }
     memset(&cfg, 0, sizeof(cfg));
     cfg.callback = hidh_callback;
     cfg.event_stack_size = 4096;
@@ -1123,14 +1129,16 @@ static void bt_conn_tune(uint64_t now)
 
         memset(&p, 0, sizeof(p));
         memcpy(p.bda, g_bt_conn_bda, 6);
-        p.min_int = 6;   /* 7.5 ms */
-        p.max_int = 12;  /* 15 ms */
+        /* BOW-class touchpads report at ~20-36 Hz. A 15-30 ms BLE interval is
+         * still faster than the report rate, while halving the number of BLE
+         * connection events that steal airtime from the 2.4 GHz Wi-Fi link. */
+        p.min_int = 12;  /* 15 ms */
+        p.max_int = 24;  /* 30 ms */
         p.latency = 0;
         p.timeout = 400; /* 4 s */
         esp_err_t err = esp_ble_gap_update_conn_params(&p);
 
-        printf("[bt] fast BLE connection interval requested (7.5-15 ms, ret=%d)\n",
-               (int)err);
+        printf("[bt] BLE connection interval requested (15-30 ms, ret=%d)\n", (int)err);
     }
 #endif
 }

@@ -103,8 +103,10 @@ static esp_attr_value_t s_cccd_val = {
 };
 
 static esp_ble_adv_params_t s_adv_params = {
-    .adv_int_min = 0x40, /* 40 ms */
-    .adv_int_max = 0x60, /* 60 ms */
+    /* Slower advertising leaves more 2.4 GHz airtime for Wi-Fi HID reports;
+     * discovery still finds the device within a 10 s app scan. */
+    .adv_int_min = 0xA0, /* 100 ms */
+    .adv_int_max = 0xC0, /* 120 ms */
     .adv_type = ADV_TYPE_IND,
     .own_addr_type = BLE_ADDR_TYPE_PUBLIC,
     .channel_map = ADV_CHNL_ALL,
