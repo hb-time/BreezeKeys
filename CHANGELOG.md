@@ -133,9 +133,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Deployed over the air to the real device (OTA `SUCCESS`, 0.13.0 → 0.13.1);
   a passive BLE scan then measured 109–141 ms advertisement gaps, matching the
   new 100–120 ms setting (the old firmware advertised every 40–60 ms). The BOW
-  connection interval and end-to-end latency are not yet measured on hardware:
-  the 2.4 GHz channel was 80% busy from a neighbour AP, so ping/RTT runs were
-  inconclusive.
+  connection interval and end-to-end latency are not yet measured on hardware.
+  Idle ICMP runs (150 samples at 100 ms, PC on 5 GHz) improved from p50 75 ms /
+  102 spikes over 40 ms on the congested channel 11 to p50 9 ms / 54 spikes
+  after moving the AP to channel 6; the ESP's own TCP RTT still averages
+  33–51 ms, so the HID path needs the keyboard connected to be judged.
 - **Pointer motion latency (host target).** The 125 Hz smoothing pump now applies 80%
   of the remaining delta per 8 ms tick instead of 55%, cutting the cursor's
   follow-up tail from roughly 30 ms to 15 ms while keeping the smoothing. On
