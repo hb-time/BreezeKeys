@@ -124,6 +124,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Pointer motion latency (host target).** The 125 Hz smoothing pump now applies 80%
+  of the remaining delta per 8 ms tick instead of 55%, cutting the cursor's
+  follow-up tail from roughly 30 ms to 15 ms while keeping the smoothing. On
+  Windows the target raises the system timer to 1 ms for the session so Condvar
+  timeouts are not rounded to the default 15.6 ms tick. Instrumented runs show
+  127–130 pump steps per 2 s on the real target. (ESP 2.4 GHz Wi-Fi / BLE
+  coexistence still dominates end-to-end latency and is not addressed here.)
 - **Linux Unicode text ordering (host target).** Non-ASCII BMP text is now coalesced
   into segments (130 ms after the last code unit, or 256 bytes) and typed on a
   dedicated worker so subprocess/clipboard I/O never blocks the session. Normal

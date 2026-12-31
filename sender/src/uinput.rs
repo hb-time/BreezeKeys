@@ -9,7 +9,7 @@
 //!     value 2) repeats the newest held non-modifier key (the virtual device
 //!     does not advertise EV_REP, so the kernel does not double-repeat);
 //!   * mouse buttons / wheels are emitted immediately, relative motion can be
-//!     smoothed through a 125 Hz pump (8 ms tick, 55% of the pending delta);
+//!     smoothed through a 125 Hz pump (8 ms tick, 80% of the pending delta);
 //!   * dropping the injector releases everything, stops the pumps and destroys
 //!     the uinput device.
 
@@ -255,14 +255,20 @@ struct MotionState {
     stop: bool,
 }
 
+/// Fraction of the remaining delta applied per 8 ms tick. 0.55 felt smooth but
+/// added a long tail on top of Wi-Fi jitter; 0.80 keeps the 125 Hz pump while
+/// cutting the visible follow-up latency roughly in half.
+const SMOOTH_FRACTION: f32 = 0.80;
+
 impl MotionState {
     fn has_step(&self) -> bool {
-        (self.pending_x * 0.55).round() as i32 != 0 || (self.pending_y * 0.55).round() as i32 != 0
+        (self.pending_x * SMOOTH_FRACTION).round() as i32 != 0
+            || (self.pending_y * SMOOTH_FRACTION).round() as i32 != 0
     }
 
     fn take_step(&mut self) -> (i32, i32) {
-        let ix = (self.pending_x * 0.55).round() as i32;
-        let iy = (self.pending_y * 0.55).round() as i32;
+        let ix = (self.pending_x * SMOOTH_FRACTION).round() as i32;
+        let iy = (self.pending_y * SMOOTH_FRACTION).round() as i32;
         self.pending_x -= ix as f32;
         self.pending_y -= iy as f32;
         (ix, iy)

@@ -216,6 +216,7 @@ mod platform {
     use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
         KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MOUSEEVENTF_HWHEEL,
@@ -229,6 +230,27 @@ mod platform {
 
     fn is_modifier(usage: u8) -> bool {
         (0xE0..=0xE7).contains(&usage)
+    }
+
+    /// Raise the Windows system timer to 1 ms while this session lives so the
+    /// 8 ms motion/repeat pumps are not rounded up to the default 15.6 ms tick.
+    struct TimerResolution;
+
+    impl TimerResolution {
+        fn new() -> Self {
+            unsafe {
+                timeBeginPeriod(1);
+            }
+            Self
+        }
+    }
+
+    impl Drop for TimerResolution {
+        fn drop(&mut self) {
+            unsafe {
+                timeEndPeriod(1);
+            }
+        }
     }
 
     struct RepeatKey {
@@ -299,15 +321,20 @@ mod platform {
         stop: bool,
     }
 
+    /// Fraction of the remaining delta applied per 8 ms tick (light smoothing:
+    /// keeps the 125 Hz pump while roughly halving the follow-up latency of the
+    /// old 0.55 step).
+    const SMOOTH_FRACTION: f32 = 0.80;
+
     impl MotionState {
         fn has_step(&self) -> bool {
-            (self.pending_x * 0.55).round() as i32 != 0
-                || (self.pending_y * 0.55).round() as i32 != 0
+            (self.pending_x * SMOOTH_FRACTION).round() as i32 != 0
+                || (self.pending_y * SMOOTH_FRACTION).round() as i32 != 0
         }
 
         fn take_step(&mut self) -> (i32, i32) {
-            let ix = (self.pending_x * 0.55).round() as i32;
-            let iy = (self.pending_y * 0.55).round() as i32;
+            let ix = (self.pending_x * SMOOTH_FRACTION).round() as i32;
+            let iy = (self.pending_y * SMOOTH_FRACTION).round() as i32;
             self.pending_x -= ix as f32;
             self.pending_y -= iy as f32;
             (ix, iy)
@@ -315,7 +342,7 @@ mod platform {
     }
 
     /// 125 Hz motion pump: turns jittery/sparse pointer deltas from the BLE
-    /// touchpad into smooth sub-steps (~0.55 of the remaining delta every
+    /// touchpad into smooth sub-steps (~0.80 of the remaining delta every
     /// 8 ms). Sleeps on a Condvar with zero idle wakeups and wakes immediately
     /// on the first displacement packet.
     fn spawn_motion_pump() -> (Arc<(Mutex<MotionState>, Condvar)>, JoinHandle<()>) {
@@ -393,12 +420,16 @@ mod platform {
         repeat: Arc<(Mutex<RepeatState>, Condvar)>,
         repeat_thread: Option<JoinHandle<()>>,
         motion_thread: Option<JoinHandle<()>>,
+        _timer: TimerResolution,
         pub kbd_reports: u64,
         pub mouse_reports: u64,
     }
 
     impl Injector {
         pub fn new(smooth: bool) -> anyhow::Result<Self> {
+            // Keep the 1 ms timer active before starting the pumps so their
+            // Condvar timeouts are not rounded to the 15.6 ms default tick.
+            let timer = TimerResolution::new();
             let (repeat, repeat_thread) = spawn_repeat_pump();
             let (motion, motion_thread) = if smooth {
                 let (m, h) = spawn_motion_pump();
@@ -414,6 +445,7 @@ mod platform {
                 repeat,
                 repeat_thread: Some(repeat_thread),
                 motion_thread,
+                _timer: timer,
                 kbd_reports: 0,
                 mouse_reports: 0,
             })
