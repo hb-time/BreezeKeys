@@ -124,14 +124,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **ESP32-C3 Wi-Fi/BLE coexistence (firmware, build `0.13.0+ble-tune`).** On the
+- **ESP32-C3 Wi-Fi/BLE coexistence (firmware, build `0.13.1+ble-tune`).** On the
   single-radio C3 the BLE side (BOW HID host link plus the control-terminal
-  advertisement/connection) competes with 2.4 GHz Wi-Fi forwarding and added
-  ~60 ms host RTT in measurements. The BOW connection interval request is now
-  15–30 ms (was 7.5–15 ms), control-service advertising is 100–120 ms (was
-  40–60 ms), and `esp_coex_preference_set(ESP_COEX_PREFER_WIFI)` is applied at
-  BLE init. Compiled for esp32c3 (Flash 84.9%, RAM 23.1%); on-device latency
-  measurement is still pending, so this entry is unverified until flashed.
+  advertisement/connection) competes with 2.4 GHz Wi-Fi forwarding. The BOW
+  connection interval request is now 15–30 ms (was 7.5–15 ms), control-service
+  advertising is 100–120 ms (was 40–60 ms), and
+  `esp_coex_preference_set(ESP_COEX_PREFER_WIFI)` is applied at BLE init.
+  Deployed over the air to the real device (OTA `SUCCESS`, 0.13.0 → 0.13.1);
+  a passive BLE scan then measured 109–141 ms advertisement gaps, matching the
+  new 100–120 ms setting (the old firmware advertised every 40–60 ms). The BOW
+  connection interval and end-to-end latency are not yet measured on hardware:
+  the 2.4 GHz channel was 80% busy from a neighbour AP, so ping/RTT runs were
+  inconclusive.
 - **Pointer motion latency (host target).** The 125 Hz smoothing pump now applies 80%
   of the remaining delta per 8 ms tick instead of 55%, cutting the cursor's
   follow-up tail from roughly 30 ms to 15 ms while keeping the smoothing. On
