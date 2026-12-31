@@ -2953,10 +2953,12 @@ static cJSON *ctrl_build_snapshot(bool real)
         g_diag_ble_mouse = 0;
         g_diag_ble_gap_max = 0;
         g_diag_ble_gap50 = 0;
+        g_diag_ble_last_ms = 0;
         g_diag_tx_mouse = 0;
         g_diag_tx_gap_max = 0;
         g_diag_tx_step_max = 0;
         g_diag_tx_block_max = 0;
+        g_diag_tx_last_ms = 0;
         g_diag_loop_gap_max = 0;
     }
 
