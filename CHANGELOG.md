@@ -149,8 +149,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the `"` mapping is `0x34 + LSHIFT`, and `send_all()` only polls after `EAGAIN`.
 - **OTA signature buffer.** The signature is read into `SIG_MAX + 1` bytes so a
   maximum-length response is NUL-terminated without an out-of-bounds write.
-
-- **OTA first-boot reconciliation (firmware 0.12.0).** A successful signed update
+- **Host-switch latency (firmware 0.13.0, target 0.6.0).** Edge/tray/app switches
+  used to write the ~700 B host blob to NVS synchronously from the 1 ms input
+  loop, so BLE reports queued behind the flash write and arrived in bursts.
+  Switches now only mark the active-host index dirty and the loop commits the
+  single `active` `u8` once 1.5 s pass without another switch (or right before an
+  explicit reboot); a power cut loses at most that window. On Windows the cursor
+  watcher also samples every 16 ms (was 40), re-arms after 8 inward pixels (was
+  24) and cools down 250 ms (was 800); the ESP already rate-limits v1 intents at
+  300 ms, so the old cooldown only added latency and made repeated edge swipes
+  feel stuck.
+- **OTA first-boot reconciliation (firmware 0.13.0).** A successful signed update
   could be reported as `FAILED / reboot_interrupted` in the App: on the first
   boot of the new image the persisted `REBOOTING` record was classified before
   `pending_verify`, so a normal first boot looked like an interrupted reboot.
