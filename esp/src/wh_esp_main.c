@@ -557,6 +557,22 @@ static uint64_t g_zone_last_switch_ms;
 static uint32_t g_zone_accepted;
 static uint32_t g_zone_samples;
 
+/* Layered latency diagnostics: BLE arrival -> forwarded report -> loop period.
+ * Windowed counters are returned by get_state and reset on read so the app or
+ * a test script can compare the ESP layers against the PC target's arrival
+ * gaps in the same interval. */
+static volatile uint32_t g_diag_ble_mouse;
+static volatile uint32_t g_diag_ble_gap_max;
+static volatile uint32_t g_diag_ble_gap50;
+static volatile uint64_t g_diag_ble_last_ms;
+static uint32_t g_diag_tx_mouse;
+static uint32_t g_diag_tx_gap_max;
+static uint32_t g_diag_tx_step_max;
+static uint32_t g_diag_tx_block_max;
+static uint64_t g_diag_tx_last_ms;
+static uint32_t g_diag_loop_gap_max;
+static uint64_t g_diag_loop_last_ms;
+
 /* Control-terminal text pipeline (docs/control-text-input.md). */
 static wh_text_t g_text;
 static QueueHandle_t s_text_q;
@@ -667,6 +683,22 @@ static void hidh_callback(void *handler_args, esp_event_base_t base, int32_t id,
             param->input.length <= sizeof(((bt_input_evt_t *)0)->data)) {
             bt_input_evt_t ev;
 
+            if (param->input.usage == ESP_HID_USAGE_MOUSE) {
+                uint64_t ts = wh_port_now_ms();
+
+                if (g_diag_ble_last_ms != 0) {
+                    uint32_t gap = (uint32_t)(ts - g_diag_ble_last_ms);
+
+                    if (gap > g_diag_ble_gap_max) {
+                        g_diag_ble_gap_max = gap;
+                    }
+                    if (gap > 50) {
+                        g_diag_ble_gap50++;
+                    }
+                }
+                g_diag_ble_last_ms = ts;
+                g_diag_ble_mouse++;
+            }
             memset(&ev, 0, sizeof(ev));
             ev.usage = (uint8_t)param->input.usage;
             ev.report_id = param->input.report_id;
@@ -1313,15 +1345,44 @@ static int session_send_mouse_active(const uint8_t report[7])
 {
     int a = g_hosts.active;
     char err[160];
+    uint64_t t0;
+    uint64_t t1;
+    int rc;
 
     if (a < 0 || a >= WH_MAX_HOSTS || !g_conns[a].connected) {
         return -1;
     }
-    if (wh_session_send_mouse(&g_conns[a].sess, report, err, sizeof(err)) != 0) {
+    t0 = wh_port_now_ms();
+    rc = wh_session_send_mouse(&g_conns[a].sess, report, err, sizeof(err));
+    t1 = wh_port_now_ms();
+    if ((uint32_t)(t1 - t0) > g_diag_tx_block_max) {
+        g_diag_tx_block_max = (uint32_t)(t1 - t0);
+    }
+    if (rc != 0) {
         printf("[host] send MOUSE_REPORT to [%d] failed: %s; closing session\n", a, err);
         session_close_host(a, false);
         g_conns[a].last_reconnect_ms = 0;
         return -1;
+    }
+    g_diag_tx_mouse++;
+    if (g_diag_tx_last_ms != 0) {
+        uint32_t gap = (uint32_t)(t1 - g_diag_tx_last_ms);
+
+        if (gap > g_diag_tx_gap_max) {
+            g_diag_tx_gap_max = gap;
+        }
+    }
+    g_diag_tx_last_ms = t1;
+    {
+        int32_t dx = (int16_t)((uint16_t)report[1] | ((uint16_t)report[2] << 8));
+        int32_t dy = (int16_t)((uint16_t)report[3] | ((uint16_t)report[4] << 8));
+        int32_t adx = dx < 0 ? -dx : dx;
+        int32_t ady = dy < 0 ? -dy : dy;
+        uint32_t step = (uint32_t)(adx > ady ? adx : ady);
+
+        if (step > g_diag_tx_step_max) {
+            g_diag_tx_step_max = step;
+        }
     }
     memcpy(g_last_mouse, report, 7);
     return 0;
@@ -2874,6 +2935,29 @@ static cJSON *ctrl_build_snapshot(bool real)
         cJSON_AddNumberToObject(ti, "max_interval_ms", (double)WH_TEXT_INTERVAL_MAX_MS);
         cJSON_AddNumberToObject(ti, "max_queue", 2);
         cJSON_AddItemToObject(root, "text_input", ti);
+    }
+
+    {
+        cJSON *diag = cJSON_CreateObject();
+
+        cJSON_AddNumberToObject(diag, "ble_mouse", (double)g_diag_ble_mouse);
+        cJSON_AddNumberToObject(diag, "ble_gap_max_ms", (double)g_diag_ble_gap_max);
+        cJSON_AddNumberToObject(diag, "ble_gap_over_50", (double)g_diag_ble_gap50);
+        cJSON_AddNumberToObject(diag, "tx_mouse", (double)g_diag_tx_mouse);
+        cJSON_AddNumberToObject(diag, "tx_gap_max_ms", (double)g_diag_tx_gap_max);
+        cJSON_AddNumberToObject(diag, "tx_step_max", (double)g_diag_tx_step_max);
+        cJSON_AddNumberToObject(diag, "tx_block_max_ms", (double)g_diag_tx_block_max);
+        cJSON_AddNumberToObject(diag, "loop_gap_max_ms", (double)g_diag_loop_gap_max);
+        cJSON_AddItemToObject(root, "diag", diag);
+        /* Reset-on-read: every get_state reports the window since the last. */
+        g_diag_ble_mouse = 0;
+        g_diag_ble_gap_max = 0;
+        g_diag_ble_gap50 = 0;
+        g_diag_tx_mouse = 0;
+        g_diag_tx_gap_max = 0;
+        g_diag_tx_step_max = 0;
+        g_diag_tx_block_max = 0;
+        g_diag_loop_gap_max = 0;
     }
 
     for (int i = 0; i < WH_MAX_HOSTS; i++) {
@@ -4936,6 +5020,15 @@ void app_main(void)
     for (;;) {
         uint64_t now = wh_port_now_ms();
         bt_input_evt_t ev;
+
+        if (g_diag_loop_last_ms != 0) {
+            uint32_t gap = (uint32_t)(now - g_diag_loop_last_ms);
+
+            if (gap > g_diag_loop_gap_max) {
+                g_diag_loop_gap_max = gap;
+            }
+        }
+        g_diag_loop_last_ms = now;
 
         if (s_boot_stage < 4) {
             s_boot_stage = 4; /* main loop reached */

@@ -1230,6 +1230,10 @@ async fn handle_connection_inner(
     let mut last_stat = Instant::now();
     let mut stat_kbd = 0u64;
     let mut stat_mouse = 0u64;
+    let mut last_mouse_at: Option<Instant> = None;
+    let mut mouse_max_gap_ms: u64 = 0;
+    let mut mouse_gaps_over_50: u64 = 0;
+    let mut mouse_max_step: i32 = 0;
 
     loop {
         let frame = tokio::select! {
@@ -1258,11 +1262,17 @@ async fn handle_connection_inner(
 
             if k != stat_kbd || m != stat_mouse {
                 println!(
-                    "[pc] ~2s stats: kbd +{} mouse +{} (total kbd={k} mouse={m})",
+                    "[pc] ~2s stats: kbd +{} mouse +{} max_gap={}ms gaps>50ms={} max_step={} (total kbd={k} mouse={m})",
                     k - stat_kbd,
-                    m - stat_mouse
+                    m - stat_mouse,
+                    mouse_max_gap_ms,
+                    mouse_gaps_over_50,
+                    mouse_max_step
                 );
             }
+            mouse_max_gap_ms = 0;
+            mouse_gaps_over_50 = 0;
+            mouse_max_step = 0;
             shared.session_counters(peer_str, k, m);
             stat_kbd = k;
             stat_mouse = m;
@@ -1348,6 +1358,17 @@ async fn handle_connection_inner(
                     result = Err(anyhow!("protocol violation: bad MOUSE_REPORT length"));
                     break;
                 }
+                let now = Instant::now();
+                if let Some(prev) = last_mouse_at.replace(now) {
+                    let gap = now.saturating_duration_since(prev).as_millis() as u64;
+                    mouse_max_gap_ms = mouse_max_gap_ms.max(gap);
+                    if gap > 50 {
+                        mouse_gaps_over_50 += 1;
+                    }
+                }
+                let dx = i16::from_le_bytes([payload[1], payload[2]]).unsigned_abs() as i32;
+                let dy = i16::from_le_bytes([payload[3], payload[4]]).unsigned_abs() as i32;
+                mouse_max_step = mouse_max_step.max(dx.max(dy));
                 if wire.mouse_enabled {
                     let mut report = [0u8; 7];
                     report.copy_from_slice(&payload);

@@ -11,6 +11,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Layered latency diagnostics (firmware 0.13.3, target 0.6.0).** `get_state`
+  now returns a `diag` object with windowed counters (reset on every read):
+  BLE mouse arrivals, their max gap and count over 50 ms, forwarded mouse
+  reports with their max gap, max step and max send block, and the main-loop
+  max period. The target's `~2s` stats line now also prints the mouse arrival
+  max gap, gaps over 50 ms and the largest step. Together they show whether a
+  stutter comes from the BOW BLE link, the ESP forwarder, or the Wi-Fi/TCP
+  path; the counters are temporary and can be dropped once the cause is fixed.
 - **Host reorder (`host_swap`, control 0.5.0, firmware 0.10.0).** The host management page
   gains a「主机顺序 · 贴边/分区」list with 上移/下移 buttons. Each tap swaps adjacent slots over
   GATT `host_swap` (`from`/`to`). The ESP swaps host entries, live sessions, auth/error state,
