@@ -132,6 +132,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **ESP32-C3 BLE input scheduling (firmware 0.13.6, build `0.13.6+hidhprio`).**
+  The HID host event task (`esp_hidh_events`) is created by `esp_hidh_init()`
+  at the caller's priority, i.e. `app_main`'s priority 1, and its event queue
+  is only 5 deep with blocking `portMAX_DELAY` posts from the GATTC callback.
+  On the single-core C3, Wi-Fi and the BT controller run at 23 and lwIP at 18,
+  so under input traffic the event task was starved: the callback saw 100–478 ms
+  gaps while the BOW direct on Windows was smooth, the 5-slot queue filled and
+  blocked the Bluedroid callback, and events arrived at the forwarder in
+  bursts (with `loop_gap` 8–14 ms and `tx_block` 2–3 ms, so the forwarder
+  itself was not the bottleneck). Raise the HID event task to priority 12 and
+  the main forwarding loop from 1 to 5, keeping both below lwIP and Wi-Fi.
 - **ESP32-C3 Wi-Fi/BLE coexistence (firmware 0.13.2, build `0.13.2+coex`).** On
   the single-radio C3 the BLE side (BOW HID host link plus the control-terminal
   advertisement/connection) competes with 2.4 GHz Wi-Fi forwarding. The

@@ -98,6 +98,18 @@
 #define RECONNECT_MS 2000
 #define BT_RETRY_MS 10000
 #define BT_SCAN_MAX 32
+/* esp_hidh_init() creates its event task at uxTaskPriorityGet(NULL), i.e. the
+ * app_main priority (1). On the single-core C3 that task only runs when the
+ * Wi-Fi/BT tasks (23) and lwIP (18) are idle, so queued GATTC notifications
+ * (its event queue is only 5 deep, posted with portMAX_DELAY) stall the BLE
+ * host and then reach the HID callback in bursts. Run it between the app and
+ * lwIP instead. */
+#define WH_HIDH_EVENT_PRIO 12
+/* The HID forwarding loop runs at app_main's priority 1 by default, below
+ * Wi-Fi (23) and lwIP (18), so bursts of traffic delay the queue drain and
+ * the TCP forward. Keep it above the background tasks but below the HID event
+ * task and the network stack; it blocks on the BLE queue when idle. */
+#define WH_MAIN_LOOP_PRIO 5
 
 uint64_t wh_port_now_ms(void)
 {
@@ -747,6 +759,19 @@ static esp_err_t bt_init(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_hidh_init failed: %d", (int)err);
         return err;
+    }
+    {
+        TaskHandle_t hidh = xTaskGetHandle("esp_hidh_events");
+
+        if (hidh != NULL) {
+            UBaseType_t prev = uxTaskPriorityGet(hidh);
+
+            vTaskPrioritySet(hidh, WH_HIDH_EVENT_PRIO);
+            printf("[bt] esp_hidh events task priority %u -> %u\n",
+                   (unsigned)prev, (unsigned)WH_HIDH_EVENT_PRIO);
+        } else {
+            printf("[bt] esp_hidh events task not found\n");
+        }
     }
     g_bt_ready = true;
     return ESP_OK;
@@ -5024,6 +5049,7 @@ void app_main(void)
     s_boot_stage = 3;
 
     printf("hosts: %d known, active=%d\nwh> ", wh_hosts_count(&g_hosts), g_hosts.active);
+    vTaskPrioritySet(NULL, WH_MAIN_LOOP_PRIO);
 
     for (;;) {
         uint64_t now = wh_port_now_ms();
