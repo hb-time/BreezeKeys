@@ -132,6 +132,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **OTA failure reason survives a reboot (firmware 0.13.7).** `boot_reconcile()`
+  restored the persisted OTA record's target/previous/channel/url/state but not
+  its `error_code`/`error_message`, then saved the empty fields back to NVS.
+  A failed update therefore always came back as `FAILED` with no error after
+  any reboot (the App showed "unknown reason"), which is also why the first
+  failed 0.13.4 → 0.13.5 GATT start lost its `check_failed` message. Both
+  strings are now restored together with the rest of the record, so the
+  original failure code and message are reported after the restart.
 - **ESP32-C3 BLE input scheduling (firmware 0.13.6, build `0.13.6+hidhprio`).**
   The HID host event task (`esp_hidh_events`) is created by `esp_hidh_init()`
   at the caller's priority, i.e. `app_main`'s priority 1, and its event queue
