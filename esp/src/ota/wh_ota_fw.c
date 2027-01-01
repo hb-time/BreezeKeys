@@ -944,6 +944,13 @@ static void boot_reconcile(void)
         snprintf(s_status.previous_version, sizeof(s_status.previous_version), "%s", s_rec.previous);
         snprintf(s_status.channel, sizeof(s_status.channel), "%s", s_rec.channel);
         snprintf(s_status.manifest_url, sizeof(s_status.manifest_url), "%s", s_rec.url);
+        /* Restore the failure reason as well: without this the persisted
+         * error_code/error_message were wiped on every reboot (and then
+         * written back empty by rec_save below), so a failed update showed up
+         * as FAILED with "unknown reason" after the device restarted. */
+        snprintf(s_status.error_code, sizeof(s_status.error_code), "%s", s_rec.error_code);
+        snprintf(s_status.error_message, sizeof(s_status.error_message), "%s",
+                 s_rec.error_message);
         s_status.attempt = s_rec.attempts;
         s_status.rollback = s_rec.rollback != 0;
         on_target = s_status.target_version[0] != '\0' &&
