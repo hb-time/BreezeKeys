@@ -2758,7 +2758,7 @@ static unsigned ctrl_rtt_q(uint32_t rtt_ms)
     return (unsigned)(((rtt_ms + 2u) / 5u) * 5u);
 }
 
-static cJSON *ctrl_build_snapshot(bool real)
+static cJSON *ctrl_build_snapshot(bool real, bool consume_diag)
 {
     static const char *const wifi_phase_names[] = {
         "unprovisioned", "connected", "connecting", "obtaining_ip", "failed",
@@ -2952,17 +2952,20 @@ static cJSON *ctrl_build_snapshot(bool real)
         cJSON_AddNumberToObject(diag, "tx_block_max_ms", (double)g_diag_tx_block_max);
         cJSON_AddNumberToObject(diag, "loop_gap_max_ms", (double)g_diag_loop_gap_max);
         cJSON_AddItemToObject(root, "diag", diag);
-        /* Reset-on-read: every real snapshot reports the window since the last. */
-        g_diag_ble_mouse = 0;
-        g_diag_ble_gap_max = 0;
-        g_diag_ble_gap50 = 0;
-        g_diag_ble_last_ms = 0;
-        g_diag_tx_mouse = 0;
-        g_diag_tx_gap_max = 0;
-        g_diag_tx_step_max = 0;
-        g_diag_tx_block_max = 0;
-        g_diag_tx_last_ms = 0;
-        g_diag_loop_gap_max = 0;
+        /* Only an explicit get_state consumes the window; automatic state
+         * events keep reporting the same cumulative counters. */
+        if (consume_diag) {
+            g_diag_ble_mouse = 0;
+            g_diag_ble_gap_max = 0;
+            g_diag_ble_gap50 = 0;
+            g_diag_ble_last_ms = 0;
+            g_diag_tx_mouse = 0;
+            g_diag_tx_gap_max = 0;
+            g_diag_tx_step_max = 0;
+            g_diag_tx_block_max = 0;
+            g_diag_tx_last_ms = 0;
+            g_diag_loop_gap_max = 0;
+        }
     }
 
     for (int i = 0; i < WH_MAX_HOSTS; i++) {
@@ -3017,7 +3020,7 @@ static void ctrl_check_state(bool force, uint64_t now)
         s_ctrl_state_last[0] = '\0';
         return;
     }
-    cmp = ctrl_build_snapshot(false);
+    cmp = ctrl_build_snapshot(false, false);
     cs = cJSON_PrintUnformatted(cmp);
     cJSON_Delete(cmp);
     if (cs == NULL) {
@@ -3053,7 +3056,7 @@ static void ctrl_check_state(bool force, uint64_t now)
         cJSON *ev = cJSON_CreateObject();
 
         cJSON_AddStringToObject(ev, "event", "state");
-        cJSON_AddItemToObject(ev, "data", ctrl_build_snapshot(true));
+        cJSON_AddItemToObject(ev, "data", ctrl_build_snapshot(true, false));
         ctrl_json_send(ev);
     }
 }
@@ -3409,7 +3412,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
 {
     switch (cmd->kind) {
     case CTRL_CMD_GET_STATE:
-        ctrl_reply_ok(cmd->id, ctrl_build_snapshot(true));
+        ctrl_reply_ok(cmd->id, ctrl_build_snapshot(true, true));
         break;
 
     case CTRL_CMD_WIFI_CONNECT: {
@@ -3741,7 +3744,7 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
         save_hosts();
         g_zone_candidate = -1;
         printf("[ctrl] host_swap [%d] <-> [%d] (active=%d)\n", a, b, g_hosts.active);
-        ctrl_reply_ok(cmd->id, ctrl_build_snapshot(true));
+        ctrl_reply_ok(cmd->id, ctrl_build_snapshot(true, false));
         break;
     }
 

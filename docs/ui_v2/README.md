@@ -2,7 +2,7 @@
 
 > 基线评审包：`App_Design_Review_Pack.zip`（采集基线 `6effd29`）
 > Phase B 改动均为本地提交（未 push），HEAD 以 `git log --oneline` 为准
-> 当前版本：control `0.5.0` / target `0.6.0` / firmware `0.13.4`
+> 当前版本：control `0.5.0` / target `0.6.0` / firmware `0.13.5`
 
 本目录是 Phase A（设计与核对）交付物，先确认信息架构、统一状态模型与视觉规则，再进入
 Phase B（P0 编码：状态可信、权限恢复、首页切换、配网终态）。
