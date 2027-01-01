@@ -96,6 +96,11 @@
 #define NVS_NS "whcfg"
 #define KEEPALIVE_MS 250
 #define RECONNECT_MS 2000
+/* A live host answers every keepalive PING; the receiver closes at 5 s, so
+ * mirror that on this side instead of trusting a half-open TCP socket. */
+#define HOST_PONG_TIMEOUT_MS 5000u
+#define HOST_CONNECT_STACK 6144
+#define HOST_CONNECT_PRIO 4
 #define BT_RETRY_MS 10000
 #define BT_SCAN_MAX 32
 /* esp_hidh_init() creates its event task at uxTaskPriorityGet(NULL), i.e. the
@@ -1225,17 +1230,45 @@ static void bt_set_led(uint8_t mask)
 typedef struct {
     wh_session sess;
     bool connected;
+    bool connecting; /* a worker task is running the blocking handshake */
+    uint32_t connect_seq;
     uint64_t last_ping_ms;
+    uint64_t last_pong_ms;
     uint64_t last_reconnect_ms;
     uint32_t reconnects;
     uint32_t last_rtt_ms;
     bool have_rtt;
 } host_conn;
 
+/* One blocking handshake runs at a time in a worker task: connect + HMAC
+ * auth + optional crypto negotiation can take seconds (3 s per poll), which
+ * used to freeze the 1 ms input loop whenever the active host was asleep. */
+typedef struct {
+    int idx;
+    uint32_t seq;
+    char ip[20];
+    uint16_t port;
+    uint8_t psk[32];
+    bool enc;
+    bool manual; /* GATT host_connect: emit phase events for the App */
+} host_connect_req;
+
+static host_connect_req s_conn_req;
+static host_connect_req s_conn_pending;
+static bool s_conn_pending_valid;
+static wh_session s_conn_sess;
+static volatile bool s_conn_busy;
+static volatile bool s_conn_done;
+static bool s_conn_ok;
+static char s_conn_err[160];
+static TaskHandle_t s_conn_task;
+
 /* One persistent Wire Protocol session per paired host: both the PC target
  * and the Android phone can stay connected at the same time; input is sent
  * only to the active host and switching is instant (no reconnect). */
 static host_conn g_conns[WH_MAX_HOSTS];
+static bool s_host_auth_failed[WH_MAX_HOSTS];
+static char s_host_err[WH_MAX_HOSTS][80];
 static uint8_t g_last_kbd[8];
 static uint8_t g_last_mouse[7];
 static uint32_t g_reconnects;
@@ -1289,17 +1322,84 @@ static void session_close_host(int idx, bool release_keys)
         wh_session_close(&g_conns[idx].sess);
         g_conns[idx].connected = false;
     }
+    /* Cancel any handshake still running for this slot: its result carries
+     * the old sequence number and will be discarded (and its fd closed). */
+    g_conns[idx].connecting = false;
+    g_conns[idx].connect_seq++;
     wh_session_init(&g_conns[idx].sess);
     g_conns[idx].last_ping_ms = 0;
+    g_conns[idx].last_pong_ms = 0;
     g_conns[idx].have_rtt = false;
     g_conns[idx].last_rtt_ms = 0;
 }
 
-static int session_connect_host(int idx)
+/* Blocking handshake worker. Only one connect runs at a time; the main loop
+ * stays free to forward HID input and answer the control link while a dead or
+ * sleeping host times out (3 s per poll step in wh_session_connect). */
+static void host_connect_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        char err[160];
+
+        if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) == 0) {
+            continue;
+        }
+        wh_session_init(&s_conn_sess);
+        err[0] = '\0';
+        s_conn_ok = wh_session_connect(&s_conn_sess, s_conn_req.ip, s_conn_req.port,
+                                       s_conn_req.psk, s_conn_req.enc, err, sizeof(err)) == 0;
+        if (s_conn_ok) {
+            /* Enable both virtual devices: BOW-style combo devices send
+             * keyboard and touchpad/mouse reports over the same BLE HID link. */
+            if (wh_session_send_config(&s_conn_sess, WH_CONFIG_KBD | WH_CONFIG_MOUSE,
+                                       err, sizeof(err)) != 0) {
+                wh_session_close(&s_conn_sess);
+                s_conn_ok = false;
+            }
+        }
+        wh_secure_zero(s_conn_req.psk, sizeof(s_conn_req.psk));
+        if (!s_conn_ok) {
+            snprintf(s_conn_err, sizeof(s_conn_err), "%s",
+                     err[0] ? err : "connect failed");
+        } else {
+            s_conn_err[0] = '\0';
+        }
+        s_conn_done = true;
+    }
+}
+
+static void host_connect_init(void)
+{
+    if (s_conn_task != NULL) {
+        return;
+    }
+    if (xTaskCreate(host_connect_task, "host_conn", HOST_CONNECT_STACK, NULL,
+                    HOST_CONNECT_PRIO, &s_conn_task) != pdPASS) {
+        s_conn_task = NULL;
+        printf("[host] failed to start connect worker; host connects disabled\n");
+    }
+}
+
+static bool conn_req_wanted(const host_connect_req *r)
+{
+    int idx = r->idx;
+
+    return idx >= 0 && idx < WH_MAX_HOSTS && g_conns[idx].connecting &&
+           g_conns[idx].connect_seq == r->seq && !g_conns[idx].connected &&
+           g_hosts.hosts[idx].used && g_hosts.hosts[idx].psk_set &&
+           strcmp(g_hosts.hosts[idx].ip, r->ip) == 0 && g_hosts.hosts[idx].port == r->port;
+}
+
+/* Returns 0 when the handshake was queued or is already pending for this
+ * slot, -1 when the host cannot be connected, -2 when the worker is busy with
+ * an auto-reconnect and the slot of the manual request is unchanged. A manual
+ * request may wait in a one-slot queue so it runs as soon as the current
+ * handshake finishes. */
+static int session_connect_request(int idx, bool manual)
 {
     wh_host_entry *e;
-    char err[192];
-    bool use_enc;
+    host_connect_req r;
 
     g_last_host_connect_err[0] = '\0';
     if (idx < 0 || idx >= WH_MAX_HOSTS || !g_hosts.hosts[idx].used ||
@@ -1314,37 +1414,126 @@ static int session_connect_host(int idx)
         printf("[host] Wi-Fi is not connected yet\n");
         return -1;
     }
-    if (g_conns[idx].connected) {
+    if (g_conns[idx].connected || g_conns[idx].connecting) {
         return 0;
     }
+    if (s_conn_task == NULL || s_ota_hold_hosts) {
+        snprintf(g_last_host_connect_err, sizeof(g_last_host_connect_err), "%s",
+                 s_ota_hold_hosts ? "update window is running" : "connect worker unavailable");
+        return -2;
+    }
     e = &g_hosts.hosts[idx];
-    wh_session_init(&g_conns[idx].sess);
-    use_enc = e->enc != 0;
-    if (wh_session_connect(&g_conns[idx].sess, e->ip, e->port, e->psk, use_enc,
-                           err, sizeof(err)) != 0) {
-        snprintf(g_last_host_connect_err, sizeof(g_last_host_connect_err), "%s", err);
-        printf("[host] connect [%d] %s:%u failed: %s\n", idx, e->ip, (unsigned)e->port, err);
-        return -1;
+    memset(&r, 0, sizeof(r));
+    r.idx = idx;
+    r.seq = ++g_conns[idx].connect_seq;
+    snprintf(r.ip, sizeof(r.ip), "%s", e->ip);
+    r.port = e->port;
+    memcpy(r.psk, e->psk, 32);
+    r.enc = e->enc != 0;
+    r.manual = manual;
+    if (!s_conn_busy) {
+        s_conn_req = r;
+        g_conns[idx].connecting = true;
+        s_conn_done = false;
+        s_conn_busy = true;
+        xTaskNotifyGive(s_conn_task);
+        return 0;
     }
-    /* Enable both virtual devices: BOW-style combo devices send keyboard and
-     * touchpad/mouse reports over the same BLE HID connection. */
-    if (wh_session_send_config(&g_conns[idx].sess, WH_CONFIG_KBD | WH_CONFIG_MOUSE,
-                               err, sizeof(err)) != 0) {
-        snprintf(g_last_host_connect_err, sizeof(g_last_host_connect_err), "%s", err);
-        printf("[host] DEV_CONFIG failed: %s\n", err);
-        wh_session_close(&g_conns[idx].sess);
-        return -1;
+    if (!manual || s_conn_pending_valid) {
+        wh_secure_zero(r.psk, sizeof(r.psk));
+        snprintf(g_last_host_connect_err, sizeof(g_last_host_connect_err), "%s",
+                 s_conn_pending_valid ? "another connect is queued"
+                                      : "another connect is in progress");
+        return -2;
     }
-    g_conns[idx].connected = true;
-    g_conns[idx].last_ping_ms = 0;
-    g_conns[idx].last_rtt_ms = 0;
-    g_conns[idx].have_rtt = false;
-    g_conns[idx].reconnects++;
-    g_reconnects++;
-    printf("[host] connected to [%d] %s (%s:%u), transport=%s, DEV_CONFIG keyboard=on mouse=on\n",
-           idx, e->name, e->ip, (unsigned)e->port,
-           g_conns[idx].sess.encrypted ? "ChaCha20-Poly1305 encrypted records" : "plaintext v1");
+    s_conn_pending = r;
+    s_conn_pending_valid = true;
+    g_conns[idx].connecting = true;
     return 0;
+}
+
+static void ctrl_emit_host_status(int idx, const char *phase, const char *name, int rtt_ms,
+                                  const char *message);
+
+/* Applies a finished worker handshake to the host slot (or drops it when the
+ * slot was closed/swapped/deleted in the meantime). Called from the main loop. */
+static void host_connect_poll(uint64_t now)
+{
+    int idx;
+    bool want;
+
+    if (!s_conn_done) {
+        return;
+    }
+    s_conn_done = false;
+    idx = s_conn_req.idx;
+    want = conn_req_wanted(&s_conn_req);
+
+    if (s_conn_ok && want) {
+        wh_host_entry *e = &g_hosts.hosts[idx];
+
+        g_conns[idx].connecting = false;
+        g_conns[idx].sess = s_conn_sess;
+        wh_session_init(&s_conn_sess); /* fd now owned by the slot */
+        g_conns[idx].connected = true;
+        g_conns[idx].last_ping_ms = 0;
+        g_conns[idx].last_pong_ms = now;
+        g_conns[idx].last_reconnect_ms = 0;
+        g_conns[idx].last_rtt_ms = 0;
+        g_conns[idx].have_rtt = false;
+        g_conns[idx].reconnects++;
+        g_reconnects++;
+        printf("[host] connected to [%d] %s (%s:%u), transport=%s, DEV_CONFIG keyboard=on mouse=on\n",
+               idx, e->name, e->ip, (unsigned)e->port,
+               g_conns[idx].sess.encrypted ? "ChaCha20-Poly1305 encrypted records" : "plaintext v1");
+        if (s_conn_req.manual) {
+            ctrl_emit_host_status(idx, "connected", e->name, -1, NULL);
+        }
+    } else {
+        if (s_conn_ok) {
+            wh_session_close(&s_conn_sess);
+        }
+        if (want) {
+            g_conns[idx].connecting = false;
+        }
+        snprintf(g_last_host_connect_err, sizeof(g_last_host_connect_err), "%s",
+                 s_conn_err[0] ? s_conn_err : "connect cancelled");
+        printf("[host] connect [%d] %s:%u failed: %s\n", idx, s_conn_req.ip,
+               (unsigned)s_conn_req.port, g_last_host_connect_err);
+        if (!s_conn_ok && s_conn_req.manual && idx >= 0 && idx < WH_MAX_HOSTS &&
+            g_hosts.hosts[idx].used) {
+            const char *name = g_hosts.hosts[idx].name;
+
+            if (strstr(g_last_host_connect_err, "authentication failed") != NULL) {
+                s_host_auth_failed[idx] = true;
+                snprintf(s_host_err[idx], sizeof(s_host_err[idx]),
+                         "认证失败：PSK 已轮换，需重新配对");
+                ctrl_emit_host_status(idx, "auth_failed", name, -1, s_host_err[idx]);
+            } else {
+                snprintf(s_host_err[idx], sizeof(s_host_err[idx]), "连接失败：%.60s",
+                         g_last_host_connect_err);
+                ctrl_emit_host_status(idx, "error", name, -1, s_host_err[idx]);
+            }
+        }
+    }
+    if (s_conn_pending_valid) {
+        host_connect_req next = s_conn_pending;
+
+        s_conn_pending_valid = false;
+        memset(&s_conn_pending, 0, sizeof(s_conn_pending));
+        if (conn_req_wanted(&next)) {
+            s_conn_req = next;
+            s_conn_done = false;
+            xTaskNotifyGive(s_conn_task);
+            return; /* worker stays busy with the queued request */
+        }
+        wh_secure_zero(next.psk, sizeof(next.psk));
+        if (next.idx >= 0 && next.idx < WH_MAX_HOSTS &&
+            g_conns[next.idx].connect_seq == next.seq) {
+            g_conns[next.idx].connecting = false;
+        }
+    }
+    s_conn_busy = false;
 }
 
 static int session_send_kbd_active(const uint8_t report[8])
@@ -1415,6 +1604,11 @@ static int session_send_mouse_active(const uint8_t report[7])
 
 static void session_tick(uint64_t now)
 {
+    char err[160];
+
+    /* Always drain a finished handshake first, even during the OTA window so
+     * a stale result is closed instead of lingering in the worker slot. */
+    host_connect_poll(now);
     if (s_ota_hold_hosts) {
         if (wh_ota_busy() || s_gatt_ota_pending) {
             return;
@@ -1422,8 +1616,6 @@ static void session_tick(uint64_t now)
         s_ota_hold_hosts = false;
         printf("[ota] update window ended; host reconnects resume\n");
     }
-
-    char err[160];
 
     for (int i = 0; i < WH_MAX_HOSTS; i++) {
         host_conn *hc = &g_conns[i];
@@ -1450,7 +1642,20 @@ static void session_tick(uint64_t now)
             if (hc->sess.has_pong_event) {
                 hc->last_rtt_ms = hc->sess.last_pong_rtt_ms;
                 hc->have_rtt = true;
+                hc->last_pong_ms = now;
             }
+        }
+        /* A sleeping/crashed host can leave a half-open TCP connection with no
+         * FIN; without this the slot stayed "connected" and input went into a
+         * dead socket until TCP gave up minutes later. */
+        if (hc->last_pong_ms != 0 && now - hc->last_pong_ms > HOST_PONG_TIMEOUT_MS) {
+            printf("[host] [%d] no PONG for %llu ms; closing stale session\n", i,
+                   (unsigned long long)(now - hc->last_pong_ms));
+            session_close_host(i, false);
+            if (i == g_hosts.active) {
+                hc->last_reconnect_ms = 0;
+            }
+            continue;
         }
         if (now - hc->last_ping_ms >= KEEPALIVE_MS) {
             if (wh_session_send_ping(&hc->sess, now, err, sizeof(err)) != 0) {
@@ -1466,16 +1671,17 @@ static void session_tick(uint64_t now)
     }
 
     /* Auto-connect only the active host; other sessions stay connected once
-     * opened (use "connect <idx>" to keep a second target alive). */
+     * opened. The handshake runs in the connect worker so an offline host
+     * never blocks the input loop. */
     {
         int a = g_hosts.active;
 
         if (a >= 0 && a < WH_MAX_HOSTS && g_hosts.hosts[a].used &&
             g_hosts.hosts[a].psk_set && !g_conns[a].connected &&
-            wifi_is_connected()) {
+            !g_conns[a].connecting && wifi_is_connected()) {
             if (now - g_conns[a].last_reconnect_ms >= RECONNECT_MS) {
                 g_conns[a].last_reconnect_ms = now;
-                (void)session_connect_host(a);
+                (void)session_connect_request(a, false);
             }
         }
     }
@@ -2138,8 +2344,6 @@ static char s_kbd_req_addr[20];
 static int8_t s_kbd_req_rssi;
 static uint64_t s_kbd_op_started_ms;
 static bool s_kbd_recovering_announced;
-static bool s_host_auth_failed[WH_MAX_HOSTS];
-static char s_host_err[WH_MAX_HOSTS][80];
 static uint32_t s_free_flash_bytes;
 
 /* ---- JSON output helpers (thread-safe: wh_gatts_send_frame only queues) ---- */
@@ -3386,6 +3590,16 @@ static void host_swap_slots(int a, int b)
     uint64_t ts;
     unsigned rtt;
 
+    /* An in-flight handshake is bound to one slot; cancel it rather than let
+     * a result land on the host that moved into the slot. */
+    g_conns[a].connecting = false;
+    g_conns[a].connect_seq++;
+    g_conns[b].connecting = false;
+    g_conns[b].connect_seq++;
+    if (s_conn_pending_valid && (s_conn_pending.idx == a || s_conn_pending.idx == b)) {
+        s_conn_pending_valid = false;
+        wh_secure_zero(&s_conn_pending, sizeof(s_conn_pending));
+    }
     tc = g_conns[a];
     g_conns[a] = g_conns[b];
     g_conns[b] = tc;
@@ -3701,23 +3915,30 @@ static void ctrl_handle_cmd(const ctrl_cmd_msg_t *cmd, uint64_t now)
                                   g_conns[idx].have_rtt ? (int)g_conns[idx].last_rtt_ms : -1, NULL);
             break;
         }
+        if (g_conns[idx].connecting) {
+            /* Already being connected by the worker (or queued behind it). */
+            ctrl_reply_ok(cmd->id, NULL);
+            ctrl_emit_host_status(idx, "connecting", e->name, -1, NULL);
+            break;
+        }
         s_host_auth_failed[idx] = false;
         s_host_err[idx][0] = '\0';
+        {
+            int rc = session_connect_request(idx, true);
+
+            if (rc == -2) {
+                ctrl_reply_err(cmd->id, "busy", "另一个连接正在进行，请稍后重试");
+                break;
+            }
+            if (rc != 0) {
+                snprintf(s_host_err[idx], sizeof(s_host_err[idx]), "连接失败：%.60s",
+                         g_last_host_connect_err[0] ? g_last_host_connect_err : "unknown error");
+                ctrl_reply_err(cmd->id, "offline", s_host_err[idx]);
+                break;
+            }
+        }
         ctrl_reply_ok(cmd->id, NULL);
         ctrl_emit_host_status(idx, "connecting", e->name, -1, NULL);
-        if (session_connect_host(idx) == 0) {
-            ctrl_emit_host_status(idx, "connected", e->name,
-                                  g_conns[idx].have_rtt ? (int)g_conns[idx].last_rtt_ms : -1, NULL);
-        } else if (strstr(g_last_host_connect_err, "authentication failed") != NULL) {
-            s_host_auth_failed[idx] = true;
-            snprintf(s_host_err[idx], sizeof(s_host_err[idx]),
-                     "认证失败：PSK 已轮换，需重新配对");
-            ctrl_emit_host_status(idx, "auth_failed", e->name, -1, s_host_err[idx]);
-        } else {
-            snprintf(s_host_err[idx], sizeof(s_host_err[idx]), "连接失败：%.60s",
-                     g_last_host_connect_err[0] ? g_last_host_connect_err : "unknown error");
-            ctrl_emit_host_status(idx, "error", e->name, -1, s_host_err[idx]);
-        }
         break;
     }
 
@@ -4564,7 +4785,7 @@ static void handle_command(char *line)
                    g_conns[idx].connected ? "" : " (connecting...)");
             if (!g_conns[idx].connected) {
                 g_conns[idx].last_reconnect_ms = 0;
-                (void)session_connect_host(idx);
+                (void)session_connect_request(idx, false);
             }
         } else {
             int old = g_hosts.active;
@@ -4582,7 +4803,7 @@ static void handle_command(char *line)
             } else {
                 printf("[use] active host -> [%d] %s (connecting...)\n", idx, g_hosts.hosts[idx].name);
                 g_conns[idx].last_reconnect_ms = 0;
-                (void)session_connect_host(idx);
+                (void)session_connect_request(idx, false);
             }
         }
     } else if (strcmp(argv[0], "connect") == 0) {
@@ -4592,8 +4813,8 @@ static void handle_command(char *line)
             printf("[connect] no host in slot %d\n", idx);
         } else if (g_conns[idx].connected) {
             printf("[host] host[%d] already connected\n", idx);
-        } else {
-            (void)session_connect_host(idx);
+        } else if (session_connect_request(idx, false) != 0) {
+            printf("[connect] %s\n", g_last_host_connect_err);
         }
     } else if (strcmp(argv[0], "disconnect") == 0) {
         int idx = argc >= 2 ? atoi(argv[1]) : g_hosts.active;
@@ -5046,6 +5267,7 @@ void app_main(void)
             ctrl_start();
         }
     }
+    host_connect_init();
     s_boot_stage = 3;
 
     printf("hosts: %d known, active=%d\nwh> ", wh_hosts_count(&g_hosts), g_hosts.active);

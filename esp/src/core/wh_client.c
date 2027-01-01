@@ -22,6 +22,11 @@
 #endif
 
 #define WH_HANDSHAKE_TIMEOUT_MS 3000
+/* Steady-state frames are tiny and the socket is non-blocking; a buffer that
+ * stays full for this long means the host stopped draining (half-open socket,
+ * stalled receiver). Fail fast instead of freezing the 1 ms input loop for
+ * the whole handshake timeout on every report. */
+#define WH_FRAME_SEND_TIMEOUT_MS 200
 
 static void set_err(char *err, size_t errlen, const char *msg)
 {
@@ -358,7 +363,7 @@ fail:
 }
 
 static int send_record(wh_session *s, const uint8_t *frame, size_t frame_len,
-                       char *err, size_t errlen)
+                       int timeout_ms, char *err, size_t errlen)
 {
     uint8_t record[WH_ENC_MAX_RECORD];
     uint8_t nonce[12];
@@ -387,7 +392,7 @@ static int send_record(wh_session *s, const uint8_t *frame, size_t frame_len,
     wh_aead_encrypt(s->tx_key, nonce, record, WH_ENC_HEADER_LEN, frame, frame_len,
                     record + WH_ENC_HEADER_LEN, record + total - WH_ENC_TAG_LEN);
     wh_secure_zero(nonce, sizeof(nonce));
-    if (send_all(s, record, total, (int64_t)wh_port_now_ms() + WH_HANDSHAKE_TIMEOUT_MS,
+    if (send_all(s, record, total, (int64_t)wh_port_now_ms() + timeout_ms,
                  err, errlen) != 0) {
         return -1;
     }
@@ -411,11 +416,11 @@ int wh_session_send_frame(wh_session *s, uint8_t type, const uint8_t *payload,
         return -1;
     }
     if (s->encrypted) {
-        if (send_record(s, frame, n, err, errlen) != 0) {
+        if (send_record(s, frame, n, WH_FRAME_SEND_TIMEOUT_MS, err, errlen) != 0) {
             return -1;
         }
     } else {
-        if (send_all(s, frame, n, (int64_t)wh_port_now_ms() + WH_HANDSHAKE_TIMEOUT_MS,
+        if (send_all(s, frame, n, (int64_t)wh_port_now_ms() + WH_FRAME_SEND_TIMEOUT_MS,
                      err, errlen) != 0) {
             return -1;
         }

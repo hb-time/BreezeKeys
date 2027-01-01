@@ -132,6 +132,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Host session handling without blocking input (firmware 0.13.7, build
+  `0.13.7+reconn`).** The active host's auto-reconnect ran `wh_session_connect()`
+  (up to 3 s per poll step) synchronously from the 1 ms input loop, so whenever
+  the active host was asleep or offline `loop_gap_max_ms` read ~3020–3030 ms
+  every window (and ~3014 ms on the first connect after boot) while the BLE HID
+  queue backed up. The blocking handshake now runs in a `host_conn` worker task
+  (`session_connect_request`/`host_connect_poll`) and the GATT `host_connect`
+  command no longer blocks the loop either; a finished result is applied only if
+  the slot was not closed/swapped/deleted in the meantime. Steady-state frame
+  sends now use a 200 ms deadline instead of the 3 s handshake timeout, so one
+  stuck host can no longer freeze forwarding for seconds per report. A session
+  that stops answering PINGs is closed after 5 s (mirrors the receiver's
+  heartbeat watchdog) instead of waiting for TCP to give up on a half-open
+  socket.
 - **OTA failure reason survives a reboot (firmware 0.13.7).** `boot_reconcile()`
   restored the persisted OTA record's target/previous/channel/url/state but not
   its `error_code`/`error_message`, then saved the empty fields back to NVS.
