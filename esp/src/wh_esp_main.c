@@ -99,7 +99,7 @@
 /* A live host answers every keepalive PING; the receiver closes at 5 s, so
  * mirror that on this side instead of trusting a half-open TCP socket. */
 #define HOST_PONG_TIMEOUT_MS 5000u
-#define HOST_CONNECT_STACK 6144
+#define HOST_CONNECT_STACK 4096
 #define HOST_CONNECT_PRIO 4
 #define BT_RETRY_MS 10000
 #define BT_SCAN_MAX 32
