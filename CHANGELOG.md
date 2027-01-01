@@ -11,7 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Layered latency diagnostics (firmware 0.13.3, target 0.6.0).** `get_state`
+- **Layered latency diagnostics (firmware 0.13.4, target 0.6.0).** `get_state`
   now returns a `diag` object with windowed counters (reset on every read):
   BLE mouse arrivals, their max gap and count over 50 ms, forwarded mouse
   reports with their max gap, max step and max send block, and the main-loop

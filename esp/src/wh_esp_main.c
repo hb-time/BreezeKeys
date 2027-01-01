@@ -2937,7 +2937,10 @@ static cJSON *ctrl_build_snapshot(bool real)
         cJSON_AddItemToObject(root, "text_input", ti);
     }
 
-    {
+    /* Diagnostics are intentionally excluded from the structural comparison
+     * snapshot (real == false); otherwise their ever-changing counters would
+     * push a ~1 KB state event every control tick and starve the heap. */
+    if (real) {
         cJSON *diag = cJSON_CreateObject();
 
         cJSON_AddNumberToObject(diag, "ble_mouse", (double)g_diag_ble_mouse);
@@ -2949,7 +2952,7 @@ static cJSON *ctrl_build_snapshot(bool real)
         cJSON_AddNumberToObject(diag, "tx_block_max_ms", (double)g_diag_tx_block_max);
         cJSON_AddNumberToObject(diag, "loop_gap_max_ms", (double)g_diag_loop_gap_max);
         cJSON_AddItemToObject(root, "diag", diag);
-        /* Reset-on-read: every get_state reports the window since the last. */
+        /* Reset-on-read: every real snapshot reports the window since the last. */
         g_diag_ble_mouse = 0;
         g_diag_ble_gap_max = 0;
         g_diag_ble_gap50 = 0;
